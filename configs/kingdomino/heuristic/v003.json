@@ -1,0 +1,36 @@
+{
+  "game": "kingdomino",
+  "agent_type": "heuristic",
+  "version": 3,
+  "created_at": "2026-05-11T18:18:11.509633+00:00",
+  "params": {
+    "current_score": 0.21987359313927568,
+    "domain_potential": 0.5334872896483329,
+    "crown_density": 0.004340101378386377,
+    "expansion": 0.24113381971598097,
+    "completion": 0.2638544921068326
+  },
+  "metadata": {
+    "fitness": 0.5,
+    "opponent": "heuristic",
+    "generations": 20,
+    "population": 20,
+    "games_per_eval": 20,
+    "seat_swap": true,
+    "pimc_worlds": 1,
+    "draw_score": 0.5,
+    "score_margin_weight": 0.0,
+    "score_margin_scale": 10.0,
+    "win_speed_weight": 0.0,
+    "strict_matches": false,
+    "max_turns": 10000,
+    "validation_fitness": 0.0,
+    "validation_games": 24,
+    "validation_opponent": "mcts_trunc_8_fast",
+    "validation_seed": 1201,
+    "validation_wins": 0,
+    "validation_draws": 0,
+    "validation_losses": 24,
+    "validation_aborts": 0
+  }
+}

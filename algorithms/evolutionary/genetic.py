@@ -1,0 +1,184 @@
+"""
+Generic genetic algorithm optimizer for tuning agent configurations.
+
+Works with any Game + Agent combination. Evolves a population of
+configuration vectors to maximize fitness (typically win rate).
+
+Inspired by the GA tuners in both Schotten Totten and Kingdomino repos,
+but generalized to work with any parameterizable agent.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import random
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from engine.logging import get_logger
+
+log = get_logger(__name__)
+
+
+@dataclass
+class Individual:
+    """A single member of the genetic population."""
+    config: Dict[str, float]
+    fitness: float = 0.0
+    games_played: int = 0
+    wins: int = 0
+
+    def mutate(self, mutation_rate: float, mutation_scale: float, rng: random.Random) -> None:
+        for key in self.config:
+            if rng.random() < mutation_rate:
+                delta = rng.gauss(0, mutation_scale)
+                self.config[key] = max(0.0, self.config[key] + delta)
+
+    def crossover(self, other: Individual, rng: random.Random) -> Individual:
+        child_config = {}
+        for key in self.config:
+            child_config[key] = self.config[key] if rng.random() < 0.5 else other.config[key]
+        return Individual(config=child_config)
+
+
+class GeneticOptimizer:
+    """Genetic algorithm for evolving agent configurations.
+
+    Args:
+        population_size: Number of individuals per generation.
+        generations: Number of generations to run.
+        mutation_rate: Probability of mutating each gene.
+        mutation_scale: Standard deviation of mutation perturbation.
+        elite_fraction: Fraction of top performers to keep.
+        games_per_eval: Number of games per fitness evaluation.
+        fitness_fn: Callable(config) -> float. Evaluates a configuration.
+        seed: Random seed for reproducibility.
+    """
+
+    def __init__(
+        self,
+        base_config: Dict[str, float],
+        fitness_fn: Callable[[Dict[str, float]], float],
+        population_size: int = 20,
+        generations: int = 50,
+        mutation_rate: float = 0.3,
+        mutation_scale: float = 0.1,
+        elite_fraction: float = 0.2,
+        seed: Optional[int] = None,
+        worker_fn: Optional[Callable[[Tuple[Dict[str, float], Any]], float]] = None,
+        worker_args: Optional[Any] = None,
+        n_workers: int = 1,
+    ) -> None:
+        self.base_config = base_config
+        self.fitness_fn = fitness_fn
+        self.population_size = population_size
+        self.generations = generations
+        self.mutation_rate = mutation_rate
+        self.mutation_scale = mutation_scale
+        self.elite_count = max(1, int(population_size * elite_fraction))
+        self._rng = random.Random(seed)
+        self.history: List[Dict[str, Any]] = []
+        # Parallel fitness support. ``worker_fn`` must be a picklable
+        # top-level callable taking ``(config_dict, worker_args)`` and
+        # returning a fitness float. When ``n_workers > 1`` the optimizer
+        # evaluates the whole population concurrently via
+        # ``ProcessPoolExecutor``.
+        self._worker_fn = worker_fn
+        self._worker_args = worker_args
+        self._n_workers = max(1, int(n_workers))
+
+    def run(self, verbose: bool = True) -> Individual:
+        """Run the genetic algorithm and return the best individual."""
+        population = self._initialize_population()
+
+        best_ever: Optional[Individual] = None
+
+        use_parallel = self._n_workers > 1 and self._worker_fn is not None
+        executor = None
+        if use_parallel:
+            from concurrent.futures import ProcessPoolExecutor
+            executor = ProcessPoolExecutor(max_workers=self._n_workers)
+
+        try:
+            for gen in range(self.generations):
+                if use_parallel:
+                    tasks = [
+                        (dict(ind.config), self._worker_args) for ind in population
+                    ]
+                    fitnesses = list(executor.map(self._worker_fn, tasks))
+                    for ind, fit in zip(population, fitnesses):
+                        ind.fitness = fit
+                else:
+                    for ind in population:
+                        ind.fitness = self.fitness_fn(ind.config)
+
+                population.sort(key=lambda x: x.fitness, reverse=True)
+
+                if best_ever is None or population[0].fitness > best_ever.fitness:
+                    best_ever = copy.deepcopy(population[0])
+
+                avg_fit = sum(i.fitness for i in population) / len(population)
+
+                if verbose:
+                    log.info(
+                        "Gen %d/%d | Best: %.4f | Avg: %.4f | All-time best: %.4f",
+                        gen + 1,
+                        self.generations,
+                        population[0].fitness,
+                        avg_fit,
+                        best_ever.fitness,
+                    )
+
+                self.history.append({
+                    "generation": gen + 1,
+                    "best_fitness": population[0].fitness,
+                    "avg_fitness": avg_fit,
+                    "best_config": dict(population[0].config),
+                })
+
+                population = self._next_generation(population)
+        finally:
+            if executor is not None:
+                executor.shutdown(wait=True)
+
+        # ``best_ever`` is set on the first iteration of the loop (which
+        # always runs because ``self.generations >= 1`` is expected for any
+        # meaningful GA run). The assertion removes the prior
+        # ``# type: ignore[return-value]`` (T2 in REFACTOR.md) by making
+        # the invariant explicit.
+        assert best_ever is not None, (
+            "GeneticOptimizer.run produced no best individual — "
+            "likely because generations=0. Pass generations>=1."
+        )
+        return best_ever
+
+    def _initialize_population(self) -> List[Individual]:
+        population = [Individual(config=dict(self.base_config))]
+        for _ in range(self.population_size - 1):
+            config = dict(self.base_config)
+            for key in config:
+                config[key] = max(0.0, config[key] + self._rng.gauss(0, self.mutation_scale * 2))
+            population.append(Individual(config=config))
+        return population
+
+    def _next_generation(self, population: List[Individual]) -> List[Individual]:
+        elites = [copy.deepcopy(ind) for ind in population[:self.elite_count]]
+        children: List[Individual] = []
+
+        while len(elites) + len(children) < self.population_size:
+            p1 = self._tournament_select(population)
+            p2 = self._tournament_select(population)
+            child = p1.crossover(p2, self._rng)
+            child.mutate(self.mutation_rate, self.mutation_scale, self._rng)
+            children.append(child)
+
+        return elites + children
+
+    def _tournament_select(self, population: List[Individual], k: int = 3) -> Individual:
+        candidates = self._rng.sample(population, min(k, len(population)))
+        return max(candidates, key=lambda x: x.fitness)
+
+    def save_history(self, path: str) -> None:
+        with open(path, "w") as f:
+            json.dump(self.history, f, indent=2)

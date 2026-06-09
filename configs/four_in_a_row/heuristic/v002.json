@@ -1,0 +1,28 @@
+{
+  "game": "four_in_a_row",
+  "agent_type": "heuristic",
+  "version": 2,
+  "created_at": "2026-05-04T18:39:17.648002+00:00",
+  "params": {
+    "piece_center": 0.4102559773900656,
+    "empty_center": 0.05971415189254632,
+    "own_win": 10000.125172289392,
+    "own_threat_playable": 21.821884445720293,
+    "own_threat": 8.090920110013661,
+    "own_two": 3.7576767373239774,
+    "own_count": 0.0,
+    "opp_win": 9999.902897483487,
+    "opp_threat_playable": 25.85347039258464,
+    "opp_threat": 10.140161958889024,
+    "opp_two": 5.106282543938063,
+    "opp_count": 0.0,
+    "scale": 30.13557782773568
+  },
+  "metadata": {
+    "fitness": 1.0,
+    "opponent": "heuristic",
+    "generations": 40,
+    "population": 24,
+    "games_per_eval": 30
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "game": "odin",
+  "agent_type": "heuristic",
+  "version": 1,
+  "created_at": "2026-05-04T18:45:28.730902+00:00",
+  "params": {
+    "card_count": 0.38268116274239544,
+    "hand_uniformity": 0.3739112620143218,
+    "playability": 0.08845704250820888,
+    "score_advantage": 0.036548248032434186,
+    "high_cards": 0.0
+  },
+  "metadata": {
+    "fitness": 1.0,
+    "opponent": "heuristic",
+    "generations": 40,
+    "population": 24,
+    "games_per_eval": 30
+  }
+}

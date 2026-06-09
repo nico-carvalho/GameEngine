@@ -1,0 +1,110 @@
+/* 4-in-a-row (Connect 4) — web shell */
+
+.game-canvas.game-four_in_a_row {
+    background: linear-gradient(180deg, #1a2330 0%, #0d1218 100%);
+}
+
+.fiar-renderer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.5rem 0.25rem 1rem;
+    color: #e4eaf2;
+    font-size: 0.95rem;
+}
+
+.fiar-hud {
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+.fiar-col-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    justify-content: center;
+}
+
+.fiar-col-btn {
+    min-width: 2.4rem;
+    padding: 0.35rem 0.5rem;
+    border-radius: 0.35rem;
+    border: 1px solid #3d4a5c;
+    background: #2a3644;
+    color: #c5d0de;
+    cursor: not-allowed;
+    font-size: 0.85rem;
+}
+
+.fiar-col-btn.legal {
+    background: #2e6b4e;
+    border-color: #4caf7a;
+    color: #f0fff4;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.fiar-col-btn.legal:hover {
+    background: #3a8f63;
+}
+
+.fiar-grid-wrap {
+    width: 100%;
+    max-width: min(100%, 28rem);
+}
+
+.fiar-grid {
+    display: grid;
+    gap: 0.2rem;
+    background: #1e2a3a;
+    padding: 0.4rem;
+    border-radius: 0.4rem;
+    border: 2px solid #2f3c4d;
+    box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.fiar-cell {
+    aspect-ratio: 1;
+    min-height: 0;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #2c3a4c, #1a222e);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
+.fiar-cell.legal {
+    cursor: pointer;
+}
+
+.fiar-cell.legal:hover {
+    box-shadow: inset 0 0 0 2px #78d49c;
+}
+
+.fiar-disc {
+    width: 78%;
+    height: 78%;
+    border-radius: 50%;
+    box-shadow: inset 0 -3px 6px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.fiar-disc.fiar-p0 {
+    background: radial-gradient(circle at 32% 32%, #ff7a6c, #b83228);
+}
+
+.fiar-disc.fiar-p1 {
+    background: radial-gradient(circle at 32% 32%, #ffe08a, #c9a227);
+}
+
+.fiar-disc.fiar-p0.viewer,
+.fiar-disc.fiar-p1.viewer {
+    box-shadow: 0 0 0 2px #e8f2ff, inset 0 -3px 6px rgba(0, 0, 0, 0.35);
+}
+
+.fiar-legend {
+    font-size: 0.75rem;
+    opacity: 0.8;
+    text-align: center;
+}

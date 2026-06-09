@@ -1,0 +1,36 @@
+{
+  "game": "four_in_a_row",
+  "agent_type": "heuristic",
+  "version": 3,
+  "created_at": "2026-05-06T19:59:23.763858+00:00",
+  "params": {
+    "piece_center": 0.35428247417593656,
+    "empty_center": 0.0,
+    "own_win": 10000.051262695233,
+    "own_threat_playable": 22.13079002110714,
+    "own_threat": 8.18754403397231,
+    "own_two": 3.6327064532739257,
+    "own_count": 0.7901288067160976,
+    "opp_win": 9999.820335613633,
+    "opp_threat_playable": 26.34024770191207,
+    "opp_threat": 9.993774966578245,
+    "opp_two": 4.93791143666775,
+    "opp_count": 0.11360462473090634,
+    "scale": 30.250586691957675
+  },
+  "metadata": {
+    "fitness": 1.0,
+    "opponent": "mcts_trunc_8",
+    "generations": 40,
+    "population": 32,
+    "games_per_eval": 30,
+    "seat_swap": true,
+    "pimc_worlds": 1,
+    "draw_score": 0.5,
+    "score_margin_weight": 0.0,
+    "score_margin_scale": 10.0,
+    "win_speed_weight": 0.0,
+    "strict_matches": false,
+    "max_turns": 10000
+  }
+}

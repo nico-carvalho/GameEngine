@@ -1,0 +1,29 @@
+# Glossary
+
+- Agent: code that selects actions from game states.
+- Environment: wrapper that advances a game with agents and returns outcomes.
+- State: full mutable game position.
+- Observation: what a player is allowed to see.
+- Policy: action distribution or action-selection rule.
+- Legal mask: binary vector marking legal actions.
+- Reward: terminal or step feedback from the game.
+- Return: discounted sum of future rewards.
+- Value: expected return from a state.
+- Q-value: expected return from taking an action in a state.
+- Exploration: trying uncertain actions to learn.
+- Exploitation: choosing the best-known action.
+- Replay buffer: stored transitions sampled during neural RL training.
+- Target network: lagged network used to stabilize DQN targets.
+- AlphaBeta: deterministic minimax-style search with pruning.
+- MCTS: Monte Carlo Tree Search.
+- PUCT: MCTS selection rule that combines value and policy priors.
+- Search supervision: training a network from search-generated targets.
+- Policy target: supervised action distribution.
+- Value target: supervised scalar state value.
+- Action-value spread: difference between best and worst teacher action values.
+- Provenance sidecar: `.provenance.json` file describing dataset split and hash.
+- Scorecard: canonical strict evaluation payload from `experiments.scoring`.
+- Gate: threshold that must pass for promotion.
+- Promotion eligible: scorecard integrity flag allowing evidence to count.
+- Diagnostic key: model key allowed only for explicit diagnostics.
+- Tiny profile: smoke profile, always non-promotion evidence.

@@ -1,0 +1,26 @@
+{
+  "game": "schotten_totten",
+  "agent_type": "heuristic",
+  "version": 5,
+  "created_at": "2026-04-17T17:21:51.993314+00:00",
+  "params": {
+    "claimed_frontiers": 0.10445959601909079,
+    "winning_paths": 0.0,
+    "imminent_threats": 0.30559064671695485,
+    "combination_potential": 0.6482897672687344,
+    "board_pressure": 0.28639647750952124,
+    "virtual_claimables": 0.3618258541141282,
+    "hand_quality": 0.05588601306421978,
+    "threat_max": 0.3612343674974176,
+    "dead_card_awareness": 0.10095504939495092,
+    "tempo": 0.05598301455839734,
+    "color_diversity": 0.06150833478929246
+  },
+  "metadata": {
+    "fitness": 0.7916666666666666,
+    "opponent": "heuristic",
+    "generations": 20,
+    "population": 16,
+    "games_per_eval": 24
+  }
+}

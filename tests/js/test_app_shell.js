@@ -1,0 +1,114 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { bootstrapDom, loadScript, dispatchClick } = require("./helpers/dom");
+
+function setupApp() {
+    const ctx = bootstrapDom();
+    globalThis.location = ctx.window.location;
+    globalThis.fetch = async () => ({
+        json: async () => ({ leaderboard: {} }),
+    });
+    ctx.document.body.innerHTML = `
+        <div id="connection-status" data-state="connecting"><span class="label"></span></div>
+        <section id="setup-panel">
+            <select id="game-select"></select>
+            <div id="seats"></div>
+            <input id="seed-input" />
+            <button id="start-btn">Start</button>
+        </section>
+        <section id="history-panel" class="hidden">
+            <button id="undo-btn">Undo</button>
+            <ol id="history-list"></ol>
+        </section>
+        <section id="leaderboard-panel"><div id="leaderboard-content"></div></section>
+        <div id="action-bar"></div>
+        <div id="game-canvas"></div>
+        <button id="new-game-btn">New Game</button>
+        <div id="game-over" class="hidden">
+            <h2 id="game-over-title"></h2>
+            <div id="game-over-body"></div>
+        </div>
+        <div id="turn-label"></div>
+        <div id="game-title"></div>
+        <div id="thinking-label" class="hidden"></div>
+        <div id="game-status"></div>
+    `;
+
+    class FakeWebSocket {
+        constructor(url) {
+            this.url = url;
+            this.readyState = 1;
+            this.sent = [];
+            this.listeners = new Map();
+            FakeWebSocket.instances.push(this);
+        }
+
+        addEventListener(type, listener) {
+            if (!this.listeners.has(type)) this.listeners.set(type, []);
+            this.listeners.get(type).push(listener);
+        }
+
+        send(raw) {
+            this.sent.push(JSON.parse(raw));
+        }
+
+        emit(type, payload) {
+            for (const listener of this.listeners.get(type) || []) {
+                listener(payload);
+            }
+        }
+
+        message(payload) {
+            this.emit("message", { data: JSON.stringify(payload) });
+        }
+    }
+    FakeWebSocket.instances = [];
+    globalThis.WebSocket = FakeWebSocket;
+
+    loadScript("components/ws_client.js");
+    loadScript("components/action_bar.js");
+    loadScript("components/replay_bar.js");
+    loadScript("components/leaderboard.js");
+    loadScript("components/agent_panel.js");
+    loadScript("components/game_shell.js");
+    loadScript("app.js");
+    ctx.document.dispatchEvent(new ctx.window.Event("DOMContentLoaded"));
+
+    const socket = FakeWebSocket.instances[0];
+    socket.emit("open", {});
+    socket.message({
+        type: "hello",
+        games: [{ key: "four_in_a_row", display_name: "4 in a Row", min_players: 2, max_players: 2, default_players: 2 }],
+        agents: [{ key: "human", display_name: "Human", is_human: true, supported_games: null }],
+    });
+    return { ...ctx, socket };
+}
+
+test("Undo message includes active session id", () => {
+    const { document, socket } = setupApp();
+    socket.message({
+        type: "game_created",
+        session_id: "session-123",
+        game: "four_in_a_row",
+        num_players: 2,
+        viewer_pid: 0,
+        agents: ["human", "human"],
+    });
+
+    dispatchClick(document.querySelector("#undo-btn"));
+
+    assert.deepEqual(socket.sent.at(-1), {
+        type: "undo",
+        session_id: "session-123",
+    });
+});
+
+test("Agent thinking message uses protocol label field", () => {
+    const { document, socket } = setupApp();
+
+    socket.message({ type: "agent_thinking", player_id: 1, label: "MCTS" });
+
+    assert.match(document.querySelector("#thinking-label").textContent, /MCTS/);
+});

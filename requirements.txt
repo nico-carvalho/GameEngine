@@ -1,0 +1,15 @@
+# Runtime dependencies for the Odin Game AI framework.
+#
+# This file is a *flat export* of ``pyproject.toml`` ``[project].dependencies``
+# kept for environments that cannot consume PEP 621 metadata directly
+# (e.g. bare ``pip install -r requirements.txt`` on a fresh VM without
+# the repo source tree installed). For every other case, prefer:
+#
+#     pip install -e .                    # runtime only
+#     pip install -e ".[dev]"             # + pytest, mypy, ruff, hypothesis
+#     pip install -e ".[rl,llm,viz,web]"  # all optional extras
+#
+# Keep this file in sync with ``pyproject.toml``. CI fails loudly if the
+# top-level numpy pin drifts.
+
+numpy>=1.21

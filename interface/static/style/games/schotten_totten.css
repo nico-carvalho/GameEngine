@@ -1,0 +1,131 @@
+/*
+ * Schotten Totten visual styling.
+ *
+ * Scoped under `.game-schotten_totten` (added by the shell) so rules
+ * don't leak to the other game renderers.
+ */
+
+.game-schotten_totten .st-renderer {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: 100%;
+}
+
+.game-schotten_totten .st-opponent-info,
+.game-schotten_totten .st-info {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--text-dim);
+    padding: 6px 8px;
+    background: var(--bg-raised);
+    border-radius: 6px;
+}
+
+.game-schotten_totten .st-frontiers {
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    gap: 8px;
+    flex: 1;
+    min-height: 220px;
+}
+
+.game-schotten_totten .st-frontier {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 4px;
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    transition: border var(--transition), box-shadow var(--transition);
+}
+
+.game-schotten_totten .st-frontier.clickable {
+    cursor: pointer;
+}
+.game-schotten_totten .st-frontier.clickable:hover {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent-dim) inset;
+}
+
+.game-schotten_totten .st-frontier.claimed-by-0 { border-color: #4678c4; }
+.game-schotten_totten .st-frontier.claimed-by-1 { border-color: #c94c4c; }
+
+.game-schotten_totten .st-side {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    align-items: center;
+    min-height: 70px;
+    justify-content: flex-end;
+}
+
+.game-schotten_totten .st-side-opponent { transform: rotate(180deg); }
+.game-schotten_totten .st-side-opponent .st-card { transform: rotate(180deg); }
+
+.game-schotten_totten .st-marker {
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 0.05em;
+}
+
+.game-schotten_totten .st-hand {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    background: var(--bg-raised);
+    border-radius: 6px;
+    border: 1px solid var(--border);
+}
+
+.game-schotten_totten .st-hand-header {
+    font-size: 12px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.game-schotten_totten .st-hand-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.game-schotten_totten .st-card {
+    width: 36px;
+    height: 52px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 16px;
+    color: white;
+    border-radius: 4px;
+    border: 1px solid rgba(0,0,0,0.35);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.4);
+    transition: transform var(--transition), box-shadow var(--transition);
+    flex-shrink: 0;
+    user-select: none;
+}
+
+.game-schotten_totten .st-card.small {
+    width: 28px;
+    height: 40px;
+    font-size: 13px;
+}
+
+.game-schotten_totten .st-card.clickable { cursor: pointer; }
+.game-schotten_totten .st-card.clickable:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 3px 6px rgba(0,0,0,0.5);
+}
+
+.game-schotten_totten .st-card.selected {
+    outline: 3px solid var(--accent);
+    transform: translateY(-4px);
+}

@@ -1,0 +1,126 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "odin-game-ai"
+version = "0.1.0"
+description = "A generic board game AI framework for experimentation with search, RL, and LLM agents"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+
+dependencies = [
+    "numpy>=1.21",
+]
+
+[project.optional-dependencies]
+rl = ["torch>=2.0"]
+llm = ["openai>=1.0", "anthropic>=0.20"]
+viz = ["pygame>=2.5"]
+web = ["fastapi>=0.115", "uvicorn[standard]>=0.30"]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov>=4.0",
+    "mypy>=1.0",
+    "ruff>=0.4.0",
+    "hypothesis>=6.80",
+]
+all = ["odin-game-ai[rl,llm,viz,web,dev]"]
+
+[project.scripts]
+odin-play = "cli.play_game:main"
+odin-serve-ui = "cli.serve_ui:main"
+odin-tournament = "cli.run_tournament:main"
+odin-benchmark = "cli.benchmark_agents:main"
+odin-train = "cli.train_rl:main"
+odin-generate-search-data = "cli.generate_search_data:main"
+odin-train-search-policy = "cli.train_search_policy:main"
+odin-generate-4ir-tactics = "cli.generate_four_in_a_row_tactics:main"
+odin-prepare-rl-dataset = "cli.prepare_rl_dataset:main"
+odin-evaluate-rl = "cli.evaluate_rl:main"
+odin-score-rl-checkpoint = "cli.score_rl_checkpoint:main"
+odin-fair-benchmark-search = "cli.fair_benchmark_search:main"
+odin-profile-search-agents = "cli.profile_search_agents:main"
+
+[tool.setuptools.packages.find]
+include = [
+    "engine*",
+    "algorithms*",
+    "agents*",
+    "games*",
+    "rl*",
+    "llm*",
+    "visualization*",
+    "experiments*",
+    "cli*",
+    "interface*",
+]
+
+# ---------------------------------------------------------------------------
+# Static analysis
+# ---------------------------------------------------------------------------
+
+[tool.mypy]
+python_version = "3.9"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+
+# Modules where we don't yet have full type coverage. Listed explicitly so
+# tightening later is a PR-sized change rather than a framework-wide break.
+[[tool.mypy.overrides]]
+module = [
+    "rl.*",
+    "llm.*",
+    "visualization.*",
+    "interface.*",
+    "experiments.benchmark",
+    "experiments.logger",
+]
+ignore_errors = true
+
+[[tool.mypy.overrides]]
+module = "games.*.tiles"
+disallow_untyped_defs = false
+
+# ---------------------------------------------------------------------------
+# Linting / formatting
+# ---------------------------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+extend-exclude = ["experiments", "logs", "configs", "artifacts"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "F",   # pyflakes
+    "W",   # pycodestyle warnings
+    "I",   # isort
+    "B",   # bugbear
+    "UP",  # pyupgrade
+    "SIM", # simplify
+]
+ignore = [
+    "E501",   # line length — enforced by formatter, not lint
+    "B008",   # function call in default arg — harmless & idiomatic for
+              # AgentProfile / argparse callables
+    "SIM108", # ternary vs if/else — stylistic
+    "SIM117", # merge nested with-statements — hurts readability
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["B011"]  # assert False in tests
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = [
+    "error::DeprecationWarning",
+    # Silence known-safe 3rd-party deprecations here with an ``ignore`` entry.
+]

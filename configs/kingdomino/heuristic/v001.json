@@ -1,0 +1,20 @@
+{
+  "game": "kingdomino",
+  "agent_type": "heuristic",
+  "version": 1,
+  "created_at": "2026-05-04T18:42:34.384694+00:00",
+  "params": {
+    "current_score": 0.36694702380127897,
+    "domain_potential": 0.1548590989321478,
+    "crown_density": 0.07711602926570553,
+    "expansion": 0.08875827620790439,
+    "completion": 0.1897447016607115
+  },
+  "metadata": {
+    "fitness": 0.7,
+    "opponent": "heuristic",
+    "generations": 40,
+    "population": 24,
+    "games_per_eval": 20
+  }
+}

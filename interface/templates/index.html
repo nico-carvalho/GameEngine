@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Game Engine UI</title>
+    <link rel="stylesheet" href="/static/style/common.css">
+    <link rel="stylesheet" href="/static/style/games/schotten_totten.css">
+    <link rel="stylesheet" href="/static/style/games/kingdomino.css">
+    <link rel="stylesheet" href="/static/style/games/odin.css">
+    <link rel="stylesheet" href="/static/style/games/four_in_a_row.css">
+</head>
+<body>
+    <div id="app">
+        <header class="app-header">
+            <h1 class="app-title">Game Engine</h1>
+            <div class="connection-status" id="connection-status" data-state="disconnected">
+                <span class="dot"></span><span class="label">Connecting…</span>
+            </div>
+        </header>
+
+        <main class="app-main">
+            <aside class="sidebar" id="sidebar">
+                <section class="panel setup-panel" id="setup-panel">
+                    <h2>New Game</h2>
+                    <label>
+                        Game
+                        <select id="game-select"></select>
+                    </label>
+                    <div id="seats"></div>
+                    <label>
+                        Seed <small>(optional)</small>
+                        <input id="seed-input" type="number" placeholder="random">
+                    </label>
+                    <button class="primary" id="start-btn">Start Game</button>
+                </section>
+
+                <section class="panel history-panel hidden" id="history-panel">
+                    <h2>Move History</h2>
+                    <ol id="history-list"></ol>
+                    <button class="secondary" id="undo-btn">Undo</button>
+                </section>
+
+                <section class="panel leaderboard-panel hidden" id="leaderboard-panel">
+                    <h2>Leaderboard</h2>
+                    <div id="leaderboard-content">Loading…</div>
+                </section>
+            </aside>
+
+            <section class="game-area" id="game-area">
+                <div class="game-status" id="game-status">
+                    <span id="game-title">Pick a game to start</span>
+                    <span id="turn-label"></span>
+                    <span id="thinking-label" class="thinking hidden"></span>
+                </div>
+                <div class="game-canvas" id="game-canvas"></div>
+                <div class="action-bar" id="action-bar"></div>
+                <div class="game-over-overlay hidden" id="game-over">
+                    <div class="game-over-card">
+                        <h2 id="game-over-title">Game Over</h2>
+                        <div id="game-over-body"></div>
+                        <button class="primary" id="new-game-btn">New Game</button>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="/static/components/ws_client.js"></script>
+    <script src="/static/components/agent_panel.js"></script>
+    <script src="/static/components/action_bar.js"></script>
+    <script src="/static/components/replay_bar.js"></script>
+    <script src="/static/components/leaderboard.js"></script>
+    <script src="/static/components/game_shell.js"></script>
+    <script src="/static/renderers/schotten_totten.js"></script>
+    <script src="/static/renderers/kingdomino.js"></script>
+    <script src="/static/renderers/odin.js"></script>
+    <script src="/static/renderers/four_in_a_row.js"></script>
+    <script src="/static/app.js"></script>
+</body>
+</html>
