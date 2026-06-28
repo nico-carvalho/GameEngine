@@ -39,8 +39,8 @@ Games declare metadata through `GameType`:
 - `COOPERATIVE`
 
 Current games are sequential. 4 in a Row is deterministic perfect information.
-Schotten Totten and Odin are imperfect information. Kingdomino is stochastic
-perfect information.
+Schotten Totten, Odin, and Solitaire are imperfect information. Kingdomino is
+stochastic perfect information.
 
 ## Chance
 
@@ -81,11 +81,45 @@ All games expose fixed action slots for policies:
 | Schotten Totten | 496 |
 | Kingdomino | 681 |
 | Odin | 3634 |
+| Solitaire | 685 |
 
 RL currently uses this only for 4 in a Row. Future RL on hidden-information
 games must validate information-state tensors and avoid hidden-state leakage.
 Datasets generated with non-belief teachers on hidden-information games are
 diagnostic only and must be labeled that way.
+
+## Agent Action Policy
+
+`legal_actions` is the rules contract and the action set consumed by generic
+agents/search. The engine no longer has a game-level non-human action filter.
+Pruning experiments should be explicit model/search variants, not hidden game
+hooks.
+
+The engine distinguishes action-policy modes:
+
+| Mode | Meaning |
+|---|---|
+| `rules` | Raw legal actions only. |
+| `filtered` | Compatibility label; currently the same full legal set as `rules`. |
+| `guarded` | Full legal actions plus optional tactical `forced_action`. |
+| `pruned` | Explicit search-policy subset from `search_actions`, validated as legal and never used as the rules contract. |
+
+This distinction matters for experiments. `guarded` is a labeled tactical
+shortcut and should not be confused with pure AlphaBeta/MCTS search quality.
+For compatibility, plain factory keys such as `heuristic`, `alphabeta`, and
+`mcts` may use guarded tactical shortcuts where games expose `forced_action`;
+explicit `*_rules` aliases keep raw legal play.
+Solitaire UI AlphaBeta/MCTS use `rules` actions. Solitaire heuristic in the UI
+and GA heuristic candidates both use `guarded`, which is full-legal for
+Solitaire because the game has no `forced_action`. Solitaire `pruned` search
+actions remain explicit experiment/profile choices, not the rules contract.
+
+## Single-Player Scoring
+
+Single-player games are evaluated as puzzles, not as draws against an absent
+opponent. A terminal reward above zero is a win; zero reward, blocked play, or
+turn-cap exhaustion is a loss. This is especially important for Solitaire,
+where weak generic agents can legally loop for many turns.
 
 ## Design Rules
 

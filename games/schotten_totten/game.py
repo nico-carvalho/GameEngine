@@ -117,7 +117,7 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
 
     def default_rollout_policy(
         self,
-    ) -> Optional[Callable[[Game, SchottenTottenState, _random.Random], Move]]:
+    ) -> Callable[[Game, SchottenTottenState, _random.Random], Move | None] | None:
         """Plug in the Schotten-Totten-specific rollout (see rollout.py).
 
         GENERIC-CODE RULE: this is the *only* hook the engine consults.
@@ -127,6 +127,7 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
         expect state fields that aren't part of the public Game ABC.
         """
         from games.schotten_totten.rollout import heuristic_rollout_policy
+
         return heuristic_rollout_policy
 
     def apply_action(self, state: SchottenTottenState, action: Move) -> Any:

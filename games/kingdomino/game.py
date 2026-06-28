@@ -105,8 +105,9 @@ class KingdominoGame(Game[KingdominoState, Move]):
 
     def default_rollout_policy(
         self,
-    ) -> Optional[Callable[[Game, KingdominoState, _random.Random], Move]]:
+    ) -> Callable[[Game, KingdominoState, _random.Random], Move | None] | None:
         from games.kingdomino.rollout import heuristic_rollout_policy
+
         return heuristic_rollout_policy
 
     def apply_action(self, state: KingdominoState, action: Move) -> Any:

@@ -186,6 +186,50 @@ _PROFILES: dict[str, GameMetricProfile] = {
             "--models heuristic --suite smoke --profile default"
         ),
     ),
+    "solitaire": GameMetricProfile(
+        game_key="solitaire",
+        display_name="Solitaire",
+        game_type_summary="stochastic, imperfect-information, single-player card patience",
+        primary_metrics=(
+            "win_rate",
+            "avg_reward",
+            "clean_game_rate",
+            "foundation_completion",
+            "face-down tableau clearance",
+            "repetition-loss rate",
+            "max-turn-loss rate",
+        ),
+        secondary_metrics=(
+            "avg_decision_ms",
+            "p95_decision_ms",
+            "stock recycle count",
+            "visible-card mobility",
+            "determinization sensitivity",
+            "hidden-tableau reveal rate",
+        ),
+        promotion_metrics=(
+            "strict seeded Scorecard over fixed replayable deals",
+            "belief-safe or determinization-aware search opponents",
+            "clean_game_rate and loss-reason breakdown",
+            "promotion_eligible=True only after a Solitaire-specific RL gate exists",
+        ),
+        diagnostic_only_metrics=(
+            "tiny profile smoke runs",
+            "random or heuristic-only baselines",
+            "single-seed deal traces",
+            "foundation progress without terminal win rate",
+        ),
+        invalid_metrics=(
+            "unseeded deal batches as promotion evidence",
+            "hidden-card exact-state teacher labels",
+            "raw move count without repetition/max-turn loss accounting",
+            "single determinization reward as strength evidence",
+        ),
+        recommended_score_command=(
+            "python -m rl.learn.experiments.exp_002_metric_matrix --games solitaire "
+            "--models heuristic --suite smoke --profile default"
+        ),
+    ),
 }
 
 

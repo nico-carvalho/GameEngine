@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from agents.base import Agent
-from engine.errors import GameEngineError, IllegalActionError
+from engine.errors import GameEngineError, IllegalActionError, MaxTurnsExceeded
 from engine.game import Game
 from experiments.match_runner import run_match
 from experiments.scoring_aggregation import ScoreAccumulator, scorecard_gates
@@ -38,21 +38,22 @@ def score_agent_factories(
     pimc_worlds: int,
     max_avg_decision_ms: float | None = None,
     max_p95_decision_ms: float | None = None,
+    ignored_opponent_keys: Sequence[str] | None = None,
     integrity_metadata: Mapping[str, Any] | None = None,
 ) -> Scorecard:
     """Score a custom candidate factory against custom opponent factories."""
 
-    if not opponent_factories:
+    if not opponent_factories and num_players != 1:
         raise ValueError("opponent_factories must not be empty")
-    if num_players < 2:
-        raise ValueError("num_players must be >= 2")
-
     overall = ScoreAccumulator()
     opponent_rows: list[OpponentScore] = []
 
-    for opponent_index, (opponent_key, opponent_factory) in enumerate(
-        opponent_factories.items()
-    ):
+    opponent_items = (
+        [("single_player", _unused_opponent_factory)]
+        if num_players == 1
+        else list(opponent_factories.items())
+    )
+    for opponent_index, (opponent_key, opponent_factory) in enumerate(opponent_items):
         row, aggregate = score_one_opponent(
             game_key=game_key,
             candidate_label=candidate_label,
@@ -72,14 +73,10 @@ def score_agent_factories(
     avg_reward = overall.avg_reward
     reward_per_ms = avg_reward / avg_ms if avg_ms > 0.0 else None
     effective_avg_cap = (
-        max_avg_decision_ms
-        if max_avg_decision_ms is not None
-        else suite.max_avg_decision_ms
+        max_avg_decision_ms if max_avg_decision_ms is not None else suite.max_avg_decision_ms
     )
     effective_p95_cap = (
-        max_p95_decision_ms
-        if max_p95_decision_ms is not None
-        else suite.max_p95_decision_ms
+        max_p95_decision_ms if max_p95_decision_ms is not None else suite.max_p95_decision_ms
     )
     gates = scorecard_gates(
         clean_game_rate=overall.clean_game_rate,
@@ -99,9 +96,17 @@ def score_agent_factories(
         "profile": profile_name,
         "promotion_eligible": profile_name != "tiny",
         "diagnostic_models_included": False,
+        "single_player": num_players == 1,
     }
     if integrity_metadata:
         integrity.update(dict(integrity_metadata))
+    ignored_opponents: list[str] = []
+    if num_players == 1:
+        ignored_opponents = (
+            list(ignored_opponent_keys)
+            if ignored_opponent_keys is not None
+            else list(opponent_factories.keys())
+        )
     return Scorecard(
         game=game_key,
         candidate=candidate_label,
@@ -128,9 +133,14 @@ def score_agent_factories(
             "abort_reasons": dict(sorted(overall.abort_reasons.items())),
             "max_turns": max_turns,
             "pimc_worlds": pimc_worlds,
+            "ignored_opponents": ignored_opponents,
             "integrity": integrity,
         },
     )
+
+
+def _unused_opponent_factory(game: Game, seed: int) -> Agent:
+    raise RuntimeError("single-player scoring must not build opponent agents")
 
 
 def score_one_opponent(
@@ -261,20 +271,18 @@ def run_scored_match(
             opening=case.opening,
             opening_moves=list(case.opening_moves),
             winner=winner_from_rewards(rewards),
-            turns=0,
+            turns=exc.max_turns if isinstance(exc, MaxTurnsExceeded) else 0,
             rewards=rewards,
             candidate_reward=reward,
             candidate_rank=candidate_rank_from_rewards(rewards, candidate_seat),
             candidate_top_reward=candidate_has_top_reward(rewards, candidate_seat),
             clean=False,
             abort_reason=type(exc).__name__,
-            error=str(exc),
+            error=framework_error_message(exc, game.num_players),
             metadata={"decision_times_sec": []},
         )
 
-    decision_times = [
-        move.elapsed_sec for move in result.moves if move.player_id == candidate_seat
-    ]
+    decision_times = [move.elapsed_sec for move in result.moves if move.player_id == candidate_seat]
     rewards = dict(result.rewards)
     reward = rewards.get(candidate_seat, 0.0)
     return _ScoredGameWithMetadata(
@@ -305,6 +313,8 @@ class _ScoredGameWithMetadata(ScoredGame):
 
 
 def candidate_outcome(scored: ScoredGame, candidate_seat: int) -> str:
+    if len(scored.rewards) == 1:
+        return "win" if scored.rewards.get(candidate_seat, 0.0) > 0.0 else "loss"
     if scored.winner == candidate_seat:
         return "win"
     if scored.winner is None:
@@ -316,6 +326,12 @@ def reward_for_framework_error(exc: GameEngineError, candidate_seat: int) -> flo
     if isinstance(exc, IllegalActionError):
         return 0.0 if exc.player_id == candidate_seat else 1.0
     return 0.0
+
+
+def framework_error_message(exc: GameEngineError, num_players: int) -> str:
+    if isinstance(exc, MaxTurnsExceeded) and num_players == 1:
+        return f"Turn cap reached after {exc.max_turns} moves; scored as a single-player loss."
+    return str(exc)
 
 
 def rewards_for_framework_error(
@@ -336,6 +352,8 @@ def winner_from_rewards(rewards: Mapping[int, float]) -> int | None:
     if not rewards:
         return None
     max_reward = max(rewards.values())
+    if len(rewards) == 1 and max_reward <= 0.0:
+        return None
     winners = [pid for pid, reward in rewards.items() if reward == max_reward]
     return winners[0] if len(winners) == 1 else None
 
@@ -360,6 +378,8 @@ def candidate_has_top_reward(
 ) -> bool:
     if not rewards:
         return False
+    if len(rewards) == 1:
+        return rewards.get(candidate_seat, 0.0) > 0.0
     return rewards.get(candidate_seat, 0.0) == max(rewards.values())
 
 
@@ -368,6 +388,7 @@ __all__ = [
     "candidate_has_top_reward",
     "candidate_outcome",
     "candidate_rank_from_rewards",
+    "framework_error_message",
     "reward_for_framework_error",
     "rewards_for_framework_error",
     "run_scored_match",

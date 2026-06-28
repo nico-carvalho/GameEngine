@@ -118,6 +118,36 @@ def test_multiplayer_rank_metrics_handle_ties():
     assert candidate_has_top_reward(rewards, 1)
 
 
+def test_single_player_scoring_treats_zero_reward_as_loss():
+    rewards = {0: 0.0}
+
+    assert winner_from_rewards(rewards) is None
+    assert candidate_rank_from_rewards(rewards, 0) == 1.0
+    assert not candidate_has_top_reward(rewards, 0)
+
+
+def test_score_agent_keys_supports_single_player_games():
+    scorecard = score_agent_keys(
+        game_key="solitaire",
+        candidate_key="random",
+        opponent_keys=["random"],
+        suite_name="smoke",
+        profile_name="tiny",
+        seed=2,
+        max_turns=5,
+    )
+
+    payload = scorecard.to_dict()
+    assert payload["num_players"] == 1
+    assert payload["total_games"] == 1
+    assert payload["draws"] == 0
+    assert payload["wins"] + payload["losses"] == 1
+    assert {game["candidate_seat"] for game in payload["opponents"][0]["games"]} == {0}
+    assert payload["opponents"][0]["opponent"] == "single_player"
+    assert payload["metadata"]["ignored_opponents"] == ["random"]
+    assert payload["metadata"]["integrity"]["single_player"] is True
+
+
 def test_score_agent_keys_applies_latency_gates():
     scorecard = score_agent_keys(
         game_key="four_in_a_row",
@@ -295,3 +325,13 @@ def test_score_agents_allows_rl_forced_only_with_diagnostics() -> None:
     _validate_model_keys(parser, ["rl_forced"], include_diagnostics=True)
     with pytest.raises(SystemExit):
         _validate_model_keys(parser, ["rl_forced"], include_diagnostics=False)
+
+
+def test_score_agents_accepts_rules_aliases_without_diagnostics() -> None:
+    parser = argparse.ArgumentParser()
+
+    _validate_model_keys(
+        parser,
+        ["heuristic_rules", "alphabeta_rules", "mcts_rules"],
+        include_diagnostics=False,
+    )

@@ -26,7 +26,7 @@ from __future__ import annotations
 import random
 import time
 from math import ceil
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable
 
 from algorithms.constants import (
     MCTS_ROLLOUT_SAFETY_CAP,
@@ -35,8 +35,9 @@ from algorithms.constants import (
 from algorithms.mcts.chance import sample_chance_child, tree_chance_outcomes
 from algorithms.mcts.node import MCTSNode
 from algorithms.mcts.rollout import RolloutConfig, RolloutStats, rollout
-from algorithms.search_result import ActionScore, SearchResult
 from algorithms.search_metadata import search_metadata
+from algorithms.search_result import ActionScore, SearchResult
+from engine.action_policy import ActionPolicyMode, select_actions
 from engine.game import Game
 
 __all__ = ["MCTSNode", "MCTSSearch"]
@@ -66,9 +67,9 @@ class MCTSSearch:
         self,
         iterations: int = 1000,
         exploration: float = UCB_EXPLORATION_DEFAULT,
-        time_limit_sec: Optional[float] = None,
-        rollout_policy: Optional[Callable] = None,
-        value_fn: Optional[Callable[[Game, Any], dict[int, float]]] = None,
+        time_limit_sec: float | None = None,
+        rollout_policy: Callable | None = None,
+        value_fn: Callable[[Game, Any], dict[int, float]] | None = None,
         max_rollout_depth: int = MCTS_ROLLOUT_SAFETY_CAP,
         rollout_truncation_depth: int = 0,
         progressive_widening: bool = False,
@@ -77,7 +78,10 @@ class MCTSSearch:
         widening_min_children: int = 2,
         widening_threshold: int = 32,
         chance_outcome_mode: str = "bucketed",
-        seed: Optional[int] = None,
+        action_policy_mode: str = ActionPolicyMode.GUARDED,
+        rollout_action_policy_mode: str | None = None,
+        use_game_rollout_policy: bool = True,
+        seed: int | None = None,
     ) -> None:
         if time_limit_sec is not None and time_limit_sec <= 0.0:
             raise ValueError("time_limit_sec must be > 0 when supplied")
@@ -95,6 +99,9 @@ class MCTSSearch:
         self.widening_base = widening_base
         self.widening_min_children = widening_min_children
         self.widening_threshold = widening_threshold
+        self.action_policy_mode = action_policy_mode
+        self.rollout_action_policy_mode = rollout_action_policy_mode or action_policy_mode
+        self.use_game_rollout_policy = use_game_rollout_policy
         if chance_outcome_mode not in {"bucketed", "exact"}:
             raise ValueError("chance_outcome_mode must be 'bucketed' or 'exact'")
         self.chance_outcome_mode = chance_outcome_mode
@@ -104,8 +111,8 @@ class MCTSSearch:
         self,
         game: Game,
         state: Any,
-        initial_root: Optional[MCTSNode] = None,
-        state_index: Optional[Dict[Any, MCTSNode]] = None,
+        initial_root: MCTSNode | None = None,
+        state_index: dict[Any, MCTSNode] | None = None,
         return_result: bool = False,
     ) -> Any | SearchResult:
         """Run MCTS from the current state and return the best action.
@@ -124,7 +131,13 @@ class MCTSSearch:
         """
         t0 = time.perf_counter()
         root_player = game.current_player(state)
-        actions = game.legal_actions(state)
+        selection = select_actions(
+            game,
+            state,
+            player_id=root_player,
+            mode=self.action_policy_mode,
+        )
+        actions = selection.actions
         if not actions:
             if return_result:
                 return SearchResult(
@@ -135,15 +148,12 @@ class MCTSSearch:
                         selector_mode="no_legal_action",
                         forced_action=False,
                         single_legal_action=False,
+                        **selection.metadata,
                     ),
                 )
             return None
-        forced = game.forced_action(state, root_player, actions)
+        forced = selection.forced_action
         if forced is not None:
-            if forced not in actions:
-                raise ValueError(
-                    f"{type(game).__name__}.forced_action returned illegal action"
-                )
             if return_result:
                 return SearchResult(
                     chosen_action=forced,
@@ -170,6 +180,7 @@ class MCTSSearch:
                         ),
                         leaf_value_source=self._leaf_value_source(game),
                         node_count=1,
+                        **selection.metadata,
                     ),
                 )
             return forced
@@ -195,6 +206,7 @@ class MCTSSearch:
                         ),
                         leaf_value_source=self._leaf_value_source(game),
                         node_count=1,
+                        **selection.metadata,
                     ),
                 )
             return actions[0]
@@ -228,6 +240,8 @@ class MCTSSearch:
             max_rollout_depth=self.max_rollout_depth,
             rollout_truncation_depth=self.rollout_truncation_depth,
             value_fn=self.value_fn,
+            action_policy_mode=self.rollout_action_policy_mode,
+            use_game_rollout_policy=self.use_game_rollout_policy,
             stats=rollout_stats,
         )
         effective_rollout_truncation_depth = self._effective_rollout_truncation(game)
@@ -264,14 +278,13 @@ class MCTSSearch:
                     legal_actions=actions,
                     chosen_action=action,
                     elapsed_sec=time.perf_counter() - t0,
-                    effective_rollout_truncation_depth=(
-                        effective_rollout_truncation_depth
-                    ),
+                    effective_rollout_truncation_depth=(effective_rollout_truncation_depth),
                     fallback_reason="time_budget_expired_before_expansion",
+                    policy_metadata=selection.metadata,
                 )
             return action
 
-        action = self._best_child_action(root, root_player)
+        action = self._best_child_action(game, state, root, root_player)
         if return_result:
             return self._build_search_result(
                 root=root,
@@ -282,6 +295,7 @@ class MCTSSearch:
                 simulations=iteration,
                 rollout_stats=rollout_stats,
                 effective_rollout_truncation_depth=effective_rollout_truncation_depth,
+                policy_metadata=selection.metadata,
             )
         return action
 
@@ -289,8 +303,8 @@ class MCTSSearch:
         self,
         game: Game,
         state: Any,
-        initial_root: Optional[MCTSNode] = None,
-        state_index: Optional[Dict[Any, MCTSNode]] = None,
+        initial_root: MCTSNode | None = None,
+        state_index: dict[Any, MCTSNode] | None = None,
     ) -> SearchResult:
         """Run MCTS and return root visits / Q values."""
         result = self.search(
@@ -326,7 +340,7 @@ class MCTSSearch:
             else:
                 parent_player = game.current_player(state)
                 node = self._best_ucb_child(node, parent_player)
-            game.apply_action(state, node.action)
+            game.apply_action_no_undo(state, node.action)
         return node
 
     def _expand(self, game: Game, state: Any, node: MCTSNode) -> MCTSNode:
@@ -344,15 +358,13 @@ class MCTSSearch:
         if not self._can_expand(node):
             return node
 
-        action = node.untried_actions.pop(
-            self._rng.randrange(len(node.untried_actions))
-        )
-        game.apply_action(state, action)
+        action = node.untried_actions.pop(self._rng.randrange(len(node.untried_actions)))
+        game.apply_action_no_undo(state, action)
 
         is_terminal = game.is_terminal(state)
         is_chance = not is_terminal and game.is_chance_node(state)
 
-        chance_probs: Optional[Dict[Any, float]] = None
+        chance_probs: dict[Any, float] | None = None
         if is_chance:
             if self.chance_outcome_mode == "exact":
                 outcomes = game.chance_outcomes(state)
@@ -363,7 +375,11 @@ class MCTSSearch:
         elif is_terminal:
             child_actions = []
         else:
-            child_actions = game.legal_actions(state)
+            child_actions = select_actions(
+                game,
+                state,
+                mode=self.rollout_action_policy_mode,
+            ).actions
 
         child = MCTSNode(
             parent=node,
@@ -392,14 +408,12 @@ class MCTSSearch:
         )
         return len(node.children) < min(total_actions, budget)
 
-    def _backpropagate(self, node: MCTSNode, rewards: Dict[int, float]) -> None:
+    def _backpropagate(self, node: MCTSNode, rewards: dict[int, float]) -> None:
         """Propagate rewards up the tree."""
         while node is not None:
             node.visit_count += 1
             for player_id, reward in rewards.items():
-                node.total_rewards[player_id] = (
-                    node.total_rewards.get(player_id, 0.0) + reward
-                )
+                node.total_rewards[player_id] = node.total_rewards.get(player_id, 0.0) + reward
             node = node.parent
 
     def _best_ucb_child(self, node: MCTSNode, player_id: int) -> MCTSNode:
@@ -412,13 +426,21 @@ class MCTSSearch:
                 best_child = child
         return best_child
 
-    def _best_child_action(self, root: MCTSNode, player_id: int) -> Any:
+    def _best_child_action(
+        self,
+        game: Game,
+        state: Any,
+        root: MCTSNode,
+        player_id: int,
+    ) -> Any:
         """Select the action of the most-visited child (robust policy)."""
-        best_visits = -1
+        best_key = (-1, float("-inf"))
         best_action = None
         for child in root.children:
-            if child.visit_count > best_visits:
-                best_visits = child.visit_count
+            reward = child.average_reward(player_id)
+            key = (child.visit_count, reward)
+            if key > best_key:
+                best_key = key
                 best_action = child.action
         return best_action
 
@@ -433,9 +455,10 @@ class MCTSSearch:
         simulations: int,
         rollout_stats: RolloutStats,
         effective_rollout_truncation_depth: int,
+        policy_metadata: dict[str, Any] | None = None,
     ) -> SearchResult:
         child_by_action = {child.action: child for child in root.children}
-        scores: Dict[Any, ActionScore] = {}
+        scores: dict[Any, ActionScore] = {}
         for action in legal_actions:
             child = child_by_action.get(action)
             if child is None:
@@ -477,6 +500,7 @@ class MCTSSearch:
                 terminal_rollout_rate=rollout_stats.terminal_rate,
                 truncation_rate=rollout_stats.truncation_rate,
                 safety_cap_rollouts=rollout_stats.safety_cap_rollouts,
+                **(policy_metadata or {}),
             ),
         )
 
@@ -489,11 +513,9 @@ class MCTSSearch:
         elapsed_sec: float,
         effective_rollout_truncation_depth: int,
         fallback_reason: str,
+        policy_metadata: dict[str, Any] | None = None,
     ) -> SearchResult:
-        scores = {
-            action: ActionScore(action=action, visits=0)
-            for action in legal_actions
-        }
+        scores = {action: ActionScore(action=action, visits=0) for action in legal_actions}
         return SearchResult(
             chosen_action=chosen_action,
             action_scores=scores,
@@ -517,6 +539,7 @@ class MCTSSearch:
                 zero_simulation_fallback=True,
                 fallback_reason=fallback_reason,
                 root_legal_coverage=0.0,
+                **(policy_metadata or {}),
             ),
         )
 
@@ -535,9 +558,7 @@ class MCTSSearch:
         return self.rollout_truncation_depth
 
     def _leaf_value_source(self, game: Game) -> str:
-        return self._leaf_value_source_from_effective(
-            self._effective_rollout_truncation(game)
-        )
+        return self._leaf_value_source_from_effective(self._effective_rollout_truncation(game))
 
     def _leaf_value_source_from_effective(self, effective_truncation: int) -> str:
         if self.value_fn is not None:

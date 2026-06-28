@@ -107,6 +107,7 @@
                 schotten_totten: "Schotten Totten",
                 kingdomino: "Kingdomino",
                 odin: "Odin",
+                solitaire: "Solitaire",
             };
             const base = map[data.type] || data.type;
             const cp = payload.current_player;
@@ -128,9 +129,15 @@
         _showGameOver(payload) {
             this._overlay.classList.remove("hidden");
             const winner = payload.winner;
-            this._overlayTitle.textContent = winner == null
-                ? "Draw"
-                : `Player ${winner} wins!`;
+            if (payload.num_players === 1) {
+                const rewards = payload.rewards || {};
+                const reward = Number(rewards[0] || rewards["0"] || 0);
+                this._overlayTitle.textContent = reward > 0 ? "Won" : "Lost";
+            } else {
+                this._overlayTitle.textContent = winner == null
+                    ? "Draw"
+                    : `Player ${winner} wins!`;
+            }
 
             this._overlayBody.innerHTML = "";
             const rewards = payload.rewards || {};

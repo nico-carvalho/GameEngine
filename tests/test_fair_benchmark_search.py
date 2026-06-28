@@ -9,9 +9,9 @@ from cli.fair_benchmark_search import (
     run_paired_benchmark_matrix,
 )
 from experiments.search_benchmarking import (
-    DIAGNOSTIC_SEARCH_MODEL_KEYS,
-    MATRIX_MODEL_KEYS,
     PROFILE_MODEL_KEYS,
+    diagnostic_model_keys,
+    search_model_keys,
 )
 
 
@@ -114,10 +114,46 @@ def test_fair_benchmark_matrix_smoke():
     }
     assert all(row["profile"] == "tiny" for row in rows)
     assert all(row["games"] == 2 for row in rows)
-    assert all(
-        row["metadata"]["integrity"]["promotion_eligible"] is False
-        for row in rows
+    assert all(row["metadata"]["integrity"]["promotion_eligible"] is False for row in rows)
+
+
+def test_single_player_benchmark_matrix_scores_turn_cap_as_loss():
+    rows = run_benchmark_matrix(
+        game_keys=["solitaire"],
+        model_keys=["heuristic"],
+        profile_names=["tiny"],
+        seed=5,
+        max_turns=5,
+        pimc_worlds=1,
+        games_per_cell=1,
+        verbose=False,
     )
+
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["games"] == 1
+    assert row["wins"] == 0
+    assert row["losses"] == 1
+    assert row["draws"] == 0
+
+
+def test_single_player_paired_benchmark_scores_models_independently():
+    rows = run_paired_benchmark_matrix(
+        game_keys=["solitaire"],
+        model_pairs=[("heuristic", "heuristic_tuned")],
+        profile_names=["tiny"],
+        seed=6,
+        max_turns=5,
+        pimc_worlds=1,
+        games_per_pair=1,
+        verbose=False,
+    )
+
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["total_games"] == 2
+    assert row["a"]["wins"] + row["a"]["losses"] + row["a"]["draws"] == 1
+    assert row["b"]["wins"] + row["b"]["losses"] + row["b"]["draws"] == 1
 
 
 def test_paired_benchmark_matrix_smoke():
@@ -225,17 +261,27 @@ def test_belief_vs_non_belief_diagnostic_paired_matrix_on_hidden_info_game():
 
 
 def test_experimental_profiles_stay_out_of_routine_profile_set():
+    search_keys = search_model_keys(include_deprecated=False)
+    diagnostic_keys = diagnostic_model_keys(include_deprecated=False)
+
     assert "mcts_trunc_8_tuned" not in PROFILE_MODEL_KEYS
     assert "mcts_trunc_30_tuned" not in PROFILE_MODEL_KEYS
     assert "is_puct_tuned_fast" not in PROFILE_MODEL_KEYS
     assert "odin_is_puct_pruned_fast" not in PROFILE_MODEL_KEYS
+    assert "solitaire_alphabeta_pruned" not in PROFILE_MODEL_KEYS
+    assert "solitaire_mcts_pruned" not in PROFILE_MODEL_KEYS
     assert "rl_tactical_guarded" not in PROFILE_MODEL_KEYS
     assert "rl_forced" not in PROFILE_MODEL_KEYS
     assert "alphabeta_pimc_diagnostic" not in PROFILE_MODEL_KEYS
     assert "mcts_pimc_diagnostic" not in PROFILE_MODEL_KEYS
-    assert "rl_tactical_guarded" in MATRIX_MODEL_KEYS
-    assert "alphabeta_pimc_diagnostic" in MATRIX_MODEL_KEYS
-    assert "mcts_pimc_diagnostic" in MATRIX_MODEL_KEYS
-    assert "alphabeta_pimc_diagnostic" in DIAGNOSTIC_SEARCH_MODEL_KEYS
-    assert "mcts_pimc_diagnostic" in DIAGNOSTIC_SEARCH_MODEL_KEYS
-    assert "rl_forced" not in MATRIX_MODEL_KEYS
+    assert "rl_tactical_guarded" in search_keys
+    assert "alphabeta_pimc_diagnostic" in search_keys
+    assert "mcts_pimc_diagnostic" in search_keys
+    assert "heuristic_rules" in search_keys
+    assert "alphabeta_rules" in search_keys
+    assert "mcts_rules" in search_keys
+    assert "solitaire_alphabeta_pruned" in search_keys
+    assert "solitaire_mcts_pruned" in search_keys
+    assert "alphabeta_pimc_diagnostic" in diagnostic_keys
+    assert "mcts_pimc_diagnostic" in diagnostic_keys
+    assert "rl_forced" not in search_keys

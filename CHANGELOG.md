@@ -55,6 +55,10 @@ lives under `docs/archive/`.
   promotion-safe validation, and sidecar writing.
 - Shared benchmark/search-matrix match metrics helpers for W/D/L/reward/latency
   aggregation.
+- Klondike Solitaire game module, UI renderer, action encoding, seeded deals,
+  determinization, heuristic/search hooks, and regression tests.
+- Shared `engine.action_policy` boundary with full-legal `rules`/`filtered`
+  modes, `guarded` tactical shortcuts, and explicit `pruned` search subsets.
 
 ### Changed
 
@@ -94,6 +98,21 @@ lives under `docs/archive/`.
   preserving instance-based compatibility and recording reused-agent integrity.
 - Tiny profiles and diagnostic model keys are marked non-promotion-eligible.
 - Learning-ladder metrics are strict and marked as non-promotion evidence.
+- Solitaire UI AlphaBeta/MCTS use rules-mode search actions; explicit `pruned`
+  profiles remain opt-in search experiments.
+- Solitaire AlphaBeta's recommended interactive depth is 2.
+- Solitaire GA heuristic candidates use the same `guarded` action-policy mode
+  as the UI heuristic.
+- Solitaire loop avoidance is handled through scoring, action scoring, explicit
+  search profiles, and terminal repeat guards, not a hidden non-human action
+  filter.
+- Single-player scoring and search benchmark cells run the candidate/model
+  directly; reward `0` and turn-cap exhaustion are recorded as losses instead
+  of draws.
+- Solitaire determinizations preserve public repeat-position history while
+  resampling hidden stock/tableau cards.
+- Solitaire legal-action generation reuses tableau sequence and target checks,
+  reducing raw `alphabeta_rules` cost without changing the legal move set.
 
 ### Fixed
 
@@ -116,6 +135,11 @@ lives under `docs/archive/`.
   the only legal action.
 - Non-belief search-data teacher bypasses are marked diagnostic and do not use
   sampled-world action-score labels.
+- Solitaire browser actions are decoded by the adapter and validated by the
+  live session/game instance, avoiding duplicate game construction in the UI
+  adapter.
+- Solitaire foundation clicks no longer emit a move to the wrong suit pile
+  after selecting a waste/tableau card.
 
 ### Removed
 

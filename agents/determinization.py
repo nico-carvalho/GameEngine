@@ -36,9 +36,10 @@ from __future__ import annotations
 
 import random
 from collections import Counter
-from typing import Any, Optional
+from typing import Any
 
 from agents.base import Agent
+from engine.action_policy import ActionPolicyMode, select_actions
 from engine.game import Game, GameType
 
 
@@ -60,16 +61,16 @@ class DeterminizationWrapper(Agent):
         self,
         inner: Agent,
         num_worlds: int = 20,
-        seed: Optional[int] = None,
-        label: Optional[str] = None,
+        seed: int | None = None,
+        label: str | None = None,
+        action_policy_mode: str = ActionPolicyMode.RULES,
     ) -> None:
         if num_worlds < 1:
             raise ValueError("num_worlds must be >= 1")
-        super().__init__(
-            label=label or f"PIMC({inner.label}, K={num_worlds})"
-        )
+        super().__init__(label=label or f"PIMC({inner.label}, K={num_worlds})")
         self.inner = inner
         self.num_worlds = num_worlds
+        self.action_policy_mode = action_policy_mode
         self._rng = random.Random(seed)
 
     @property
@@ -82,7 +83,13 @@ class DeterminizationWrapper(Agent):
 
     def select_action(self, game: Game, state: Any) -> Any:
         player_id = game.current_player(state)
-        true_legal = list(game.legal_actions(state))
+        selection = select_actions(
+            game,
+            state,
+            player_id=player_id,
+            mode=self.action_policy_mode,
+        )
+        true_legal = selection.actions
         if not true_legal:
             return None
         if len(true_legal) == 1:
@@ -93,7 +100,8 @@ class DeterminizationWrapper(Agent):
         order: list = []  # preserve first-occurrence order for tie-break
         for _ in range(self.num_worlds):
             world = game.sample_determinization(state, player_id, self._rng)
-            action = self.inner.select_action(game, world)
+            root_game = _RootLegalActionsGame(game, true_legal)
+            action = self.inner.select_action(root_game, world)
             if action is None:
                 continue
             if action not in votes:
@@ -131,11 +139,29 @@ class DeterminizationWrapper(Agent):
         return self.inner.last_search_stats()
 
 
+class _RootLegalActionsGame:
+    """Delegate that restricts only the first legal-action read."""
+
+    def __init__(self, game: Game, root_actions: list[Any]) -> None:
+        self._game = game
+        self._root_actions = list(root_actions)
+        self._root_used = False
+
+    def legal_actions(self, state: Any) -> list[Any]:
+        if not self._root_used:
+            self._root_used = True
+            return list(self._root_actions)
+        return self._game.legal_actions(state)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._game, name)
+
+
 def wrap_if_imperfect(
     agent: Agent,
     game: Game,
     num_worlds: int = 20,
-    seed: Optional[int] = None,
+    seed: int | None = None,
 ) -> Agent:
     """Return ``agent`` wrapped in a ``DeterminizationWrapper`` when
     ``game`` is imperfect-information; otherwise return ``agent`` untouched.
@@ -144,11 +170,11 @@ def wrap_if_imperfect(
     ``GameSession``, the CLI ``play_game``) to enforce the
     no-cheating policy consistently across the codebase.
     """
-    if (
-        GameType.IMPERFECT_INFORMATION in game.game_type
-        and not agent.handles_imperfect_information
-    ):
+    if GameType.IMPERFECT_INFORMATION in game.game_type and not agent.handles_imperfect_information:
         return DeterminizationWrapper(
-            agent, num_worlds=num_worlds, seed=seed
+            agent,
+            num_worlds=num_worlds,
+            seed=seed,
+            action_policy_mode=getattr(agent, "action_policy_mode", ActionPolicyMode.RULES),
         )
     return agent

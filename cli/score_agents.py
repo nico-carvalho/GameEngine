@@ -9,9 +9,9 @@ from pathlib import Path
 from cli.argparse_common import add_game_arg, add_seed_arg
 from experiments.scoring import SCORING_SUITES, score_agent_keys
 from experiments.search_benchmarking import (
-    DIAGNOSTIC_SEARCH_MODEL_KEYS,
-    MATRIX_MODEL_KEYS,
     MATRIX_PROFILES,
+    scoring_model_keys,
+    validate_model_keys,
 )
 from games.registry import get_game_keys
 
@@ -135,15 +135,14 @@ def _validate_model_keys(
     *,
     include_diagnostics: bool,
 ) -> None:
-    valid = set(MATRIX_MODEL_KEYS) | {"random", "minimax", "rl_forced"}
-    diagnostic = set(DIAGNOSTIC_SEARCH_MODEL_KEYS) | {"rl_forced"}
-    for key in keys:
-        if key not in valid:
-            parser.error(f"unknown model key: {key}")
-        if key in diagnostic and not include_diagnostics:
-            parser.error(
-                f"{key!r} is diagnostic-only; pass --include-diagnostics to score it"
-            )
+    try:
+        validate_model_keys(
+            keys,
+            valid_keys=scoring_model_keys(),
+            include_diagnostics=include_diagnostics,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

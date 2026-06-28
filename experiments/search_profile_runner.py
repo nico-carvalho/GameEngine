@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from agents.defaults import TOURNAMENT, make_random
+from engine.environment import MatchResult
+from engine.errors import MaxTurnsExceeded
 from experiments.match_runner import run_match
 from experiments.search_benchmarking import (
     TOURNAMENT_SEARCH_PROFILE,
@@ -18,7 +20,12 @@ from experiments.search_benchmarking import (
     build_search_benchmark_agent,
     serializable_search_stats,
 )
-from games.registry import make_game
+from games.registry import get_game_spec, make_game
+
+
+def _make_default_game(game_key: str, seed: int | None) -> Any:
+    spec = get_game_spec(game_key)
+    return make_game(game_key, num_players=spec.default_players, seed=seed)
 
 
 @dataclass
@@ -146,8 +153,8 @@ def profile_random_vs_model(
     """Profile one complete Random-vs-model match."""
 
     root = Path.cwd().resolve()
-    game = make_game(game_key, num_players=2, seed=seed)
-    random_agent = make_random(label="Random")
+    game = _make_default_game(game_key, seed)
+    random_agent = make_random(label="Random") if game.num_players > 1 else None
     model_agent = make_profile_model(model_key, game, seed, profile)
 
     profiler = cProfile.Profile()
@@ -155,9 +162,10 @@ def profile_random_vs_model(
     wall_start = time.perf_counter()
     try:
         profiler.enable()
+        agents = [model_agent] if game.num_players == 1 else [random_agent, model_agent]
         result_holder["match"] = run_match(
             game,
-            [random_agent, model_agent],
+            agents,
             chance_seed=seed,
             strict=True,
             strict_reproducible=True,
@@ -167,6 +175,21 @@ def profile_random_vs_model(
         profiler.disable()
         status = "ok"
         error = None
+    except MaxTurnsExceeded as exc:
+        profiler.disable()
+        if game.num_players == 1:
+            result_holder["match"] = MatchResult(
+                game_name=game.name,
+                rewards={0: 0.0},
+                num_turns=exc.max_turns,
+                terminated_cleanly=False,
+                abort_reason=type(exc).__name__,
+            )
+            status = "max_turns_loss"
+            error = None
+        else:
+            status = "error"
+            error = repr(exc)
     except Exception as exc:
         profiler.disable()
         status = "error"
@@ -208,10 +231,11 @@ def profile_random_vs_model(
 
     match = result_holder.get("match")
     if match is not None:
-        model_times = [move.elapsed_sec for move in match.moves if move.player_id == 1]
+        model_pid = 0 if game.num_players == 1 else 1
+        model_times = [move.elapsed_sec for move in match.moves if move.player_id == model_pid]
         run.winner = match.winner
-        run.reward_random = match.rewards.get(0)
-        run.reward_model = match.rewards.get(1)
+        run.reward_random = None if game.num_players == 1 else match.rewards.get(0)
+        run.reward_model = match.rewards.get(model_pid)
         run.turns = match.num_turns
         run.model_moves = len(model_times)
         run.model_avg_ms = statistics.mean(model_times) * 1000.0 if model_times else 0.0

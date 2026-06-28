@@ -41,6 +41,12 @@ from interface.view_adapter import GameViewAdapter
 #: Default determinization ensemble size for imperfect-information games.
 #: See README § "Imperfect-Information Policy". Overridable per-session.
 DEFAULT_PIMC_WORLDS = 20
+PIMC_WORLDS_BY_GAME = {
+    # Solitaire has one player and a large hidden stock/tableau space. A small
+    # PIMC ensemble still prevents exact hidden-state cheating while keeping
+    # interactive MCTS and AlphaBeta latency usable in the browser.
+    "solitaire": 4,
+}
 
 
 @dataclass
@@ -149,6 +155,8 @@ class GameSession:
         if not rewards:
             return None
         best = max(rewards.values())
+        if len(rewards) == 1 and best <= 0.0:
+            return None
         winners = [p for p, r in rewards.items() if r == best]
         return winners[0] if len(winners) == 1 else None
 
@@ -380,7 +388,7 @@ def build_session(
             safe_agent = wrap_if_imperfect(
                 raw_agent,
                 game,
-                num_worlds=DEFAULT_PIMC_WORLDS,
+                num_worlds=PIMC_WORLDS_BY_GAME.get(game_key, DEFAULT_PIMC_WORLDS),
                 seed=session_seed + i,
             )
             agents.append(safe_agent)

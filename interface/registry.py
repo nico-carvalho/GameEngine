@@ -17,14 +17,17 @@ five copies of ``MCTSAgent(iterations=500, …)``).
 from __future__ import annotations
 
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable
 
 from agents.base import Agent
 from agents.defaults import INTERACTIVE
 from agents.defaults import create_agent as _create_framework_agent
+from agents.defaults import make_alphabeta, make_mcts
 from agents.is_puct_agent import InformationSetPUCTAgent
 from agents.mcts_agent import MCTSAgent
+from engine.action_policy import ActionPolicyMode
 from engine.game import Game
 from games import registry as game_catalog
 from interface.view_adapter import GameViewAdapter
@@ -46,7 +49,7 @@ class GameSpec:
     core_spec: game_catalog.GameSpec
     adapter_factory: Callable[[], GameViewAdapter]
     #: Extra game_factory kwargs exposed to the client (e.g. ``point_limit``).
-    options_schema: Dict[str, Any] = field(default_factory=dict)
+    options_schema: dict[str, Any] = field(default_factory=dict)
 
     @property
     def key(self) -> str:
@@ -71,15 +74,15 @@ class GameSpec:
     def make_game(
         self,
         num_players: int,
-        seed: Optional[int] = None,
-        options: Optional[Dict[str, Any]] = None,
+        seed: int | None = None,
+        options: dict[str, Any] | None = None,
     ) -> Game:
         """Instantiate a fresh game.
 
         Filters ``options`` against ``options_schema`` so clients can't
         smuggle arbitrary kwargs into the game constructor.
         """
-        filtered_options: Optional[Dict[str, Any]] = None
+        filtered_options: dict[str, Any] | None = None
         if options:
             filtered_options = {
                 k: v for k, v in options.items() if k in self.options_schema
@@ -103,9 +106,9 @@ class AgentSpec:
     key: str
     display_name: str
     #: ``(game, label) -> Agent`` factory. ``None`` means "human player".
-    factory: Optional[Callable[[Game, str], Agent]]
+    factory: Callable[[Game, str], Agent] | None
     #: Optional game-key allow-list. ``None`` means available for every game.
-    supported_games: Optional[Sequence[str]] = None
+    supported_games: Sequence[str] | None = None
 
     @property
     def is_human(self) -> bool:
@@ -119,6 +122,20 @@ def _interactive_agent_factory(kind: str) -> Callable[[Game, str], Agent]:
     the interactive profile (higher MCTS budget, larger PIMC ensemble).
     """
     def _factory(game: Game, label: str) -> Agent:
+        if game.name == "Solitaire" and kind == "alphabeta":
+            return make_alphabeta(
+                game=game,
+                label=label,
+                profile=INTERACTIVE,
+                action_policy_mode=ActionPolicyMode.RULES,
+            )
+        if game.name == "Solitaire" and kind == "mcts":
+            return make_mcts(
+                profile=INTERACTIVE,
+                label=label,
+                action_policy_mode=ActionPolicyMode.RULES,
+                use_game_rollout_policy=False,
+            )
         return _create_framework_agent(kind, game=game, label=label, profile=INTERACTIVE)
     return _factory
 
@@ -155,7 +172,7 @@ def _mcts_trunc_factory(
     return _factory
 
 
-DEFAULT_AGENTS: Dict[str, AgentSpec] = {
+DEFAULT_AGENTS: dict[str, AgentSpec] = {
     "human": AgentSpec("human", "Human", None),
     "random": AgentSpec("random", "Random", _interactive_agent_factory("random")),
     "heuristic": AgentSpec("heuristic", "Heuristic", _interactive_agent_factory("heuristic")),
@@ -230,10 +247,10 @@ DEFAULT_AGENTS: Dict[str, AgentSpec] = {
 # ---------------------------------------------------------------------------\
 
 
-_GAME_REGISTRY: Dict[str, GameSpec] = {}
+_GAME_REGISTRY: dict[str, GameSpec] = {}
 
 
-def _build_view_registry() -> Dict[str, GameSpec]:
+def _build_view_registry() -> dict[str, GameSpec]:
     """Attach view adapters and options schemas to the core game catalog.
 
     The core game specs (which know about constructors and player counts)
@@ -244,21 +261,24 @@ def _build_view_registry() -> Dict[str, GameSpec]:
     from interface.adapters.kingdomino_view import KingdominoView
     from interface.adapters.odin_view import OdinView
     from interface.adapters.schotten_totten_view import SchottenTottenView
+    from interface.adapters.solitaire_view import SolitaireView
 
-    adapters: Dict[str, Callable[[], GameViewAdapter]] = {
+    adapters: dict[str, Callable[[], GameViewAdapter]] = {
         "four_in_a_row": FourInARowView,
         "schotten_totten": SchottenTottenView,
         "kingdomino": KingdominoView,
         "odin": OdinView,
+        "solitaire": SolitaireView,
     }
-    options: Dict[str, Dict[str, Any]] = {
+    options: dict[str, dict[str, Any]] = {
         "four_in_a_row": {},
         "schotten_totten": {},
         "kingdomino": {"board_size": {"type": "int", "default": 5}},
         "odin": {"point_limit": {"type": "int", "default": 15}},
+        "solitaire": {},
     }
 
-    registry: Dict[str, GameSpec] = {}
+    registry: dict[str, GameSpec] = {}
     for key in game_catalog.get_game_keys():
         adapter = adapters.get(key)
         if adapter is None:
@@ -273,14 +293,14 @@ def _build_view_registry() -> Dict[str, GameSpec]:
     return registry
 
 
-def get_game_registry() -> Dict[str, GameSpec]:
+def get_game_registry() -> dict[str, GameSpec]:
     """Return the registry, building it on first access."""
     if not _GAME_REGISTRY:
         _GAME_REGISTRY.update(_build_view_registry())
     return _GAME_REGISTRY
 
 
-def list_games_manifest() -> List[Dict[str, Any]]:
+def list_games_manifest() -> list[dict[str, Any]]:
     """Return a JSON-serializable manifest of available games."""
     return [
         {
@@ -295,7 +315,7 @@ def list_games_manifest() -> List[Dict[str, Any]]:
     ]
 
 
-def list_agents_manifest() -> List[Dict[str, Any]]:
+def list_agents_manifest() -> list[dict[str, Any]]:
     """Return a JSON-serializable manifest of available agents."""
     return [
         {

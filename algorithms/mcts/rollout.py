@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from algorithms.constants import heuristic_to_reward
+from engine.action_policy import ActionPolicyMode, select_actions
 from engine.game import Game
 
 
@@ -54,7 +55,9 @@ class RolloutConfig:
     max_rollout_depth: int
     rollout_truncation_depth: int
     value_fn: Callable[[Game, Any], dict[int, float]] | None = None
-    stats: "RolloutStats | None" = None
+    action_policy_mode: str = ActionPolicyMode.RULES
+    use_game_rollout_policy: bool = True
+    stats: RolloutStats | None = None
 
 
 @dataclass
@@ -104,7 +107,7 @@ def rollout(game: Game, state: Any, cfg: RolloutConfig) -> dict[int, float]:
         stats.rollouts += 1
     legal_fn = game.legal_actions_rollout
     policy = cfg.rollout_policy
-    if policy is None:
+    if policy is None and cfg.use_game_rollout_policy:
         policy = game.default_rollout_policy()
 
     # Per-agent setting overrides per-game recommendation; -1 sentinel
@@ -156,14 +159,22 @@ def rollout(game: Game, state: Any, cfg: RolloutConfig) -> dict[int, float]:
             if policy is not None:
                 action = policy(game, state, rng)
                 if action is not None:
-                    game.apply_action(state, action)
+                    game.apply_action_no_undo(state, action)
                     depth += 1
                     continue
             actions = legal_fn(state)
             if not actions:
                 break
+            actions = select_actions(
+                game,
+                state,
+                legal_actions=actions,
+                mode=cfg.action_policy_mode,
+            ).actions
+            if not actions:
+                break
             action = rng.choice(actions)
-        game.apply_action(state, action)
+        game.apply_action_no_undo(state, action)
         depth += 1
 
     if game.is_terminal(state):

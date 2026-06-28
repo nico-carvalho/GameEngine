@@ -25,9 +25,9 @@ from experiments.search_benchmark_runner import (
     run_paired_benchmark_matrix,
 )
 from experiments.search_benchmarking import (
-    DIAGNOSTIC_SEARCH_MODEL_KEYS,
-    MATRIX_MODEL_KEYS,
     MATRIX_PROFILES,
+    search_model_keys,
+    validate_model_keys,
 )
 from games.registry import get_game_keys
 
@@ -178,13 +178,14 @@ def main() -> None:
             else args.matrix_games
         )
         model_pairs = []
+        valid_pair_keys = set(search_model_keys())
         for raw_pair in args.pairs:
             if ":" not in raw_pair:
                 parser.error(f"invalid pair {raw_pair!r}; expected model_a:model_b")
             left, right = raw_pair.split(":", 1)
-            if left not in MATRIX_MODEL_KEYS:
+            if left not in valid_pair_keys:
                 parser.error(f"unknown model key in pair: {left}")
-            if right not in MATRIX_MODEL_KEYS:
+            if right not in valid_pair_keys:
                 parser.error(f"unknown model key in pair: {right}")
             _validate_model_keys(
                 parser,
@@ -238,15 +239,14 @@ def _validate_model_keys(
     *,
     include_diagnostics: bool,
 ) -> None:
-    valid = set(MATRIX_MODEL_KEYS)
-    diagnostic = set(DIAGNOSTIC_SEARCH_MODEL_KEYS) | {"rl_forced"}
-    for key in keys:
-        if key not in valid:
-            parser.error(f"unknown model key: {key}")
-        if key in diagnostic and not include_diagnostics:
-            parser.error(
-                f"{key!r} is diagnostic-only; pass --include-diagnostics to use it"
-            )
+    try:
+        validate_model_keys(
+            keys,
+            valid_keys=search_model_keys(),
+            include_diagnostics=include_diagnostics,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

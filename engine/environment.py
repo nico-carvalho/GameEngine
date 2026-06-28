@@ -50,6 +50,7 @@ log = get_logger(__name__)
 @dataclass
 class MoveRecord:
     """A single move in a match."""
+
     turn: int
     player_id: int
     action: Any
@@ -59,6 +60,7 @@ class MoveRecord:
 @dataclass
 class MatchResult:
     """Result of a completed game."""
+
     game_name: str
     rewards: Dict[int, float]
     num_turns: int
@@ -78,6 +80,8 @@ class MatchResult:
         if not self.rewards:
             return None
         max_r = max(self.rewards.values())
+        if len(self.rewards) == 1 and max_r <= 0.0:
+            return None
         winners = [p for p, r in self.rewards.items() if r == max_r]
         return winners[0] if len(winners) == 1 else None
 
@@ -121,10 +125,13 @@ class Environment:
         initial_state: Any | None = None,
     ) -> None:
         if len(agents) != game.num_players:
-            raise ValueError(
-                f"Expected {game.num_players} agents, got {len(agents)}"
-            )
-        if strict_reproducible and (GameType.STOCHASTIC in game.game_type) and chance_seed is None:
+            raise ValueError(f"Expected {game.num_players} agents, got {len(agents)}")
+        if (
+            strict_reproducible
+            and (GameType.STOCHASTIC in game.game_type)
+            and game.requires_chance_seed_for_reproducibility
+            and chance_seed is None
+        ):
             raise ReproducibilityError(
                 f"Game {game.name!r} is STOCHASTIC and strict_reproducible=True "
                 f"but chance_seed is None. Pass an explicit seed (e.g. "
@@ -154,10 +161,7 @@ class Environment:
         t0 = time.perf_counter()
         aborted: Optional[str] = None
 
-        agent_labels = {
-            i: getattr(a, "label", type(a).__name__)
-            for i, a in enumerate(self.agents)
-        }
+        agent_labels = {i: getattr(a, "label", type(a).__name__) for i, a in enumerate(self.agents)}
 
         while not self.game.is_terminal(state) and turn < self.max_turns:
             if self.game.is_chance_node(state):
@@ -180,7 +184,8 @@ class Environment:
                 aborted = f"agent_{player_id}_returned_none"
                 log.warning(
                     "Player %d (%s) returned None; aborting match.",
-                    player_id, agent_labels.get(player_id, "?"),
+                    player_id,
+                    agent_labels.get(player_id, "?"),
                 )
                 break
 
@@ -209,9 +214,7 @@ class Environment:
             self._display(state)
 
         hit_turn_cap = (
-            not self.game.is_terminal(state)
-            and turn >= self.max_turns
-            and aborted is None
+            not self.game.is_terminal(state) and turn >= self.max_turns and aborted is None
         )
         if hit_turn_cap:
             if self.strict:
@@ -219,7 +222,8 @@ class Environment:
             log.warning(
                 "Match in %r hit max_turns=%d without reaching terminal "
                 "(strict=False); returning zero rewards.",
-                self.game.name, self.max_turns,
+                self.game.name,
+                self.max_turns,
             )
             aborted = "max_turns_exceeded"
 

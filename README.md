@@ -15,7 +15,7 @@ The project supports:
 | Path | Purpose |
 |---|---|
 | `engine/` | Generic game interfaces, environment, errors, parallel match helpers. |
-| `games/` | Game implementations: 4 in a Row, Schotten Totten, Kingdomino, Odin. |
+| `games/` | Game implementations: 4 in a Row, Schotten Totten, Kingdomino, Odin, Solitaire. |
 | `agents/` | Agent wrappers and concrete player policies. |
 | `algorithms/` | Minimax/AlphaBeta, MCTS, evolutionary search, shared search types. |
 | `experiments/` | Tournaments, scoring, paired benchmarks, match runner, profiling helpers. |
@@ -54,6 +54,24 @@ Run tests:
 ```bash
 pytest tests/ -q
 npm test
+```
+
+Tune Solitaire heuristic weights with the same action-policy mode as the UI
+heuristic:
+
+```bash
+python -m cli.tune_heuristic \
+  --game solitaire \
+  --generations 40 \
+  --population 30 \
+  --games-per-eval 20 \
+  --workers 8 \
+  --seed 8 \
+  --win-speed-weight 5.0 \
+  --max-turns 1000 \
+  --validation-games 40 \
+  --validation-seed 2000 \
+  --skip-best-promotion
 ```
 
 Run paired 4IR search/RL benchmarks:
@@ -131,6 +149,7 @@ The full RL workflow lives in [RL.md](RL.md).
 | Schotten Totten | Use the promoted code-default `heuristic` for fast play. Use IS-PUCT variants for search comparisons. |
 | Kingdomino | Use truncated MCTS profiles for practical play; stronger IS-PUCT profiles are slower validation opponents. |
 | Odin | Tuned heuristic is the practical default; IS-PUCT/MCTS profiles are advanced search comparisons. |
+| Solitaire | UI `heuristic` uses `guarded` action policy, and GA heuristic candidates use the same mode. UI `alphabeta` uses recommended depth 2 with `rules` actions; UI `mcts` also uses the rules baseline. Explicit `pruned` profiles remain search experiments, not UI defaults. Hidden stock/tableau cards are sampled through determinization, and turn-cap exhaustion is scored as a one-player loss. |
 
 `rl_tactical_guarded` is a diagnostic hybrid wrapper for 4IR only. It is not a
 pure RL score candidate and should not be used for promotion.
@@ -144,6 +163,15 @@ after beating the previous best through the scoring framework.
 ## Core Contracts
 
 - Every game implements the generic `Game` interface.
+- `legal_actions` is the rules contract and the action set used by generic
+  model selection. `rules` and `filtered` action-policy modes both keep the
+  full legal set; `filtered` remains as a compatibility label for older
+  profiles.
+- `forced_action` is a tactical guard for selected agents/search roots, not a
+  legal-action rule and not pure training evidence unless explicitly labeled.
+- `pruned` is an explicit search-policy mode. It calls `search_actions` and is
+  used only by profiles that opt in, such as experimental Solitaire search
+  benchmark agents.
 - Agents call `select_action(game, state)` and may expose `last_search_stats()`.
 - Stochastic games model chance explicitly.
 - Imperfect-information agents must be wrapped through determinization before
@@ -164,6 +192,8 @@ after beating the previous best through the scoring framework.
   and clean-game gates are separate from reward. The scorer uses generic
   scoring cases, rotates seats for every supported player count, and records
   case keys plus per-game opening metadata.
+- Single-player scoring treats reward `> 0` as a win and reward `0` or
+  turn-cap exhaustion as a loss.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the compact system design.
 

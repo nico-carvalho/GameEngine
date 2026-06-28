@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import random as _random
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, Generic, List, Optional, Tuple
+from typing import Any, Callable, Generic
 
 from engine.game.types import Action, GameType, State
 
@@ -46,8 +46,7 @@ def _make_hashable(value: Any) -> Any:
     """Best-effort conversion of observation payloads to hashable keys."""
     if isinstance(value, dict):
         return tuple(
-            (k, _make_hashable(v))
-            for k, v in sorted(value.items(), key=lambda item: repr(item[0]))
+            (k, _make_hashable(v)) for k, v in sorted(value.items(), key=lambda item: repr(item[0]))
         )
     if isinstance(value, (list, tuple)):
         return tuple(_make_hashable(v) for v in value)
@@ -79,7 +78,7 @@ class Game(ABC, Generic[State, Action]):
             puzzle games) but not widen it without updating Star1.
     """
 
-    HEURISTIC_RANGE: Tuple[float, float] = (-1.0, 1.0)
+    HEURISTIC_RANGE: tuple[float, float] = (-1.0, 1.0)
 
     # ------------------------------------------------------------------
     # Metadata (GDL: role)
@@ -125,6 +124,18 @@ class Game(ABC, Generic[State, Action]):
         """Upper bound on the total number of actions in a game."""
         return 10_000
 
+    @property
+    def requires_chance_seed_for_reproducibility(self) -> bool:
+        """Whether strict reproducibility needs an environment chance seed.
+
+        Stochastic games with explicit chance nodes normally need both a game
+        seed and an environment ``chance_seed``. Games whose randomness is
+        resolved entirely when ``initial_state`` is created can override this
+        to ``False`` so benchmark callers can remain strict without inventing
+        unused chance seeds.
+        """
+        return True
+
     # ------------------------------------------------------------------
     # State lifecycle (GDL: init)
     # ------------------------------------------------------------------
@@ -153,11 +164,11 @@ class Game(ABC, Generic[State, Action]):
     # ------------------------------------------------------------------
 
     @abstractmethod
-    def legal_actions(self, state: State) -> List[Action]:
+    def legal_actions(self, state: State) -> list[Action]:
         """Return all legal actions for the current player."""
         ...
 
-    def legal_actions_rollout(self, state: State) -> List[Action]:
+    def legal_actions_rollout(self, state: State) -> list[Action]:
         """Cheaper legal-action generation for MCTS rollout.
 
         Defaults to ``legal_actions``. Override in games where full legality
@@ -170,6 +181,18 @@ class Game(ABC, Generic[State, Action]):
     def apply_action(self, state: State, action: Action) -> Any:
         """Apply *action* to *state* **in-place** and return an opaque undo token."""
         ...
+
+    def apply_action_no_undo(self, state: State, action: Action) -> None:
+        """Apply *action* where the caller will never undo this transition.
+
+        MCTS operates on cloned states during selection, expansion, and rollout,
+        so allocating a full undo token on every simulated move is wasted work
+        for games with expensive undo snapshots. The default preserves existing
+        behavior by delegating to :meth:`apply_action` and discarding the token.
+        Games may override this with an equivalent no-token transition.
+        """
+
+        self.apply_action(state, action)
 
     @abstractmethod
     def undo_action(self, state: State, undo_token: Any) -> None:
@@ -186,7 +209,7 @@ class Game(ABC, Generic[State, Action]):
         ...
 
     @abstractmethod
-    def rewards(self, state: State) -> Dict[int, float]:
+    def rewards(self, state: State) -> dict[int, float]:
         """Return a mapping of player_id -> reward for a terminal state.
 
         Convention:
@@ -209,7 +232,7 @@ class Game(ABC, Generic[State, Action]):
         """
         return False
 
-    def chance_outcomes(self, state: State) -> List[Tuple[Action, float]]:
+    def chance_outcomes(self, state: State) -> list[tuple[Action, float]]:
         """Return (action, probability) pairs for a chance node.
 
         Only called when ``is_chance_node(state)`` is True.
@@ -239,9 +262,7 @@ class Game(ABC, Generic[State, Action]):
                 return action
         return outcomes[-1][0]
 
-    def chance_outcomes_bucketed(
-        self, state: State
-    ) -> List[Tuple[Action, float]]:
+    def chance_outcomes_bucketed(self, state: State) -> list[tuple[Action, float]]:
         """Return a *bucketed* version of ``chance_outcomes``.
 
         Many games have chance outcomes that are indistinguishable from
@@ -282,15 +303,13 @@ class Game(ABC, Generic[State, Action]):
         """
         return self.render_state(state)
 
-    def observation_tensor(self, state: State, player_id: int) -> List[float]:
+    def observation_tensor(self, state: State, player_id: int) -> list[float]:
         """Numeric encoding of *player_id*'s observation for neural-network input.
 
         Returns a flat list of floats. The game defines the encoding scheme.
         Must be consistent: same observable state → same tensor.
         """
-        raise NotImplementedError(
-            f"{type(self).__name__} does not implement observation_tensor"
-        )
+        raise NotImplementedError(f"{type(self).__name__} does not implement observation_tensor")
 
     # ------------------------------------------------------------------
     # Determinization (imperfect information → single sampled world)
@@ -300,7 +319,7 @@ class Game(ABC, Generic[State, Action]):
         self,
         state: State,
         player_id: int,
-        rng: Optional[_random.Random] = None,
+        rng: _random.Random | None = None,
     ) -> State:
         """Return a NEW state consistent with what *player_id* can see.
 
@@ -369,17 +388,18 @@ class Game(ABC, Generic[State, Action]):
 
     def default_rollout_policy(
         self,
-    ) -> Optional[Callable[["Game", State], Action]]:
+    ) -> Callable[[Game, State, _random.Random], Action | None] | None:
         """Return a cheap game-specific rollout policy, or ``None``.
 
         When MCTS is constructed without an explicit ``rollout_policy`` it
         will call this hook and use the returned callable (if any) to pick
-        actions during simulation. Returning ``None`` falls back to
-        uniform-random rollout.
+        actions during simulation. The returned policy is called as
+        ``policy(game, state, rng)`` and must return a legal rollout action or
+        ``None``. Returning ``None`` falls back to uniform-random rollout.
         """
         return None
 
-    def state_key(self, state: State) -> Optional[Any]:
+    def state_key(self, state: State) -> Any | None:
         """Return a hashable fingerprint of *state*, or ``None``.
 
         Used by exact-state caches: MCTS tree reuse and alpha-beta
@@ -428,27 +448,21 @@ class Game(ABC, Generic[State, Action]):
         Every legal action in any state must map to an integer in
         ``[0, num_distinct_actions)``.
         """
-        raise NotImplementedError(
-            f"{type(self).__name__} does not implement num_distinct_actions"
-        )
+        raise NotImplementedError(f"{type(self).__name__} does not implement num_distinct_actions")
 
     def action_to_int(self, state: State, action: Action) -> int:
         """Encode *action* as an integer in ``[0, num_distinct_actions)``."""
-        raise NotImplementedError(
-            f"{type(self).__name__} does not implement action_to_int"
-        )
+        raise NotImplementedError(f"{type(self).__name__} does not implement action_to_int")
 
-    def int_to_action(self, state: State, action_int: int) -> Optional[Action]:
+    def int_to_action(self, state: State, action_int: int) -> Action | None:
         """Decode an integer back to a game action.
 
         Returns None if the integer does not correspond to a valid action
         in the current state.
         """
-        raise NotImplementedError(
-            f"{type(self).__name__} does not implement int_to_action"
-        )
+        raise NotImplementedError(f"{type(self).__name__} does not implement int_to_action")
 
-    def legal_actions_mask(self, state: State) -> List[int]:
+    def legal_actions_mask(self, state: State) -> list[int]:
         """Binary mask over the global action space. 1 = legal, 0 = illegal."""
         mask = [0] * self.num_distinct_actions
         for a in self.legal_actions(state):
@@ -477,7 +491,23 @@ class Game(ABC, Generic[State, Action]):
         """
         return self.heuristic(state, player_id)
 
-    def search_leaf_rewards(self, state: State) -> Optional[Dict[int, float]]:
+    def action_heuristic(
+        self,
+        state: State,
+        player_id: int,
+        action: Action,
+        value_after_action: float,
+    ) -> float:
+        """Adjust a greedy action score with action-local guidance.
+
+        ``HeuristicAgent`` first applies ``action`` and computes the regular
+        state heuristic on the child state. Games can override this hook to add
+        cheap action-level penalties or bonuses using the original state. The
+        default is inert so existing games keep their old heuristic behavior.
+        """
+        return value_after_action
+
+    def search_leaf_rewards(self, state: State) -> dict[int, float] | None:
         """Optional fast reward estimate for guided search leaves.
 
         Returning ``None`` asks generic search guidance to evaluate
@@ -491,8 +521,8 @@ class Game(ABC, Generic[State, Action]):
         self,
         state: State,
         player_id: int,
-        actions: List[Action],
-    ) -> Dict[Action, float]:
+        actions: list[Action],
+    ) -> dict[Action, float]:
         """Return normalized policy priors for legal ``actions``.
 
         Used by PUCT-style search guidance. Values must be derived only
@@ -509,8 +539,8 @@ class Game(ABC, Generic[State, Action]):
         self,
         state: State,
         player_id: int,
-        actions: List[Action],
-    ) -> Optional[Action]:
+        actions: list[Action],
+    ) -> Action | None:
         """Return a tactically forced action, or ``None``.
 
         Search agents may use this as a cheap early exit before spending
@@ -521,12 +551,27 @@ class Game(ABC, Generic[State, Action]):
         """
         return None
 
+    def search_actions(
+        self,
+        state: State,
+        player_id: int,
+        actions: list[Action],
+    ) -> list[Action]:
+        """Return an optional search-only subset of legal ``actions``.
+
+        This hook is used only by explicit pruned search profiles. It must not
+        redefine the game's rules: every returned action must be present in
+        ``actions`` and callers fall back to the full legal set if the result
+        is empty. The default preserves full legal action coverage.
+        """
+        return list(actions)
+
     @staticmethod
     def move_ordering(
-        game: "Game",
+        game: Game,
         state: Any,
-        actions: List[Any],
-    ) -> List[Any]:
+        actions: list[Any],
+    ) -> list[Any]:
         """Order ``actions`` to improve alpha-beta pruning efficiency.
 
         Kept as a ``@staticmethod`` so every call site uses the same
@@ -555,7 +600,7 @@ class Game(ABC, Generic[State, Action]):
         """Serialize state to a string suitable for LLM prompts."""
         return self.render_state(state)
 
-    def parse_action(self, state: State, text: str) -> Optional[Action]:
+    def parse_action(self, state: State, text: str) -> Action | None:
         """Parse an action from a text string (e.g. LLM output)."""
         return None
 

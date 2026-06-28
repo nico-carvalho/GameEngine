@@ -18,6 +18,7 @@ from agents.base import Agent, SearchStats
 from algorithms.minimax.search import ChanceSampling, alphabeta_root_scores
 from algorithms.search_result import ActionScore, SearchResult
 from algorithms.search_metadata import search_metadata
+from engine.action_policy import select_actions
 from engine.game import Game, GameType
 
 
@@ -69,7 +70,13 @@ class BeliefAlphaBetaAgent(Agent):
 
     def select_action(self, game: Game, state: Any) -> Any:
         t0 = time.perf_counter()
-        legal = list(game.legal_actions(state))
+        root_player = game.current_player(state)
+        selection = select_actions(
+            game,
+            state,
+            player_id=root_player,
+        )
+        legal = selection.actions
         if not legal:
             self._record(None, 0.0, time.perf_counter() - t0, 0, {})
             return None
@@ -92,6 +99,7 @@ class BeliefAlphaBetaAgent(Agent):
                     samples_used=0,
                     chance_outcome_mode=_chance_outcome_mode(self.sampling),
                     leaf_value_source=_leaf_value_source(self.evaluator),
+                    **selection.metadata,
                 ),
             )
             self._last_result = result
@@ -104,17 +112,13 @@ class BeliefAlphaBetaAgent(Agent):
             )
             return action
 
-        player_id = game.current_player(state)
-        belief = game.belief_model(state, player_id)
+        belief = game.belief_model(state, root_player)
         effective_num_worlds = (
-            self.num_worlds
-            if GameType.IMPERFECT_INFORMATION in game.game_type
-            else 1
+            self.num_worlds if GameType.IMPERFECT_INFORMATION in game.game_type else 1
         )
 
         aggregates: dict[Any, dict[str, float]] = {
-            action: {"w": 0.0, "wv": 0.0, "wv2": 0.0}
-            for action in legal
+            action: {"w": 0.0, "wv": 0.0, "wv2": 0.0} for action in legal
         }
         node_count = 0
         samples_used = 0
@@ -193,6 +197,7 @@ class BeliefAlphaBetaAgent(Agent):
                 action_stds=stds,
                 chance_outcome_mode=_chance_outcome_mode(self.sampling),
                 leaf_value_source=_leaf_value_source(self.evaluator),
+                **selection.metadata,
             ),
         )
         self._last_result = result

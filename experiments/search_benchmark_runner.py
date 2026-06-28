@@ -12,23 +12,65 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from agents.random_agent import RandomAgent
+from engine.environment import MatchResult
+from engine.errors import MaxTurnsExceeded
 from experiments.match_runner import run_match
 from experiments.match_metrics import MatchMetrics
 from experiments.search_benchmarking import (
-    DIAGNOSTIC_SEARCH_MODEL_KEYS,
     MATRIX_PROFILES,
     SearchBenchmarkProfile,
     alphabeta_depth_for_profile,
     build_search_benchmark_agent,
+    diagnostic_models_in,
     serializable_search_stats,
 )
-from games.registry import make_game
+from games.registry import get_game_spec, make_game
 
 
 @dataclass
 class FairAgentMetrics(MatchMetrics):
     """Aggregated per-agent benchmark metrics."""
+
     pass
+
+
+def _make_default_game(game_key: str, seed: int | None) -> Any:
+    spec = get_game_spec(game_key)
+    return make_game(game_key, num_players=spec.default_players, seed=seed)
+
+
+def _single_player_loss_result(game: Any, max_turns: int) -> MatchResult:
+    return MatchResult(
+        game_name=game.name,
+        rewards={0: 0.0},
+        num_turns=max_turns,
+        terminated_cleanly=False,
+        abort_reason="MaxTurnsExceeded",
+    )
+
+
+def _run_single_player_match(
+    *,
+    game: Any,
+    agent: Any,
+    chance_seed: int,
+    pimc_worlds: int,
+    max_turns: int,
+    initial_state: Any | None = None,
+) -> MatchResult:
+    try:
+        return run_match(
+            game,
+            [agent],
+            chance_seed=chance_seed,
+            strict=True,
+            strict_reproducible=True,
+            pimc_worlds=pimc_worlds,
+            max_turns=max_turns,
+            initial_state=initial_state,
+        )
+    except MaxTurnsExceeded:
+        return _single_player_loss_result(game, max_turns)
 
 
 def mcts_pair_agents(
@@ -124,10 +166,11 @@ def run_fair_benchmark(
         raise ValueError("pimc_worlds must be >= 1")
 
     master_seed = 0 if seed is None else seed
-    probe_game = make_game(game_key, num_players=2, seed=master_seed)
+    probe_game = _make_default_game(game_key, master_seed)
     depth = alphabeta_depth or probe_game.recommended_alphabeta_depth()
 
     if matchup == "mcts":
+
         def make_agents(seed_value: int) -> list[Any]:
             return mcts_pair_agents(
                 game=probe_game,
@@ -136,6 +179,7 @@ def run_fair_benchmark(
                 seed=seed_value,
             )
     elif matchup == "alphabeta":
+
         def make_agents(seed_value: int) -> list[Any]:
             return alphabeta_pair_agents(
                 game=probe_game,
@@ -151,26 +195,44 @@ def run_fair_benchmark(
 
     for game_index in range(games):
         match_seed = master_seed + game_index
-        game = make_game(game_key, num_players=2, seed=match_seed)
+        game = _make_default_game(game_key, match_seed)
         agents = make_agents(match_seed)
-        result = run_match(
-            game,
-            agents,
-            chance_seed=match_seed,
-            strict=True,
-            strict_reproducible=True,
-            pimc_worlds=pimc_worlds,
-            max_turns=max_turns,
-        )
-
-        for player_id, label in enumerate(labels):
-            metrics[label].record_match_result(result, player_id)
-
-        if verbose:
-            print(
-                f"  {matchup} game {game_index + 1}/{games}: "
-                f"turns={result.num_turns} rewards={result.rewards}"
+        if game.num_players == 1:
+            for label, agent in zip(labels, agents):
+                run_game = _make_default_game(game_key, match_seed)
+                result = _run_single_player_match(
+                    game=run_game,
+                    agent=agent,
+                    chance_seed=match_seed,
+                    pimc_worlds=pimc_worlds,
+                    max_turns=max_turns,
+                )
+                metrics[label].record_match_result(result, 0)
+                if verbose:
+                    print(
+                        f"  {matchup} game {game_index + 1}/{games} "
+                        f"{label}: turns={result.num_turns} "
+                        f"rewards={result.rewards}"
+                    )
+        else:
+            result = run_match(
+                game,
+                agents,
+                chance_seed=match_seed,
+                strict=True,
+                strict_reproducible=True,
+                pimc_worlds=pimc_worlds,
+                max_turns=max_turns,
             )
+
+            for player_id, label in enumerate(labels):
+                metrics[label].record_match_result(result, player_id)
+
+            if verbose:
+                print(
+                    f"  {matchup} game {game_index + 1}/{games}: "
+                    f"turns={result.num_turns} rewards={result.rewards}"
+                )
 
     if verbose:
         print(f"\nFair Search Benchmark ({probe_game.name}, {matchup})")
@@ -194,7 +256,7 @@ def run_model_vs_random_cell(
 ) -> dict[str, Any]:
     """Run one Random-vs-model matrix cell."""
 
-    probe_game = make_game(game_key, num_players=2, seed=seed)
+    probe_game = _make_default_game(game_key, seed)
     depth = alphabeta_depth_for_profile(probe_game, profile)
     metric = MatchMetrics(label=model_key)
     turns = 0
@@ -202,7 +264,7 @@ def run_model_vs_random_cell(
 
     for game_index in range(profile.games):
         match_seed = seed + game_index
-        game = make_game(game_key, num_players=2, seed=match_seed)
+        game = _make_default_game(game_key, match_seed)
         model = build_search_benchmark_agent(
             model_key,
             game=game,
@@ -211,16 +273,26 @@ def run_model_vs_random_cell(
             seed=match_seed + 10_000,
             rl_checkpoint_dir=rl_checkpoint_dir,
         )
-        result = run_match(
-            game,
-            [RandomAgent(seed=match_seed), model],
-            chance_seed=match_seed,
-            strict=True,
-            strict_reproducible=True,
-            pimc_worlds=pimc_worlds,
-            max_turns=max_turns,
-        )
-        metric.record_match_result(result, 1)
+        if game.num_players == 1:
+            result = _run_single_player_match(
+                game=game,
+                agent=model,
+                chance_seed=match_seed,
+                pimc_worlds=pimc_worlds,
+                max_turns=max_turns,
+            )
+            metric.record_match_result(result, 0)
+        else:
+            result = run_match(
+                game,
+                [RandomAgent(seed=match_seed), model],
+                chance_seed=match_seed,
+                strict=True,
+                strict_reproducible=True,
+                pimc_worlds=pimc_worlds,
+                max_turns=max_turns,
+            )
+            metric.record_match_result(result, 1)
         turns += result.num_turns
         search_stats = serializable_search_stats(model)
         if search_stats:
@@ -259,7 +331,7 @@ def _pair_metrics_summary(metrics: MatchMetrics, games: int) -> dict[str, Any]:
         "wins": metrics.wins,
         "losses": metrics.losses,
         "draws": metrics.draws,
-        "avg_reward": metrics.total_reward / games if games else 0.0,
+        "avg_reward": metrics.avg_reward,
         "avg_decision_ms": metrics.avg_decision_ms,
         "p95_decision_ms": metrics.p95_decision_ms,
     }
@@ -303,7 +375,7 @@ def run_paired_model_cell(
     if base_games < 1:
         raise ValueError("base_games must be >= 1")
 
-    probe_game = make_game(game_key, num_players=2, seed=seed)
+    probe_game = _make_default_game(game_key, seed)
     depth = alphabeta_depth_for_profile(probe_game, profile)
     metrics = {
         model_a: _empty_pair_metrics(model_a),
@@ -321,8 +393,50 @@ def run_paired_model_cell(
 
     for game_index, opening in cases:
         match_seed = seed + game_index
+        if probe_game.num_players == 1:
+            for model_key, model_seed_offset in (
+                (model_a, 10_000),
+                (model_b, 20_000),
+            ):
+                game = _make_default_game(game_key, match_seed)
+                initial_state = opening.build_state(game) if opening is not None else None
+                agent = build_search_benchmark_agent(
+                    model_key,
+                    game=game,
+                    profile=profile,
+                    depth=depth,
+                    seed=match_seed + model_seed_offset,
+                    rl_checkpoint_dir=rl_checkpoint_dir,
+                )
+                result = _run_single_player_match(
+                    game=game,
+                    agent=agent,
+                    chance_seed=match_seed,
+                    pimc_worlds=pimc_worlds,
+                    max_turns=max_turns,
+                    initial_state=initial_state,
+                )
+                total_turns += result.num_turns
+                games_detail.append(
+                    {
+                        "seed": match_seed,
+                        "model": model_key,
+                        "seat_a": None,
+                        "opening": opening.key if opening is not None else None,
+                        "opening_moves": (list(opening.moves) if opening is not None else []),
+                        "winner": result.winner,
+                        "turns": result.num_turns,
+                        "rewards": dict(result.rewards),
+                    }
+                )
+                metrics[model_key].record_match_result(result, 0)
+                stats = serializable_search_stats(agent)
+                if stats:
+                    last_stats[model_key] = stats["extra"]
+            continue
+
         for seat_a in (0, 1):
-            game = make_game(game_key, num_players=2, seed=match_seed)
+            game = _make_default_game(game_key, match_seed)
             initial_state = opening.build_state(game) if opening is not None else None
             seed_a = match_seed + 10_000 + seat_a
             seed_b = match_seed + 20_000 + seat_a
@@ -382,7 +496,7 @@ def run_paired_model_cell(
                 last_stats[model_b] = stats_b["extra"]
 
     case_count = len(cases)
-    total_games = case_count * 2
+    total_games = len(games_detail)
     summary_a = _pair_metrics_summary(metrics[model_a], total_games)
     summary_b = _pair_metrics_summary(metrics[model_b], total_games)
     return {
@@ -520,13 +634,7 @@ def _benchmark_integrity(
     model_keys: list[str],
     pimc_worlds: int,
 ) -> dict[str, Any]:
-    diagnostic = sorted(
-        {
-            key
-            for key in model_keys
-            if key in set(DIAGNOSTIC_SEARCH_MODEL_KEYS) | {"rl_forced"}
-        }
-    )
+    diagnostic = diagnostic_models_in(tuple(model_keys))
     return {
         "fair_wrapping": True,
         "strict": True,

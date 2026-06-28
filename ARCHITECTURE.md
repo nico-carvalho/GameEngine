@@ -68,6 +68,7 @@ search_leaf_rewards(state)
 default_rollout_policy()
 policy_priors(state, player_id, actions)
 forced_action(state, player_id, legal_actions)
+search_actions(state, player_id, legal_actions)
 recommended_mcts_truncation()
 state_key(state)
 information_state_key(state, player_id)
@@ -76,6 +77,32 @@ sample_determinization(state, player_id, rng)
 
 Default hook implementations are safe. Games override only the hooks they can
 support correctly.
+
+Generic rules agents search the full `legal_actions` set. Game-specific move
+pruning must live in explicit action-policy modes/profiles, not in hidden game
+hooks.
+
+## Action Policy Boundary
+
+Agents and search code should not call game-specific policy hooks directly.
+Use `engine.action_policy.select_actions`, which separates four meanings:
+
+- `rules`: exactly `game.legal_actions(state)`.
+- `filtered`: compatibility label that currently keeps the full legal set.
+- `guarded`: full legal actions plus optional `forced_action`.
+- `pruned`: explicit search subset from `game.search_actions`, validated as a
+  legal subset with fallback to full legal actions if empty.
+
+This keeps rules and tactical shortcuts distinct.
+`forced_action` is a root shortcut/guard, not a legal-action rule. It is useful
+for tactical agents and diagnostics, but pure training and promotion should use
+unforced search policies unless the guarded behavior is explicitly part of the
+experiment label.
+Solitaire UI AlphaBeta/MCTS use `rules` mode. Its UI heuristic and GA tuning
+candidates both use `guarded`, which is full-legal for Solitaire because the
+game does not expose `forced_action`. Solitaire's recommended AlphaBeta depth
+is 2 for interactive/search-profile construction. `pruned` Solitaire search
+actions remain available for explicit benchmark/experiment profiles.
 
 ## Agent Contract
 
@@ -124,7 +151,7 @@ determinization before calling `select_action`.
 The wrapper samples legal public-information worlds through
 `sample_determinization`. The inner agent never receives the true hidden state.
 
-This is required for Schotten Totten and Odin.
+This is required for Schotten Totten, Odin, and Solitaire.
 
 ## RL Architecture
 
@@ -181,11 +208,15 @@ Use `experiments.scoring` for fast general agent scorecards:
   eligibility.
 - Optional speed gates per scoring suite.
 - Opening-suite repeats use `games_per_opponent` as repeats per fixed case.
+- Single-player games are scored directly: reward `> 0` is a win, reward `0`
+  and turn-cap exhaustion are losses. They are not paired against a dummy
+  opponent and zero reward is not a draw.
 
 Use `experiments.search_benchmark_runner` for legacy/search-specific matrices:
 
 - Random-vs-model matrix cells.
 - Paired, seat-swapped model-vs-model cells.
+- Single-player cells run each model independently on shared seeded deals.
 - Fixed 4IR opening suites.
 - Shared pair seeds.
 - Diagnostic PIMC wrappers such as `alphabeta_pimc_diagnostic` and

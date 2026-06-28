@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable
 
 from agents.base import Agent, SearchStats
 from algorithms.constants import (
@@ -10,8 +10,9 @@ from algorithms.constants import (
     UCB_EXPLORATION_DEFAULT,
 )
 from algorithms.mcts.search import MCTSNode, MCTSSearch
-from algorithms.search_result import SearchResult
 from algorithms.search_metadata import search_metadata
+from algorithms.search_result import SearchResult
+from engine.action_policy import ActionPolicyMode
 from engine.game import Game, GameType
 
 
@@ -48,17 +49,20 @@ class MCTSAgent(Agent):
         self,
         iterations: int = 1000,
         exploration: float = UCB_EXPLORATION_DEFAULT,
-        time_limit_sec: Optional[float] = None,
-        rollout_policy: Optional[Callable] = None,
-        value_fn: Optional[Callable[[Game, Any], Dict[int, float]]] = None,
+        time_limit_sec: float | None = None,
+        rollout_policy: Callable | None = None,
+        value_fn: Callable[[Game, Any], dict[int, float]] | None = None,
         max_rollout_depth: int = MCTS_ROLLOUT_SAFETY_CAP,
         rollout_truncation_depth: int = 0,
         reuse_tree: bool = False,
         allow_imperfect_reuse: bool = False,
         progressive_widening: bool = False,
         chance_outcome_mode: str = "bucketed",
-        seed: Optional[int] = None,
-        label: Optional[str] = None,
+        action_policy_mode: str = ActionPolicyMode.GUARDED,
+        rollout_action_policy_mode: str | None = None,
+        use_game_rollout_policy: bool = True,
+        seed: int | None = None,
+        label: str | None = None,
     ) -> None:
         super().__init__(label=label or f"MCTS(n={iterations})")
         self.search = MCTSSearch(
@@ -71,13 +75,17 @@ class MCTSAgent(Agent):
             rollout_truncation_depth=rollout_truncation_depth,
             progressive_widening=progressive_widening,
             chance_outcome_mode=chance_outcome_mode,
+            action_policy_mode=action_policy_mode,
+            rollout_action_policy_mode=rollout_action_policy_mode,
+            use_game_rollout_policy=use_game_rollout_policy,
             seed=seed,
         )
         self.iterations = iterations
+        self.action_policy_mode = action_policy_mode
         self.reuse_tree = reuse_tree
         self.allow_imperfect_reuse = allow_imperfect_reuse
-        self._state_index: Optional[Dict[Any, MCTSNode]] = None
-        self._last_stats: Optional[SearchStats] = None
+        self._state_index: dict[Any, MCTSNode] | None = None
+        self._last_stats: SearchStats | None = None
 
     def reset(self) -> None:
         """Clear any cached tree state (called between matches)."""
@@ -114,7 +122,7 @@ class MCTSAgent(Agent):
         # next call look up the current state's key in the index to
         # retrieve the subtree already built at that node.
         key = game.state_key(state)
-        initial_root: Optional[MCTSNode] = None
+        initial_root: MCTSNode | None = None
         if self._state_index is not None and key is not None:
             initial_root = self._state_index.get(key)
             if initial_root is not None:
@@ -148,7 +156,7 @@ class MCTSAgent(Agent):
         import time
         elapsed = time.perf_counter() - t0
         action = result.chosen_action
-        pv: List[Any] = [action] if action is not None else []
+        pv: list[Any] = [action] if action is not None else []
         metadata = dict(result.metadata)
         algo = str(metadata.pop("algo", "mcts"))
         node_count = int(metadata.pop("node_count", result.node_count))
@@ -169,5 +177,5 @@ class MCTSAgent(Agent):
             extra=extra,
         )
 
-    def last_search_stats(self) -> Optional[SearchStats]:
+    def last_search_stats(self) -> SearchStats | None:
         return self._last_stats

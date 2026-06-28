@@ -109,6 +109,7 @@ def _build_registry() -> Dict[str, GameSpec]:
     from games.kingdomino.game import KingdominoGame
     from games.odin.game import OdinGame
     from games.schotten_totten.game import SchottenTottenGame
+    from games.solitaire.game import SolitaireGame
 
     return {
         "four_in_a_row": GameSpec(
@@ -146,6 +147,15 @@ def _build_registry() -> Dict[str, GameSpec]:
             max_players=6,
             default_players=2,
             takes_num_players=True,
+        ),
+        "solitaire": GameSpec(
+            key="solitaire",
+            display_name="Solitaire",
+            game_factory=SolitaireGame,
+            min_players=1,
+            max_players=1,
+            default_players=1,
+            takes_num_players=False,
         ),
     }
 

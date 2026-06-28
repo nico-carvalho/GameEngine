@@ -32,8 +32,7 @@ from experiments.scoring_types import (
     ScoringCase,
     ScoringSuite,
 )
-from experiments.search_benchmarking import MATRIX_PROFILES
-from experiments.search_benchmarking import DIAGNOSTIC_SEARCH_MODEL_KEYS
+from experiments.search_benchmarking import MATRIX_PROFILES, diagnostic_models_in
 from games.registry import get_game_spec
 
 
@@ -64,7 +63,9 @@ def score_agent_keys(
         games_per_opponent=games_per_opponent,
     )
     profile = MATRIX_PROFILES[profile_name]
-    opponents = tuple(opponent_keys) if opponent_keys else suite.default_opponents
+    resolved_players = _resolve_num_players(game_key, num_players)
+    requested_opponents = tuple(opponent_keys) if opponent_keys else suite.default_opponents
+    opponents = () if resolved_players == 1 else requested_opponents
     candidate_factory = keyed_agent_factory(
         candidate_key,
         profile=profile,
@@ -90,11 +91,12 @@ def score_agent_keys(
         suite=suite,
         profile_name=profile_name,
         seed=seed,
-        num_players=num_players,
+        num_players=resolved_players,
         max_turns=max_turns,
         pimc_worlds=pimc_worlds,
         max_avg_decision_ms=max_avg_decision_ms,
         max_p95_decision_ms=max_p95_decision_ms,
+        ignored_opponent_keys=requested_opponents if resolved_players == 1 else (),
         integrity_metadata={
             "diagnostic_models_included": bool(diagnostic_models),
             "diagnostic_models": diagnostic_models,
@@ -117,6 +119,7 @@ def score_agent_factories(
     num_players: int | None = None,
     max_avg_decision_ms: float | None = None,
     max_p95_decision_ms: float | None = None,
+    ignored_opponent_keys: Sequence[str] | None = None,
     integrity_metadata: dict[str, object] | None = None,
 ) -> Scorecard:
     """Score custom factories using the same public suite semantics as keys."""
@@ -137,6 +140,7 @@ def score_agent_factories(
         pimc_worlds=pimc_worlds,
         max_avg_decision_ms=max_avg_decision_ms,
         max_p95_decision_ms=max_p95_decision_ms,
+        ignored_opponent_keys=ignored_opponent_keys,
         integrity_metadata=integrity_metadata,
     )
 
@@ -158,8 +162,7 @@ def _resolve_num_players(game_key: str, num_players: int | None) -> int:
 
 
 def _diagnostic_models(model_keys: Sequence[str]) -> list[str]:
-    diagnostic = set(DIAGNOSTIC_SEARCH_MODEL_KEYS) | {"rl_forced"}
-    return sorted({key for key in model_keys if key in diagnostic})
+    return diagnostic_models_in(tuple(model_keys))
 
 
 __all__ = [

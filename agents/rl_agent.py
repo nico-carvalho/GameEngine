@@ -12,10 +12,11 @@ Supports the GDL-aligned interface:
 
 from __future__ import annotations
 
-from typing import Any, Callable, List, Optional
+from typing import Any, Callable
 
 from agents.base import Agent, SearchStats
 from algorithms.search_metadata import search_metadata
+from engine.action_policy import ActionPolicyMode, select_actions
 from engine.game import Game
 
 
@@ -35,18 +36,18 @@ class RLAgent(Agent):
 
     def __init__(
         self,
-        policy_fn: Optional[Callable] = None,
-        state_encoder: Optional[Callable] = None,
+        policy_fn: Callable | None = None,
+        state_encoder: Callable | None = None,
         temperature: float = 0.0,
         use_tensor: bool = False,
-        label: Optional[str] = None,
+        label: str | None = None,
     ) -> None:
         super().__init__(label=label or "RL")
         self._policy_fn = policy_fn
         self._state_encoder = state_encoder
         self.temperature = temperature
         self.use_tensor = use_tensor
-        self._transitions: List[Any] = []
+        self._transitions: list[Any] = []
         self._last_stats: SearchStats | None = None
 
     def select_action(self, game: Game, state: Any) -> Any:
@@ -55,7 +56,8 @@ class RLAgent(Agent):
         t0 = time.perf_counter()
         if self._policy_fn is None:
             import random as _rng
-            actions = game.legal_actions(state)
+
+            actions = select_actions(game, state, mode=ActionPolicyMode.FILTERED).actions
             action = _rng.choice(actions) if actions else None
             self._record_stats(
                 action,
@@ -90,9 +92,10 @@ class RLAgent(Agent):
         action = game.int_to_action(state, action_int)
         if action is not None:
             return action
-        actions = game.legal_actions(state)
+        actions = select_actions(game, state, mode=ActionPolicyMode.FILTERED).actions
         if actions:
             import random as _rng
+
             return _rng.choice(actions)
         return None
 
@@ -139,7 +142,7 @@ class TacticalGuardedRLAgent(Agent):
     should evaluate :class:`RLAgent` directly.
     """
 
-    def __init__(self, inner: RLAgent, label: Optional[str] = None) -> None:
+    def __init__(self, inner: RLAgent, label: str | None = None) -> None:
         super().__init__(label=label or f"{inner.label} + Forced")
         self.inner = inner
         self._last_stats: SearchStats | None = None
@@ -148,8 +151,9 @@ class TacticalGuardedRLAgent(Agent):
         import time
 
         t0 = time.perf_counter()
-        legal = game.legal_actions(state)
-        forced = game.forced_action(state, game.current_player(state), legal)
+        selection = select_actions(game, state, mode=ActionPolicyMode.GUARDED)
+        legal = selection.actions
+        forced = selection.forced_action
         if forced is not None:
             self._last_stats = SearchStats(
                 label=self.label,
@@ -163,6 +167,7 @@ class TacticalGuardedRLAgent(Agent):
                         selector_mode="forced_action_guard",
                         forced_action=True,
                         single_legal_action=len(legal) == 1,
+                        **selection.metadata,
                     ),
                     "tactical_guard": True,
                 },

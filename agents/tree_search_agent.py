@@ -16,6 +16,7 @@ from algorithms.minimax.search import (
     minimax_root_scores,
 )
 from algorithms.search_metadata import search_metadata
+from engine.action_policy import ActionPolicyMode
 from engine.game import Game
 
 
@@ -105,7 +106,6 @@ class MinimaxAgent(_StatsMixin, Agent):
         self._last_stats: SearchStats | None = None
 
     def select_action(self, game: Game, state: Any) -> Any:
-        single_legal = len(game.legal_actions(state)) == 1
         result = minimax_root_scores(
             game,
             state,
@@ -114,6 +114,7 @@ class MinimaxAgent(_StatsMixin, Agent):
             sampling=self.sampling,
         )
         action = result.chosen_action
+        single_legal = int(result.metadata.get("root_filtered_count", 0)) == 1
         self._record(
             label=self.label,
             depth=self.depth,
@@ -128,6 +129,7 @@ class MinimaxAgent(_StatsMixin, Agent):
                 "single_legal_action": single_legal,
                 "chance_outcome_mode": _chance_outcome_mode(self.sampling),
                 "leaf_value_source": _leaf_value_source(self.evaluator),
+                **_action_policy_extra(result.metadata),
             },
         )
         return action
@@ -154,6 +156,7 @@ class AlphaBetaAgent(_StatsMixin, Agent):
         time_limit_sec: float | None = None,
         iterative_deepening: bool = False,
         use_transposition_table: bool = False,
+        action_policy_mode: str = ActionPolicyMode.RULES,
         label: str | None = None,
     ) -> None:
         super().__init__(label=label or f"AlphaBeta(d={depth})")
@@ -164,10 +167,10 @@ class AlphaBetaAgent(_StatsMixin, Agent):
         self.time_limit_sec = time_limit_sec
         self.iterative_deepening = iterative_deepening
         self.use_transposition_table = use_transposition_table
+        self.action_policy_mode = action_policy_mode
         self._last_stats: SearchStats | None = None
 
     def select_action(self, game: Game, state: Any) -> Any:
-        single_legal = len(game.legal_actions(state)) == 1
         if self.iterative_deepening or self.time_limit_sec is not None:
             result = alphabeta_iterative_deepening(
                 game,
@@ -178,6 +181,7 @@ class AlphaBetaAgent(_StatsMixin, Agent):
                 sampling=self.sampling,
                 time_limit_sec=self.time_limit_sec,
                 use_transposition_table=self.use_transposition_table,
+                action_policy_mode=self.action_policy_mode,
             )
         else:
             result = alphabeta_root_scores(
@@ -188,9 +192,11 @@ class AlphaBetaAgent(_StatsMixin, Agent):
                 move_ordering=self.move_ordering,
                 sampling=self.sampling,
                 use_transposition_table=self.use_transposition_table,
+                action_policy_mode=self.action_policy_mode,
             )
         action = result.chosen_action
         completed_depth = int(result.metadata.get("completed_depth", self.depth))
+        single_legal = int(result.metadata.get("root_filtered_count", 0)) == 1
         self._record(
             label=self.label,
             depth=completed_depth,
@@ -211,6 +217,7 @@ class AlphaBetaAgent(_StatsMixin, Agent):
                 "tt_stores": result.metadata.get("tt_stores", 0),
                 "chance_outcome_mode": _chance_outcome_mode(self.sampling),
                 "leaf_value_source": _leaf_value_source(self.evaluator),
+                **_action_policy_extra(result.metadata),
             },
         )
         return action
@@ -226,3 +233,14 @@ def _leaf_value_source(evaluator: Callable | None) -> str:
     if evaluator is None:
         return "game.heuristic_fast"
     return "custom_evaluator"
+
+
+def _action_policy_extra(metadata: dict[str, Any]) -> dict[str, Any]:
+    keys = (
+        "action_policy_mode",
+        "root_legal_count",
+        "root_filtered_count",
+        "root_filter_applied",
+        "root_filter_fallback",
+    )
+    return {key: metadata[key] for key in keys if key in metadata}

@@ -47,7 +47,10 @@ Required responsibilities:
 - `encode_action(raw_action)`: browser JSON to engine action.
 
 Adapters must respect hidden information. They may show the viewer's private
-hand, but not opponent hands or deck order.
+hand, but not opponent hands or deck order. Adapters should decode browser
+payloads; the active `GameSession` validates decoded actions against the live
+game instance, so adapters should avoid constructing separate game objects for
+rule checks.
 
 ## Frontend Renderer Contract
 
@@ -80,6 +83,10 @@ Renderer responsibilities:
 | Schotten Totten | Nine frontiers, visible own hand, hidden opponent hand size. |
 | Kingdomino | Draft row plus player boards and placement preview. |
 | Odin | Scores, table cards, hand selection, pass/play controls. |
+| Solitaire | Stock, waste, foundations, and seven tableau columns. |
+
+Solitaire foundation targets are highlighted only for the selected card's suit;
+Python legal actions remain authoritative.
 
 ## Adding a Renderer
 
@@ -97,4 +104,3 @@ python -m cli.serve_ui --host 127.0.0.1 --port 8000
 ```
 
 Then open `http://127.0.0.1:8000`.
-

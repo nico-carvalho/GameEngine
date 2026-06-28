@@ -16,11 +16,12 @@ from typing import Any
 
 from agents.base import Agent, SearchStats
 from agents.belief_alphabeta_agent import BeliefAlphaBetaAgent
-from agents.defaults import TOURNAMENT
+from agents.defaults import TOURNAMENT, VALID_AGENT_KEYS
 from agents.is_puct_agent import InformationSetPUCTAgent
 from agents.mcts_agent import MCTSAgent
 from agents.tree_search_agent import AlphaBetaAgent
 from algorithms.search_guidance import TunedLeafGuidance
+from engine.action_policy import ActionPolicyMode
 from engine.game import Game
 
 TRUNCATED_ROLLOUT_DEPTH = 12
@@ -129,6 +130,8 @@ EXPERIMENTAL_SEARCH_MODEL_KEYS = (
     "is_puct_pg_strong",
     "is_puct_tuned_fast",
     "odin_is_puct_pruned_fast",
+    "solitaire_alphabeta_pruned",
+    "solitaire_mcts_pruned",
 )
 
 DIAGNOSTIC_SEARCH_MODEL_KEYS = (
@@ -136,12 +139,76 @@ DIAGNOSTIC_SEARCH_MODEL_KEYS = (
     "alphabeta_pimc_diagnostic",
     "mcts_pimc_diagnostic",
 )
+RULES_SEARCH_MODEL_KEYS = (
+    "heuristic_rules",
+    "alphabeta_rules",
+    "mcts_rules",
+)
+DEPRECATED_SEARCH_MODEL_KEYS = (
+    # Deprecated alias for rl_tactical_guarded retained for old scripts.
+    "rl_forced",
+)
 
 MATRIX_MODEL_KEYS = (
     CORE_SEARCH_MODEL_KEYS
     + EXPERIMENTAL_SEARCH_MODEL_KEYS
     + DIAGNOSTIC_SEARCH_MODEL_KEYS
 )
+
+
+def _unique(keys: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(keys))
+
+
+def search_model_keys(*, include_deprecated: bool = True) -> tuple[str, ...]:
+    """Return every key buildable by ``build_search_benchmark_agent``."""
+
+    keys = MATRIX_MODEL_KEYS + RULES_SEARCH_MODEL_KEYS
+    if include_deprecated:
+        keys += DEPRECATED_SEARCH_MODEL_KEYS
+    return _unique(keys)
+
+
+def scoring_model_keys(*, include_deprecated: bool = True) -> tuple[str, ...]:
+    """Return every key accepted by the scoring framework."""
+
+    return _unique(search_model_keys(include_deprecated=include_deprecated) + VALID_AGENT_KEYS)
+
+
+def diagnostic_model_keys(*, include_deprecated: bool = True) -> tuple[str, ...]:
+    """Return model keys that must be explicitly marked diagnostic."""
+
+    keys = DIAGNOSTIC_SEARCH_MODEL_KEYS
+    if include_deprecated:
+        keys += DEPRECATED_SEARCH_MODEL_KEYS
+    return _unique(keys)
+
+
+def diagnostic_models_in(model_keys: list[str] | tuple[str, ...]) -> list[str]:
+    """Return sorted diagnostic keys from ``model_keys``."""
+
+    diagnostic = set(diagnostic_model_keys())
+    return sorted({key for key in model_keys if key in diagnostic})
+
+
+def validate_model_keys(
+    keys: list[str] | tuple[str, ...],
+    *,
+    valid_keys: tuple[str, ...],
+    include_diagnostics: bool,
+) -> None:
+    """Validate model keys against one shared source of truth."""
+
+    valid = set(valid_keys)
+    diagnostic = set(diagnostic_model_keys())
+    for key in keys:
+        if key not in valid:
+            known = ", ".join(sorted(valid))
+            raise ValueError(f"unknown model key: {key}; known: {known}")
+        if key in diagnostic and not include_diagnostics:
+            raise ValueError(
+                f"{key!r} is diagnostic-only; pass --include-diagnostics to use it"
+            )
 PROFILE_MODEL_KEYS = (
     "heuristic",
     "heuristic_tuned",
@@ -209,6 +276,14 @@ def build_search_benchmark_agent(
         from agents.defaults import make_heuristic
 
         return make_heuristic(game=game, label="Heuristic")
+    if model_key == "heuristic_rules":
+        from agents.defaults import make_heuristic
+
+        return make_heuristic(
+            game=game,
+            label="Heuristic Rules",
+            action_policy_mode=ActionPolicyMode.RULES,
+        )
     if model_key == "heuristic_tuned":
         from agents.defaults import make_tuned_heuristic
 
@@ -236,6 +311,20 @@ def build_search_benchmark_agent(
             use_transposition_table=True,
             label=f"AlphaBeta(d={search_depth})",
         )
+    if model_key == "alphabeta_rules":
+        return AlphaBetaAgent(
+            depth=search_depth,
+            use_transposition_table=True,
+            action_policy_mode=ActionPolicyMode.RULES,
+            label=f"AlphaBeta-Rules(d={search_depth})",
+        )
+    if model_key == "solitaire_alphabeta_pruned":
+        return AlphaBetaAgent(
+            depth=search_depth,
+            use_transposition_table=True,
+            action_policy_mode=ActionPolicyMode.PRUNED,
+            label=f"Solitaire-AlphaBeta-Pruned(d={search_depth})",
+        )
     if model_key == "alphabeta_pimc_diagnostic":
         return AlphaBetaAgent(
             depth=search_depth,
@@ -258,6 +347,28 @@ def build_search_benchmark_agent(
             reuse_tree=reuse_tree,
             seed=seed,
             label=f"MCTS(n={profile.mcts_iterations})",
+        )
+    if model_key == "mcts_rules":
+        return MCTSAgent(
+            iterations=profile.mcts_iterations,
+            time_limit_sec=profile.mcts_time_limit_sec,
+            rollout_truncation_depth=profile.rollout_truncation_depth,
+            action_policy_mode=ActionPolicyMode.RULES,
+            use_game_rollout_policy=False,
+            reuse_tree=reuse_tree,
+            seed=seed,
+            label=f"MCTS-Rules(n={profile.mcts_iterations})",
+        )
+    if model_key == "solitaire_mcts_pruned":
+        return MCTSAgent(
+            iterations=profile.mcts_iterations,
+            time_limit_sec=profile.mcts_time_limit_sec,
+            rollout_truncation_depth=profile.rollout_truncation_depth,
+            action_policy_mode=ActionPolicyMode.PRUNED,
+            rollout_action_policy_mode=ActionPolicyMode.PRUNED,
+            reuse_tree=reuse_tree,
+            seed=seed,
+            label=f"Solitaire-MCTS-Pruned(n={profile.mcts_iterations})",
         )
     if model_key == "mcts_pimc_diagnostic":
         return MCTSAgent(

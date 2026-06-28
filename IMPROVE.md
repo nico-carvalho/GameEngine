@@ -67,6 +67,10 @@ Current benchmark discipline:
 - Keep `mcts_trunc_8_fast` as a smoke/search comparison, not a global truth.
 - Treat `heuristic_tuned` as tuned against a specific baseline, not globally
   proven stronger.
+- For single-player games, compare models on shared seeded deals independently;
+  do not fabricate a two-seat match. Treat turn-cap exhaustion as a loss.
+- Keep `legal_actions`, filtered non-human policy, and guarded tactical
+  shortcuts separate in benchmark labels and search stats.
 
 Canonical 4IR scoring opponents:
 
@@ -251,6 +255,8 @@ Keep user-facing labels conservative:
 - Keep deprecated `rl_forced` only as a diagnostic compatibility alias behind
   explicit diagnostic flags.
 - Avoid exposing experimental tuned-value search variants as routine options.
+- Do not expose guarded/filtered behavior as if it were a rules change. Human
+  UI play should continue to use full legal actions.
 
 ## No-Hidden-Information Rule
 
@@ -286,3 +292,9 @@ This remains a correctness requirement, not a performance preference.
 - Added diagnostic PIMC benchmark keys for imperfect-information baseline
   comparisons.
 - Shared RL provenance validation and benchmark metrics aggregation helpers.
+- Added Solitaire with UI rendering, seeded deals, determinization, action
+  encoding, heuristic/search hooks, and repeat-position guards.
+- Added shared action-policy modes so rules, agent filtering, and tactical
+  guards stay distinct.
+- Updated one-player scoring/benchmarks so Solitaire loops are scored as
+  losses instead of draws or engine crashes.

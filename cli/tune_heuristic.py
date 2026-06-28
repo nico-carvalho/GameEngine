@@ -19,7 +19,7 @@ from __future__ import annotations
 import argparse
 import math
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Callable
 
 from agents.base import Agent
 from agents.defaults import (
@@ -29,6 +29,7 @@ from agents.defaults import (
     make_heuristic,
     make_mcts,
     make_random,
+    make_weighted_heuristic,
 )
 from agents.heuristic_agent import HeuristicAgent
 from algorithms.evolutionary.genetic import GeneticOptimizer
@@ -40,20 +41,21 @@ from cli.argparse_common import (
 )
 from engine.config_registry import ConfigRegistry
 from engine.environment import MatchResult
+from engine.action_policy import ActionPolicyMode
 from engine.game import Game
 from experiments.heuristic_promotion import promote_heuristic_config_if_better
 from experiments.logger import ExperimentLogger
 from experiments.match_runner import run_match
 from experiments.scoring import SCORING_SUITES
 from experiments.search_benchmarking import (
-    MATRIX_MODEL_KEYS,
     MATRIX_PROFILES,
     build_search_benchmark_agent,
+    search_model_keys,
 )
-from games.registry import make_game
+from games.registry import get_game_spec, make_game
 
 HEURISTIC_WEIGHTS: dict[str, dict[str, float]] = {}
-SEARCH_OPPONENT_KEYS = set(MATRIX_MODEL_KEYS) - set(VALID_AGENT_KEYS)
+SEARCH_OPPONENT_KEYS = set(search_model_keys()) - set(VALID_AGENT_KEYS)
 
 
 @dataclass(frozen=True)
@@ -93,11 +95,13 @@ def _load_default_weights() -> None:
     from games.kingdomino.evaluation import DEFAULT_WEIGHTS as KD_WEIGHTS
     from games.odin.evaluation import DEFAULT_WEIGHTS as OD_WEIGHTS
     from games.schotten_totten.evaluation import DEFAULT_WEIGHTS as ST_WEIGHTS
+    from games.solitaire.evaluation import DEFAULT_WEIGHTS as SOL_WEIGHTS
 
     HEURISTIC_WEIGHTS["four_in_a_row"] = FIR_WEIGHTS
     HEURISTIC_WEIGHTS["schotten_totten"] = ST_WEIGHTS
     HEURISTIC_WEIGHTS["kingdomino"] = KD_WEIGHTS
     HEURISTIC_WEIGHTS["odin"] = OD_WEIGHTS
+    HEURISTIC_WEIGHTS["solitaire"] = SOL_WEIGHTS
 
 
 def _make_fitness_fn(
@@ -111,27 +115,18 @@ def _make_fitness_fn(
     return fitness
 
 
-def _make_weighted_agent(
-    game: Game, weights: dict[str, float], game_name: str
-) -> HeuristicAgent:
-    """Create a HeuristicAgent with custom heuristic weights."""
+def _make_weighted_agent(game: Game, weights: dict[str, float]) -> HeuristicAgent:
+    """Create a HeuristicAgent with custom heuristic weights.
 
-    def custom_heuristic(g: Game, state: Any, player_id: int) -> float:
-        if game_name == "four_in_a_row":
-            from games.four_in_a_row.evaluation import evaluate
-            return evaluate(g, state, player_id, weights=weights)
-        if game_name == "odin":
-            from games.odin.evaluation import evaluate
-            return evaluate(state, player_id, weights=weights)
-        if game_name == "schotten_totten":
-            from games.schotten_totten.evaluation import evaluate
-            return evaluate(g, state, player_id, weights=weights)
-        if game_name == "kingdomino":
-            from games.kingdomino.evaluation import evaluate
-            return evaluate(g, state, player_id, weights=weights)
-        return 0.0
-
-    return HeuristicAgent(evaluator=custom_heuristic, label="Candidate")
+    Keep the candidate action policy aligned with the default UI heuristic
+    (`heuristic`), so GA tuning measures the same decision boundary players see.
+    """
+    return make_weighted_heuristic(
+        game,
+        weights,
+        label="Candidate",
+        action_policy_mode=ActionPolicyMode.GUARDED,
+    )
 
 
 def _create_opponent(name: str) -> Callable[[Game, int], Agent]:
@@ -141,6 +136,7 @@ def _create_opponent(name: str) -> Callable[[Game, int], Agent]:
     (intentionally small for fast fitness evaluation) lives in one place
     — see ``agents/defaults.py``.
     """
+
     def factory(game: Game, seed: int) -> Agent:
         if name == "random":
             return make_random()
@@ -156,6 +152,7 @@ def _create_opponent(name: str) -> Callable[[Game, int], Agent]:
                 seed=seed,
             )
         return create_agent(name, game=game, profile=GA_OPPONENT)
+
     return factory
 
 
@@ -168,6 +165,12 @@ def _match_candidate_score(
     if not result.terminated_cleanly:
         return 0.0
 
+    if len(result.rewards) == 1:
+        score = result.rewards.get(candidate_pid, 0.0)
+        if score > 0.0 and settings.win_speed_weight:
+            score += settings.win_speed_weight / max(1, result.num_turns)
+        return score
+
     if result.winner == candidate_pid:
         score = 1.0
         if settings.win_speed_weight:
@@ -179,10 +182,7 @@ def _match_candidate_score(
 
     if settings.score_margin_weight:
         candidate_reward = result.rewards.get(candidate_pid, 0.0)
-        other_rewards = [
-            reward for pid, reward in result.rewards.items()
-            if pid != candidate_pid
-        ]
+        other_rewards = [reward for pid, reward in result.rewards.items() if pid != candidate_pid]
         best_other = max(other_rewards) if other_rewards else 0.0
         margin = candidate_reward - best_other
         scale = max(1e-9, settings.score_margin_scale)
@@ -201,13 +201,17 @@ def _play_candidate_match(
         num_players=settings.num_players,
         seed=seed,
     )
-    candidate = _make_weighted_agent(game, config, settings.game_name)
-    opponent = _create_opponent(settings.opponent_name)(game, seed)
+    candidate = _make_weighted_agent(game, config)
     agents: list[Agent]
-    if candidate_pid == 0:
-        agents = [candidate, opponent]
+    if settings.num_players == 1:
+        agents = [candidate]
+        candidate_pid = 0
     else:
-        agents = [opponent, candidate]
+        opponent = _create_opponent(settings.opponent_name)(game, seed)
+        if candidate_pid == 0:
+            agents = [candidate, opponent]
+        else:
+            agents = [opponent, candidate]
     result = run_match(
         game,
         agents,
@@ -241,6 +245,11 @@ def _evaluate_report(
         total += score
         if not result.terminated_cleanly:
             aborts += 1
+        elif len(result.rewards) == 1:
+            if result.rewards.get(candidate_pid, 0.0) > 0.0:
+                wins += 1
+            else:
+                losses += 1
         elif result.winner == candidate_pid:
             wins += 1
         elif result.winner is None:
@@ -338,8 +347,7 @@ def main() -> None:
         type=int,
         default=1,
         help=(
-            "Determinization worlds used by the shared match runner on "
-            "imperfect-information games."
+            "Determinization worlds used by the shared match runner on imperfect-information games."
         ),
     )
     parser.add_argument(
@@ -364,10 +372,7 @@ def main() -> None:
         "--win-speed-weight",
         type=float,
         default=0.0,
-        help=(
-            "Optional tiny tie-breaker for faster wins, added as "
-            "weight / num_turns."
-        ),
+        help=("Optional tiny tie-breaker for faster wins, added as weight / num_turns."),
     )
     parser.add_argument(
         "--strict-matches",
@@ -416,7 +421,9 @@ def main() -> None:
         help="Scoring suite used for best_model.json promotion.",
     )
     parser.add_argument(
-        "--workers", type=int, default=1,
+        "--workers",
+        type=int,
+        default=1,
         help=(
             "Number of worker processes for parallel fitness evaluation. "
             "1 = sequential (default). N > 1 uses ProcessPoolExecutor; "
@@ -428,7 +435,8 @@ def main() -> None:
     args = parser.parse_args()
     configure_from_args(args)
 
-    game = make_game(args.game, num_players=2, seed=args.seed)
+    spec = get_game_spec(args.game)
+    game = make_game(args.game, num_players=spec.default_players, seed=args.seed)
 
     base_weights = HEURISTIC_WEIGHTS.get(args.game, {})
     if not base_weights:
@@ -454,23 +462,15 @@ def main() -> None:
 
     print(f"\nGA Heuristic Tuning: {game.name}")
     print(f"Generations: {args.generations} | Population: {args.population}")
-    print(
-        f"Games per eval seeds: {args.games_per_eval} "
-        f"| Opponent: {args.opponent}"
-    )
+    print(f"Games per eval seeds: {args.games_per_eval} | Opponent: {args.opponent}")
     if args.seat_swap:
-        print(
-            "Seat swap: enabled "
-            f"({args.games_per_eval} total games per config, balanced seats)"
-        )
+        print(f"Seat swap: enabled ({args.games_per_eval} total games per config, balanced seats)")
     else:
         print("Seat swap: disabled")
     if args.validation_games:
         validation_opponent = args.validation_opponent or args.opponent
         validation_seed = (
-            args.validation_seed
-            if args.validation_seed is not None
-            else (args.seed or 0) + 9999
+            args.validation_seed if args.validation_seed is not None else (args.seed or 0) + 9999
         )
         print(
             "Validation: "
@@ -507,9 +507,7 @@ def main() -> None:
     if args.validation_games:
         validation_opponent = args.validation_opponent or args.opponent
         validation_seed = (
-            args.validation_seed
-            if args.validation_seed is not None
-            else (args.seed or 0) + 9999
+            args.validation_seed if args.validation_seed is not None else (args.seed or 0) + 9999
         )
         validation_report = _evaluate_validation(
             best.config,
@@ -518,10 +516,7 @@ def main() -> None:
             validation_seed,
             validation_opponent,
         )
-        print(
-            "\nValidation fitness "
-            f"vs {validation_opponent}: {validation_report.fitness:.4f}"
-        )
+        print(f"\nValidation fitness vs {validation_opponent}: {validation_report.fitness:.4f}")
         print(
             "Validation breakdown: "
             f"wins={validation_report.wins}, "

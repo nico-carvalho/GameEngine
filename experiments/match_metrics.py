@@ -45,8 +45,14 @@ class MatchMetrics:
 
     def record_match_result(self, result: Any, player_id: int) -> None:
         self.total_games += 1
-        self.total_reward += result.rewards.get(player_id, 0.0)
-        if result.winner == player_id:
+        reward = result.rewards.get(player_id, 0.0)
+        self.total_reward += reward
+        if len(result.rewards) == 1:
+            if reward > 0.0:
+                self.wins += 1
+            else:
+                self.losses += 1
+        elif result.winner == player_id:
             self.wins += 1
         elif result.winner is None:
             self.draws += 1

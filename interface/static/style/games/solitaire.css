@@ -1,0 +1,184 @@
+.game-solitaire {
+    background: #0f2f24;
+}
+
+.solitaire-renderer {
+    min-width: 780px;
+    min-height: 100%;
+    color: #f5f7f2;
+}
+
+.solitaire-top {
+    display: grid;
+    grid-template-columns: 92px 92px 1fr;
+    align-items: start;
+    gap: 18px;
+    margin-bottom: 22px;
+}
+
+.sol-foundations {
+    display: grid;
+    grid-template-columns: repeat(4, 92px);
+    gap: 14px;
+    justify-content: end;
+}
+
+.sol-pile-wrap {
+    display: grid;
+    gap: 6px;
+    justify-items: center;
+}
+
+.sol-pile-label {
+    min-height: 16px;
+    color: rgba(245, 247, 242, 0.72);
+    font-size: 12px;
+    text-transform: uppercase;
+}
+
+.sol-card {
+    position: relative;
+    width: 72px;
+    height: 96px;
+    border: 1px solid #d8dfd6;
+    border-radius: 7px;
+    background: #f9faf5;
+    color: #1d2620;
+    display: grid;
+    place-items: center;
+    font: 700 18px/1 "Segoe UI", sans-serif;
+    box-shadow: 0 5px 12px rgba(0, 0, 0, 0.24);
+    padding: 0;
+}
+
+button.sol-card {
+    cursor: default;
+}
+
+.sol-card.clickable,
+.sol-stock:not(:disabled),
+.sol-foundation,
+.sol-column {
+    cursor: pointer;
+}
+
+.sol-card.red {
+    color: #b32234;
+}
+
+.sol-card.black {
+    color: #101512;
+}
+
+.sol-hidden {
+    border-color: #9fb8aa;
+    background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.12) 25%, transparent 25%) 0 0 / 16px 16px,
+        linear-gradient(315deg, rgba(255, 255, 255, 0.12) 25%, transparent 25%) 0 0 / 16px 16px,
+        #214b3b;
+}
+
+.sol-empty {
+    border: 1px dashed rgba(245, 247, 242, 0.42);
+    background: rgba(8, 30, 23, 0.52);
+    color: rgba(245, 247, 242, 0.45);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+
+.sol-stock {
+    background: #214b3b;
+    border-color: #a9c5b2;
+    color: #f5f7f2;
+}
+
+.sol-stock:disabled {
+    opacity: 0.42;
+}
+
+.sol-card.selected {
+    outline: 3px solid #f1c84c;
+    outline-offset: 2px;
+    z-index: 5;
+}
+
+.sol-badge {
+    position: absolute;
+    right: 5px;
+    bottom: 5px;
+    min-width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    background: #1b5a42;
+    color: #f5f7f2;
+    font-size: 11px;
+    display: grid;
+    place-items: center;
+}
+
+.solitaire-tableau {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 14px;
+    align-items: start;
+}
+
+.sol-column {
+    position: relative;
+    min-width: 82px;
+    border-radius: 8px;
+}
+
+.sol-column > .sol-card {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+.sol-column-empty {
+    position: static !important;
+    transform: none !important;
+    margin: 0 auto;
+}
+
+.legal-target {
+    outline: 2px solid rgba(72, 201, 128, 0.82);
+    outline-offset: 3px;
+}
+
+.legal-target-card {
+    box-shadow:
+        0 0 0 3px rgba(72, 201, 128, 0.82),
+        0 5px 12px rgba(0, 0, 0, 0.24);
+}
+
+.solitaire-meta {
+    margin-top: 18px;
+    color: rgba(245, 247, 242, 0.72);
+    font-size: 13px;
+}
+
+@media (max-width: 980px) {
+    .solitaire-renderer {
+        min-width: 620px;
+    }
+
+    .solitaire-top {
+        grid-template-columns: 76px 76px 1fr;
+        gap: 12px;
+    }
+
+    .sol-foundations {
+        grid-template-columns: repeat(4, 76px);
+        gap: 8px;
+    }
+
+    .sol-card {
+        width: 62px;
+        height: 84px;
+        font-size: 16px;
+    }
+
+    .solitaire-tableau {
+        gap: 8px;
+    }
+}

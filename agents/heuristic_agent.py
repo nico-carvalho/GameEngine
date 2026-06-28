@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Optional
+from typing import Any, Callable
 
 from agents.base import Agent, SearchStats
 from algorithms.search_metadata import search_metadata
+from engine.action_policy import ActionPolicyMode, select_actions
 from engine.game import Game
 
 
@@ -19,15 +20,19 @@ class HeuristicAgent(Agent):
 
     def __init__(
         self,
-        evaluator: Optional[Callable[..., float]] = None,
-        label: Optional[str] = None,
+        evaluator: Callable[..., float] | None = None,
+        label: str | None = None,
+        *,
+        action_policy_mode: str = ActionPolicyMode.GUARDED,
     ) -> None:
         super().__init__(label=label or "Heuristic")
         self._evaluator = evaluator
+        self.action_policy_mode = action_policy_mode
         self._last_stats: SearchStats | None = None
 
     def select_action(self, game: Game, state: Any) -> Any:
-        actions = game.legal_actions(state)
+        selection = select_actions(game, state, mode=self.action_policy_mode)
+        actions = selection.actions
         if not actions:
             self._record(
                 action=None,
@@ -42,12 +47,8 @@ class HeuristicAgent(Agent):
 
         t0 = time.perf_counter()
         player_id = game.current_player(state)
-        forced = game.forced_action(state, player_id, actions)
+        forced = selection.forced_action
         if forced is not None:
-            if forced not in actions:
-                raise ValueError(
-                    f"{type(game).__name__}.forced_action returned illegal action"
-                )
             self._record(
                 action=forced,
                 elapsed=time.perf_counter() - t0,
@@ -55,6 +56,7 @@ class HeuristicAgent(Agent):
                 forced_action=True,
                 single_legal_action=len(actions) == 1,
                 evaluated_actions=0,
+                **selection.metadata,
             )
             return forced
 
@@ -65,6 +67,7 @@ class HeuristicAgent(Agent):
             undo = game.apply_action(state, action)
             score = self._evaluate(game, state, player_id)
             game.undo_action(state, undo)
+            score = game.action_heuristic(state, player_id, action, score)
 
             if score > best_score:
                 best_score = score
@@ -78,6 +81,7 @@ class HeuristicAgent(Agent):
             single_legal_action=len(actions) == 1,
             evaluated_actions=len(actions),
             best_score=best_score,
+            **selection.metadata,
         )
         return best_action
 

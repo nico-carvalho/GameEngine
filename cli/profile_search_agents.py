@@ -12,10 +12,10 @@ from pathlib import Path
 
 from cli.argparse_common import add_logging_args, add_seed_arg, configure_from_args
 from experiments.search_benchmarking import (
-    MATRIX_MODEL_KEYS,
     MATRIX_PROFILES,
     PROFILE_MODEL_KEYS,
     TOURNAMENT_SEARCH_PROFILE,
+    search_model_keys,
 )
 from experiments.search_profile_runner import (
     ProfileEntry,
@@ -51,7 +51,7 @@ def main() -> None:
         "--models",
         nargs="+",
         default=list(MODEL_KEYS),
-        choices=list(MATRIX_MODEL_KEYS),
+        choices=list(search_model_keys()),
         help="Model/agent keys to profile against Random.",
     )
     parser.add_argument(

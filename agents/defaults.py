@@ -42,6 +42,7 @@ from agents.is_puct_agent import InformationSetPUCTAgent
 from agents.mcts_agent import MCTSAgent
 from agents.random_agent import RandomAgent
 from agents.tree_search_agent import AlphaBetaAgent, default_alphabeta_depth
+from engine.action_policy import ActionPolicyMode
 from engine.config_registry import ConfigRegistry
 from engine.errors import UnknownAgentError
 from engine.game import Game
@@ -127,8 +128,12 @@ PIMC_WORLDS_BY_PROFILE: dict[str, int] = {
 # ---------------------------------------------------------------------------
 
 
-def make_random(label: str | None = None) -> RandomAgent:
-    return RandomAgent(label=label or "Random")
+def make_random(
+    label: str | None = None,
+    *,
+    action_policy_mode: str = ActionPolicyMode.RULES,
+) -> RandomAgent:
+    return RandomAgent(label=label or "Random", action_policy_mode=action_policy_mode)
 
 
 def make_heuristic(
@@ -136,6 +141,7 @@ def make_heuristic(
     label: str | None = None,
     *,
     config_dir: str = "configs",
+    action_policy_mode: str = ActionPolicyMode.GUARDED,
 ) -> HeuristicAgent:
     """Construct the default heuristic agent.
 
@@ -144,13 +150,14 @@ def make_heuristic(
     promoted best config, keeps the legacy code-default heuristic path.
     """
     if game is None:
-        return HeuristicAgent(label=label or "Heuristic")
+        return HeuristicAgent(label=label or "Heuristic", action_policy_mode=action_policy_mode)
     weights = load_best_heuristic_weights(game, config_dir=config_dir)
     if weights is None:
-        return HeuristicAgent(label=label or "Heuristic")
+        return HeuristicAgent(label=label or "Heuristic", action_policy_mode=action_policy_mode)
     return HeuristicAgent(
         evaluator=_weighted_heuristic_evaluator(_game_config_key(game), weights),
         label=label or "Heuristic",
+        action_policy_mode=action_policy_mode,
     )
 
 
@@ -160,6 +167,7 @@ def _game_config_key(game: Game) -> str:
         "Schotten Totten": "schotten_totten",
         "Kingdomino": "kingdomino",
         "Odin": "odin",
+        "Solitaire": "solitaire",
     }
     key = by_name.get(game.name)
     if key is None:
@@ -185,6 +193,10 @@ def _weighted_heuristic_evaluator(game_key: str, weights: dict[str, float]) -> C
             from games.odin.evaluation import evaluate
 
             return evaluate(state, player_id, weights=weights)
+        if game_key == "solitaire":
+            from games.solitaire.evaluation import evaluate
+
+            return evaluate(game, state, player_id, weights=weights)
         raise ValueError(f"No weighted heuristic evaluator for {game_key!r}")
 
     return evaluator
@@ -194,6 +206,8 @@ def make_weighted_heuristic(
     game: Game,
     weights: dict[str, float],
     label: str | None = None,
+    *,
+    action_policy_mode: str = ActionPolicyMode.RULES,
 ) -> HeuristicAgent:
     """Construct a heuristic agent from an explicit weight dictionary."""
     game_key = _game_config_key(game)
@@ -201,6 +215,7 @@ def make_weighted_heuristic(
     return HeuristicAgent(
         evaluator=_weighted_heuristic_evaluator(game_key, normalized),
         label=label or "Weighted Heuristic",
+        action_policy_mode=action_policy_mode,
     )
 
 
@@ -213,6 +228,8 @@ def _code_default_heuristic_weights(game_key: str) -> dict[str, float]:
         from games.kingdomino.evaluation import DEFAULT_WEIGHTS
     elif game_key == "odin":
         from games.odin.evaluation import DEFAULT_WEIGHTS
+    elif game_key == "solitaire":
+        from games.solitaire.evaluation import DEFAULT_WEIGHTS
     else:
         raise ValueError(f"No default heuristic weights for {game_key!r}")
     return {str(key): float(value) for key, value in DEFAULT_WEIGHTS.items()}
@@ -223,6 +240,7 @@ def make_tuned_heuristic(
     label: str | None = None,
     *,
     config_dir: str = "configs",
+    action_policy_mode: str = ActionPolicyMode.GUARDED,
 ) -> HeuristicAgent:
     """Construct a heuristic agent from the preferred tuned config.
 
@@ -235,6 +253,7 @@ def make_tuned_heuristic(
     return HeuristicAgent(
         evaluator=_weighted_heuristic_evaluator(game_key, weights),
         label=label or f"Tuned Heuristic ({game_key})",
+        action_policy_mode=action_policy_mode,
     )
 
 
@@ -323,6 +342,8 @@ def make_mcts(
     label: str | None = None,
     *,
     iterations: int | None = None,
+    action_policy_mode: str = ActionPolicyMode.GUARDED,
+    use_game_rollout_policy: bool = True,
 ) -> MCTSAgent:
     """Construct an ``MCTSAgent`` with framework-standard defaults.
 
@@ -337,6 +358,8 @@ def make_mcts(
         rollout_truncation_depth=-1,
         reuse_tree=True,
         label=label or "MCTS",
+        action_policy_mode=action_policy_mode,
+        use_game_rollout_policy=use_game_rollout_policy,
     )
 
 
@@ -363,6 +386,7 @@ def make_alphabeta(
     depth: int | None = None,
     time_limit_sec: float | None = None,
     profile: AgentProfile = INTERACTIVE,
+    action_policy_mode: str = ActionPolicyMode.RULES,
 ) -> AlphaBetaAgent:
     """Construct an ``AlphaBetaAgent`` at the per-game recommended depth.
 
@@ -378,6 +402,7 @@ def make_alphabeta(
         iterative_deepening=budget is not None,
         use_transposition_table=True,
         label=label or "AlphaBeta",
+        action_policy_mode=action_policy_mode,
     )
 
 
@@ -439,11 +464,15 @@ def make_rl(
 #: ``minimax`` is an alias of ``alphabeta`` kept for backwards compatibility.
 VALID_AGENT_KEYS = (
     "random",
+    "random_rules",
     "heuristic",
+    "heuristic_rules",
     "heuristic_tuned",
     "mcts",
+    "mcts_rules",
     "minimax",
     "alphabeta",
+    "alphabeta_rules",
     "belief_alphabeta",
     "is_puct",
     "rl",
@@ -459,11 +488,32 @@ _AgentBuilder = Callable[[AgentProfile, Optional[Game], Optional[str]], Agent]
 
 _BUILDERS: dict[str, _AgentBuilder] = {
     "random": lambda p, g, lbl: make_random(label=lbl),
+    "random_rules": lambda p, g, lbl: make_random(
+        label=lbl or "Random Rules",
+        action_policy_mode=ActionPolicyMode.RULES,
+    ),
     "heuristic": lambda p, g, lbl: make_heuristic(game=g, label=lbl),
+    "heuristic_rules": lambda p, g, lbl: make_heuristic(
+        game=g,
+        label=lbl or "Heuristic Rules",
+        action_policy_mode=ActionPolicyMode.RULES,
+    ),
     "heuristic_tuned": lambda p, g, lbl: make_tuned_heuristic(game=g, label=lbl),
     "mcts": lambda p, g, lbl: make_mcts(profile=p, label=lbl),
+    "mcts_rules": lambda p, g, lbl: make_mcts(
+        profile=p,
+        label=lbl or "MCTS Rules",
+        action_policy_mode=ActionPolicyMode.RULES,
+        use_game_rollout_policy=False,
+    ),
     "is_puct": lambda p, g, lbl: make_is_puct(profile=p, label=lbl),
     "alphabeta": lambda p, g, lbl: make_alphabeta(game=g, label=lbl, profile=p),
+    "alphabeta_rules": lambda p, g, lbl: make_alphabeta(
+        game=g,
+        label=lbl or "AlphaBeta Rules",
+        profile=p,
+        action_policy_mode=ActionPolicyMode.RULES,
+    ),
     "belief_alphabeta": lambda p, g, lbl: make_belief_alphabeta(game=g, label=lbl),
     "minimax": lambda p, g, lbl: make_alphabeta(game=g, label=lbl, profile=p),
     "rl": lambda p, g, lbl: make_rl(game=g, label=lbl),

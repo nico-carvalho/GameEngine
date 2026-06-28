@@ -101,4 +101,5 @@ ALPHABETA_DEPTH_BY_GAME: dict[str, int] = {
     "schotten_totten": 2,
     "kingdomino": 3,
     "odin": 3,
+    "solitaire": 3,
 }

@@ -18,8 +18,9 @@ from agents.base import Agent, SearchStats
 from algorithms.constants import MCTS_ROLLOUT_SAFETY_CAP, UCB_EXPLORATION_DEFAULT
 from algorithms.mcts.rollout import RolloutConfig, RolloutStats, rollout
 from algorithms.search_guidance import GameSearchGuidance, SearchGuidance
-from algorithms.search_result import ActionScore, SearchResult
 from algorithms.search_metadata import search_metadata
+from algorithms.search_result import ActionScore, SearchResult
+from engine.action_policy import ActionPolicyMode, select_actions
 from engine.game import Game
 
 
@@ -40,9 +41,7 @@ class _ISEdge:
         self.visits += 1
         self.total_weight += weight
         for player_id, reward in rewards.items():
-            self.value_sums[player_id] = (
-                self.value_sums.get(player_id, 0.0) + reward * weight
-            )
+            self.value_sums[player_id] = self.value_sums.get(player_id, 0.0) + reward * weight
 
 
 @dataclass
@@ -98,24 +97,27 @@ class InformationSetPUCTAgent(Agent):
     def select_action(self, game: Game, state: Any) -> Any:
         t0 = time.perf_counter()
         root_player = game.current_player(state)
-        full_legal = list(game.legal_actions(state))
+        selection = select_actions(
+            game,
+            state,
+            player_id=root_player,
+            mode=ActionPolicyMode.GUARDED,
+        )
+        full_legal = selection.full_actions
         if not full_legal:
             self._record(None, None, 0, time.perf_counter() - t0, {})
             return None
-        forced = game.forced_action(state, root_player, full_legal)
+        forced = selection.forced_action
         if forced is not None:
-            if forced not in full_legal:
-                raise ValueError(
-                    f"{type(game).__name__}.forced_action returned illegal action"
-                )
-            priors = self._normalized_priors(game, state, root_player, full_legal)
+            legal = selection.actions
+            priors = self._normalized_priors(game, state, root_player, legal)
             scores = {
                 action: ActionScore(
                     action=action,
                     visits=1 if action == forced else 0,
                     prior=priors[action],
                 )
-                for action in full_legal
+                for action in legal
             }
             elapsed = time.perf_counter() - t0
             result = SearchResult(
@@ -127,18 +129,17 @@ class InformationSetPUCTAgent(Agent):
                     algo="is_puct",
                     selector_mode="forced_action",
                     forced_action=True,
-                    single_legal_action=len(full_legal) == 1,
+                    single_legal_action=len(legal) == 1,
                     c_puct=self.c_puct,
                     rollout_truncation_depth=self.rollout_truncation_depth,
-                    effective_rollout_truncation_depth=(
-                        self._effective_rollout_truncation(game)
-                    ),
+                    effective_rollout_truncation_depth=(self._effective_rollout_truncation(game)),
                     leaf_value_source=self._leaf_value_source(game),
                     chance_outcome_mode="sampled",
                     information_state_key=(
                         root_player,
                         game.information_state_key(state, root_player),
                     ),
+                    **selection.metadata,
                 ),
             )
             self._last_result = result
@@ -164,13 +165,13 @@ class InformationSetPUCTAgent(Agent):
                 forced_action=False,
                 single_legal_action=True,
                 action_filter=self.action_filter is not None,
+                action_policy_mode=selection.mode,
                 root_legal_count=len(full_legal),
                 root_filtered_count=len(legal),
+                root_filter_applied=len(legal) != len(full_legal),
                 root_filter_fallback=root_filter_fallback,
                 rollout_truncation_depth=self.rollout_truncation_depth,
-                effective_rollout_truncation_depth=(
-                    self._effective_rollout_truncation(game)
-                ),
+                effective_rollout_truncation_depth=(self._effective_rollout_truncation(game)),
                 leaf_value_source=self._leaf_value_source(game),
                 chance_outcome_mode="sampled",
             )
@@ -255,15 +256,15 @@ class InformationSetPUCTAgent(Agent):
                 node_count=len(self._tree),
                 c_puct=self.c_puct,
                 action_filter=self.action_filter is not None,
+                action_policy_mode=selection.mode,
                 root_legal_count=len(full_legal),
                 root_filtered_count=len(legal),
+                root_filter_applied=len(legal) != len(full_legal),
                 root_filter_fallback=root_filter_fallback,
                 information_state_key=root_node.key,
                 tree_nodes=len(self._tree),
                 rollout_truncation_depth=self.rollout_truncation_depth,
-                effective_rollout_truncation_depth=(
-                    self._effective_rollout_truncation(game)
-                ),
+                effective_rollout_truncation_depth=(self._effective_rollout_truncation(game)),
                 leaf_value_source=self._leaf_value_source(game),
                 chance_outcome_mode="sampled",
                 root_legal_coverage=root_coverage,
@@ -310,10 +311,7 @@ class InformationSetPUCTAgent(Agent):
         node = _ISNode(
             key=key,
             player_id=player_id,
-            edges={
-                action: _ISEdge(action=action, prior=priors[action])
-                for action in actions
-            },
+            edges={action: _ISEdge(action=action, prior=priors[action]) for action in actions},
         )
         self._tree[key] = node
         return node
@@ -357,24 +355,29 @@ class InformationSetPUCTAgent(Agent):
         player_id: int,
         legal: list[Any],
     ) -> tuple[list[Any], bool]:
-        if self.action_filter is None or not legal:
+        if not legal:
             return legal, False
-        filtered = list(self.action_filter(game, state, player_id, legal))
-        legal_set = set(legal)
-        illegal = [action for action in filtered if action not in legal_set]
+        selection = select_actions(
+            game,
+            state,
+            player_id=player_id,
+            legal_actions=legal,
+            mode=ActionPolicyMode.FILTERED,
+        )
+        filtered = selection.actions
+        fallback = selection.filter_fallback
+        if self.action_filter is not None:
+            filtered = list(self.action_filter(game, state, player_id, filtered))
+        illegal = [action for action in filtered if action not in legal]
         if illegal:
             raise ValueError("IS-PUCT action_filter returned illegal action")
         if not filtered:
-            return legal, True
-        # Preserve order while de-duplicating so priors/search stats remain stable.
-        seen = set()
-        deduped = []
+            return selection.actions, True
+        deduped: list[Any] = []
         for action in filtered:
-            if action in seen:
-                continue
-            seen.add(action)
-            deduped.append(action)
-        return deduped, False
+            if action not in deduped:
+                deduped.append(action)
+        return deduped, fallback
 
     def _select_edge(self, node: _ISNode) -> _ISEdge:
         parent_visits = node.visits
@@ -398,10 +401,7 @@ class InformationSetPUCTAgent(Agent):
         legal: list[Any],
     ) -> dict[Any, float]:
         raw = self.guidance.priors(game, state, root_player, legal)
-        priors = {
-            action: max(0.0, float(raw.get(action, 0.0)))
-            for action in legal
-        }
+        priors = {action: max(0.0, float(raw.get(action, 0.0))) for action in legal}
         total = sum(priors.values())
         if total <= 0.0:
             p = 1.0 / len(legal)
