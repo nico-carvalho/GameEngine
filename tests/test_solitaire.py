@@ -5,19 +5,25 @@ from __future__ import annotations
 import json
 import logging
 import random
+import time
 
 import pytest
 
 from agents.base import Agent
-from agents.defaults import INTERACTIVE, create_agent
+from agents.defaults import INTERACTIVE, create_agent, make_heuristic
 from agents.determinization import wrap_if_imperfect
+from agents.solitaire_heuristic_agent import SolitaireHeuristicAgent
 from algorithms.mcts.search import MCTSNode, MCTSSearch
 from algorithms.minimax.search import alphabeta_root_scores
 from engine.action_policy import ActionPolicyMode, select_actions
 from engine.environment import MatchResult
 from experiments.match_runner import run_match
 from games.solitaire.cards import SUITS, Card
-from games.solitaire.game import SolitaireGame, solitaire_action_priority
+from games.solitaire.game import (
+    SolitaireGame,
+    solitaire_action_priority,
+    solitaire_dominance_actions,
+)
 from games.solitaire.rollout import heuristic_rollout_policy
 from games.solitaire.state import (
     NUM_TABLEAU_COLUMNS,
@@ -377,6 +383,172 @@ def test_solitaire_position_keys_match_individual_key_methods():
     assert public_key == state.public_position_key()
     assert state._position_key_cache == exact_key
     assert state._public_position_key_cache == public_key
+
+
+def test_canonical_public_key_reduces_only_tableau_column_symmetry():
+    state = _empty_state()
+    state.stock = [Card("clubs", 7)]
+    state.tableau[0] = [
+        TableauCard(Card("diamonds", 9), False),
+        TableauCard(Card("spades", 4), True),
+    ]
+    state.tableau[1] = [TableauCard(Card("hearts", 5), True)]
+    public_key = state.public_position_key()
+    canonical_key = state.canonical_public_position_key()
+
+    state.tableau[0], state.tableau[1] = state.tableau[1], state.tableau[0]
+    state.invalidate_key_caches()
+
+    assert state.public_position_key() != public_key
+    assert state.canonical_public_position_key() == canonical_key
+
+    state.foundations["clubs"].append(Card("clubs", 1))
+    state.invalidate_key_caches()
+    assert state.canonical_public_position_key() != canonical_key
+
+
+def test_canonical_public_key_cache_is_restored_by_undo():
+    game = SolitaireGame(seed=8)
+    state = game.initial_state()
+    before = state.canonical_public_position_key()
+    action = game.legal_actions(state)[0]
+
+    undo = game.apply_action(state, action)
+    assert state.canonical_public_position_key() != before
+    game.undo_action(state, undo)
+
+    assert state.canonical_public_position_key() == before
+
+
+def test_heuristic_forces_only_provably_safe_foundation_progress():
+    game = SolitaireGame()
+    state = _empty_state()
+    state.stock = [Card("spades", 9)]
+    state.waste = [Card("hearts", 1)]
+    actions = game.legal_actions(state)
+
+    assert game.heuristic_forced_action(state, 0, actions) == SolitaireAction(
+        "WASTE_TO_FOUNDATION"
+    )
+
+    state.waste = [Card("hearts", 3)]
+    state.foundations["hearts"] = [Card("hearts", 1), Card("hearts", 2)]
+    state.invalidate_key_caches()
+    actions = game.legal_actions(state)
+    assert game.heuristic_forced_action(state, 0, actions) is None
+
+    state.foundations["clubs"] = [Card("clubs", 1), Card("clubs", 2)]
+    state.foundations["spades"] = [Card("spades", 1), Card("spades", 2)]
+    state.invalidate_key_caches()
+    actions = game.legal_actions(state)
+    assert game.heuristic_forced_action(state, 0, actions) == SolitaireAction(
+        "WASTE_TO_FOUNDATION"
+    )
+
+
+def test_solitaire_dominance_removes_column_permutations_and_equivalent_targets():
+    game = SolitaireGame()
+    state = _empty_state()
+    state.tableau[0] = [TableauCard(Card("spades", 13), True)]
+    actions = game.legal_actions(state)
+
+    assert len(actions) == NUM_TABLEAU_COLUMNS - 1
+    assert solitaire_dominance_actions(state, actions, game=game) == []
+
+    state.tableau[0] = [
+        TableauCard(Card("clubs", 2), False),
+        TableauCard(Card("spades", 13), True),
+    ]
+    state.invalidate_key_caches()
+    actions = game.legal_actions(state)
+    reduced = solitaire_dominance_actions(state, actions, game=game)
+    king_moves = [action for action in reduced if action.kind == "TABLEAU_TO_TABLEAU"]
+
+    assert len(actions) == NUM_TABLEAU_COLUMNS - 1
+    assert len(king_moves) == 1
+
+
+def test_solitaire_dominance_removes_repeated_stock_flow():
+    game = SolitaireGame()
+    state = _empty_state()
+    state.stock = [Card("clubs", 7)]
+    draw = SolitaireAction("DRAW_STOCK")
+    undo = game._apply_action_without_recording(state, draw)
+    repeated_key = state.public_position_key()
+    game.undo_action(state, undo)
+    state.seen_public_positions[repeated_key] = 1
+
+    assert game.legal_actions(state) == [draw]
+    assert solitaire_dominance_actions(state, [draw], game=game) == []
+
+
+def test_solitaire_heuristic_cycle_rejection_and_bounded_lru_table():
+    game = SolitaireGame()
+    state = _empty_state()
+    state.tableau[0] = [TableauCard(Card("spades", 13), True)]
+    action = SolitaireAction(
+        "TABLEAU_TO_TABLEAU", source_col=0, target_col=1, count=1
+    )
+    agent = SolitaireHeuristicAgent(table_size=2)
+    agent._generation = 1
+    agent._deadline = time.perf_counter() + 1.0
+    before = state.to_tuple()
+
+    value = agent._root_action_value(
+        game,
+        state,
+        0,
+        action,
+        0.5,
+        {state.canonical_public_position_key()},
+    )
+
+    assert value == -1.0
+    assert agent._cycles == 1
+    assert state.to_tuple() == before
+
+    agent._store(("first",), 0.1, None, 1)
+    agent._store(("second",), 0.2, None, 1)
+    agent._store(("third",), 0.3, None, 1)
+    assert len(agent._tt) == 2
+    assert ("first",) not in agent._tt
+    agent.reset()
+    assert not agent._tt
+
+
+def test_solitaire_heuristic_tt_reuses_current_generation_state():
+    game = SolitaireGame()
+    state = _empty_state()
+    state.stock = [Card("clubs", 7)]
+    agent = SolitaireHeuristicAgent()
+    agent._generation = 1
+    agent._deadline = time.perf_counter() + 1.0
+    path = {state.canonical_public_position_key()}
+
+    first, _ = agent._search_state(game, state, 0, 1, path)
+    second, _ = agent._search_state(game, state, 0, 1, path)
+
+    assert second == pytest.approx(first)
+    assert agent._tt_hits == 1
+
+
+def test_default_solitaire_heuristic_scores_full_root_before_safe_propagation():
+    game = SolitaireGame()
+    state = _empty_state()
+    state.stock = [Card("spades", 9)]
+    state.waste = [Card("hearts", 1)]
+    agent = make_heuristic(game)
+    legal = game.legal_actions(state)
+
+    action = agent.select_action(game, state)
+    stats = agent.last_search_stats()
+
+    assert isinstance(agent, SolitaireHeuristicAgent)
+    assert action == SolitaireAction("WASTE_TO_FOUNDATION")
+    assert stats is not None
+    assert stats.extra["selector_mode"] == "heuristic_evaluator"
+    assert stats.extra["evaluated_actions"] == len(legal)
+    assert stats.extra["lookahead_forced_action"] is True
 
 
 def test_rollout_uses_shared_solitaire_action_priority():

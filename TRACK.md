@@ -223,6 +223,55 @@ zero-weight ordered scans:
   - repeated unprofiled hot-batch runs with tuple metadata: `1.36s`, `1.25s`,
     `1.45s`, `1.36s`, `1.47s`.
 
+## Bounded Public Lookahead (July 2026)
+
+The default Solitaire heuristic now remains a full-root greedy evaluator but
+uses a game-specific, tightly bounded public-state refinement when the greedy
+choice is an unsafe foundation commitment or a true tableau-column cycle.
+Implemented mechanisms:
+
+- depth-2, branch-6 lookahead with a 96-node and 25ms hard budget;
+- a 4096-entry generation-scoped LRU transposition table whose compact key
+  excludes the large repetition dictionaries;
+- path-local cycle rejection on the second occurrence;
+- tableau-column symmetry reduction based on hidden count plus ordered visible
+  cards, while retaining card suits and foundation-suit identities;
+- conservative dominance for repeated stock flow, pointless complete-King
+  column permutations, equivalent empty-column targets, and the existing
+  inverse/unproductive move gates;
+- propagation of sole legal non-stock moves and provably safe foundation moves;
+- ordered descendants using the shared Solitaire action priority.
+
+The root still scores every legal action. The refinement only overrides greedy
+when its score advantage exceeds `0.30`; lower margins were rejected because
+they increased turns or reduced holdout quality. The full POMDP proposal was
+also rejected for the default policy: the engine already exposes observations,
+hidden-state determinizations, and a particle-style PIMC wrapper, while exact
+belief branching over hidden card permutations would miss the millisecond
+latency target. A future POMCP experiment is reasonable only as an opt-in
+research profile, not as the production Solitaire heuristic.
+
+Final PIMC K=1 benchmark (`max_turns=400`):
+
+- probes `0/2/8`: all wins in `132/103/118` turns;
+- seeds `0..49`: `23/50` wins, avg winning turns `118.61` versus the
+  remeasured greedy baseline `119.0`;
+- seeds `50..99`: `16/50` wins, avg winning turns `123.5`;
+- seeds `100..149`: `26/50` wins, avg winning turns `130.88`;
+- holdout `50..149`: unchanged `42/100` wins and unchanged combined avg
+  winning turns `128.07` versus the pre-lookahead baseline;
+- combined `0..149`: `65/150` wins and avg winning turns `124.72`;
+- block average decision latency `1.31..1.77ms`, p95 `4.34..6.03ms`, maximum
+  `39.68ms`.
+
+The three-probe cProfile run executed about `3.59M` calls in `2.65s`. The main
+cumulative costs were root `heuristic_action_score` (`1.31s`), bounded
+refinement (`0.84s`), `_immediate_progress_signatures` (`0.55s`), paired
+position keys (`0.55s`), and descendant dominance/action selection (`0.26s`).
+Canonical public keys were only `0.042s`, so future speed work should target
+candidate scoring and descendant action generation rather than weakening the
+symmetry key.
+
 ## Rejected Experiments
 
 Aggressive action-local penalties were tested and rejected:

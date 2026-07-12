@@ -49,6 +49,7 @@ class SolitaireState:
     lost_reason: str | None = None
     _position_key_cache: tuple | None = field(default=None, init=False, repr=False)
     _public_position_key_cache: tuple | None = field(default=None, init=False, repr=False)
+    _canonical_public_key_cache: tuple | None = field(default=None, init=False, repr=False)
     _exact_state_key_cache: tuple | None = field(default=None, init=False, repr=False)
     _progress_signatures_cache: frozenset[tuple] | None = field(
         default=None,
@@ -95,6 +96,7 @@ class SolitaireState:
     def invalidate_key_caches(self) -> None:
         self._position_key_cache = None
         self._public_position_key_cache = None
+        self._canonical_public_key_cache = None
         self._exact_state_key_cache = None
         self._progress_signatures_cache = None
 
@@ -225,6 +227,33 @@ class SolitaireState:
         self._public_position_key_cache = public_key
         return exact_key, public_key
 
+    def canonical_public_position_key(self) -> tuple:
+        """Observable position key modulo permutation of tableau columns."""
+        if self._canonical_public_key_cache is not None:
+            return self._canonical_public_key_cache
+
+        columns = []
+        for col in self.tableau:
+            hidden_count = 0
+            visible_ids = []
+            for entry in col:
+                if entry.face_up:
+                    visible_ids.append(entry.card.id)
+                else:
+                    hidden_count += 1
+            columns.append((hidden_count, tuple(visible_ids)))
+
+        key = (
+            tuple(card.id for card in self.stock) if self.stock_order_known else len(self.stock),
+            tuple(card.id for card in self.waste),
+            tuple((suit, len(self.foundations[suit])) for suit in sorted(self.foundations)),
+            tuple(sorted(columns)),
+            self.stock_order_known,
+            self.lost_reason,
+        )
+        self._canonical_public_key_cache = key
+        return key
+
     def exact_state_key(self) -> tuple:
         """Exact hashable key for local transposition tables."""
 
@@ -269,5 +298,6 @@ class UndoToken:
     recorded_position: tuple[tuple, int, tuple, int] | None = None
     position_key_cache: tuple | None = None
     public_position_key_cache: tuple | None = None
+    canonical_public_key_cache: tuple | None = None
     exact_state_key_cache: tuple | None = None
     progress_signatures_cache: frozenset[tuple] | None = None

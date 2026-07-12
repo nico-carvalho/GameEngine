@@ -62,6 +62,7 @@ class HeuristicAgent(Agent):
 
         best_action = actions[0]
         best_score = float("-inf")
+        action_scores: list[tuple[Any, float]] = []
         action_context = game.action_heuristic_context(state, player_id, actions)
 
         for action in actions:
@@ -96,7 +97,25 @@ class HeuristicAgent(Agent):
             if score > best_score:
                 best_score = score
                 best_action = action
+            action_scores.append((action, score))
 
+        refinement = self._refine_scored_choice(
+            game,
+            state,
+            player_id,
+            actions,
+            action_scores,
+            action_context,
+        )
+        refinement_metadata: dict[str, Any] = {}
+        if refinement is not None:
+            refined_action, refined_score, refinement_metadata = refinement
+            if refined_action not in actions:
+                raise ValueError("heuristic refinement returned an illegal action")
+            best_action = refined_action
+            best_score = refined_score
+
+        record_metadata = {**refinement_metadata, **selection.metadata}
         self._record(
             action=best_action,
             elapsed=time.perf_counter() - t0,
@@ -105,9 +124,21 @@ class HeuristicAgent(Agent):
             single_legal_action=len(actions) == 1,
             evaluated_actions=len(actions),
             best_score=best_score,
-            **selection.metadata,
+            **record_metadata,
         )
         return best_action
+
+    def _refine_scored_choice(
+        self,
+        game: Game,
+        state: Any,
+        player_id: int,
+        actions: list[Any],
+        action_scores: list[tuple[Any, float]],
+        action_context: Any,
+    ) -> tuple[Any, float, dict[str, Any]] | None:
+        """Optional game-specific bounded refinement after full root scoring."""
+        return None
 
     def _evaluate(self, game: Game, state: Any, player_id: int) -> float:
         return game.heuristic_agent_value(state, player_id, self._evaluator)

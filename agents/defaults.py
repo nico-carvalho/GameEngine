@@ -157,10 +157,23 @@ def make_heuristic(
     if game is None:
         return HeuristicAgent(label=label or "Heuristic", action_policy_mode=action_policy_mode)
     weights = load_best_heuristic_weights(game, config_dir=config_dir)
+    evaluator = (
+        _weighted_heuristic_evaluator(_game_config_key(game), weights)
+        if weights is not None
+        else None
+    )
+    if game.name == "Solitaire":
+        from agents.solitaire_heuristic_agent import SolitaireHeuristicAgent
+
+        return SolitaireHeuristicAgent(
+            evaluator=evaluator,
+            label=label or "Heuristic",
+            action_policy_mode=action_policy_mode,
+        )
     if weights is None:
         return HeuristicAgent(label=label or "Heuristic", action_policy_mode=action_policy_mode)
     return HeuristicAgent(
-        evaluator=_weighted_heuristic_evaluator(_game_config_key(game), weights),
+        evaluator=evaluator,
         label=label or "Heuristic",
         action_policy_mode=action_policy_mode,
     )

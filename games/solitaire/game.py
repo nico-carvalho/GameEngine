@@ -162,6 +162,7 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
             lost_reason=state.lost_reason,
             position_key_cache=state._position_key_cache,
             public_position_key_cache=state._public_position_key_cache,
+            canonical_public_key_cache=state._canonical_public_key_cache,
             exact_state_key_cache=state._exact_state_key_cache,
             progress_signatures_cache=state._progress_signatures_cache,
         )
@@ -252,6 +253,7 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
                 state.seen_public_positions[public_key] = public_count
         state._position_key_cache = previous.position_key_cache
         state._public_position_key_cache = previous.public_position_key_cache
+        state._canonical_public_key_cache = previous.canonical_public_key_cache
         state._exact_state_key_cache = previous.exact_state_key_cache
         state._progress_signatures_cache = previous.progress_signatures_cache
 
@@ -553,6 +555,57 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
             p = 1.0 / len(actions)
             return {action: p for action in actions}
         return {action: score / total for action, score in scores.items()}
+
+    def heuristic_forced_action(
+        self,
+        state: SolitaireState,
+        player_id: int,
+        actions: list[SolitaireAction],
+    ) -> SolitaireAction | None:
+        """Propagate only heuristic moves that cannot reduce future mobility."""
+        del player_id
+        if len(actions) == 1:
+            return actions[0]
+        safe = [action for action in actions if _is_safe_foundation_action(state, action)]
+        if not safe:
+            return None
+        return max(
+            safe,
+            key=lambda action: (
+                _foundation_action_reveals_hidden(state, action),
+                solitaire_action_priority(state, action, game=self),
+            ),
+        )
+
+    @staticmethod
+    def heuristic_lookahead_key(state: SolitaireState) -> tuple:
+        return state.canonical_public_position_key()
+
+    def heuristic_lookahead_actions(
+        self,
+        state: SolitaireState,
+        actions: list[SolitaireAction],
+    ) -> list[SolitaireAction]:
+        return solitaire_dominance_actions(state, actions, game=self)
+
+    def heuristic_should_lookahead(
+        self,
+        state: SolitaireState,
+        greedy_action: SolitaireAction,
+    ) -> bool:
+        """Refine unsafe foundation commitments and true immediate cycles."""
+        if (
+            greedy_action.kind in _DIRECT_FOUNDATION_ACTIONS
+            and not _is_safe_foundation_action(state, greedy_action)
+        ):
+            return True
+        if greedy_action.kind != "TABLEAU_TO_TABLEAU":
+            return False
+        source = state.tableau[greedy_action.source_col]
+        target = state.tableau[greedy_action.target_col]
+        # Legal moves to an empty column start with a King. Moving the entire
+        # source pile merely exchanges two interchangeable tableau columns.
+        return len(source) == greedy_action.count and not target
 
     def search_actions(
         self,
@@ -1217,7 +1270,9 @@ def solitaire_action_priority(
     """Cheap public-information move priority used by Solitaire search hooks."""
 
     if action.kind in _DIRECT_FOUNDATION_ACTIONS:
-        return 7000 + _foundation_action_rank(state, action)
+        safe_bonus = 2000 if _is_safe_foundation_action(state, action) else 0
+        reveal_bonus = 500 if _foundation_action_reveals_hidden(state, action) else 0
+        return 6000 + safe_bonus + reveal_bonus + _foundation_action_rank(state, action)
     if action.kind == "TABLEAU_TO_TABLEAU":
         if SolitaireGame._tableau_move_reveals_hidden(state, action):
             return 6000 + min(action.count, _MAX_MOVE_COUNT)
@@ -1238,7 +1293,7 @@ def solitaire_action_priority(
     if action.kind == "DRAW_STOCK":
         return 3500
     if action.kind == "RESET_STOCK":
-        return 3300
+        return 600
     if action.kind == "FOUNDATION_TO_TABLEAU":
         if game is not None and _foundation_to_tableau_is_gated(
             game,
@@ -1249,6 +1304,46 @@ def solitaire_action_priority(
             return 500
         return 10
     return 1
+
+
+def solitaire_dominance_actions(
+    state: SolitaireState,
+    actions: list[SolitaireAction],
+    *,
+    game: SolitaireGame,
+) -> list[SolitaireAction]:
+    """Search-only exact/conservative dominance reduction.
+
+    Root heuristic scoring still receives every legal move. This helper is
+    used only below the root of bounded look-ahead.
+    """
+    if not actions:
+        return []
+    selected = solitaire_pruned_search_actions(state, 0, actions, game=game)
+    useful: list[SolitaireAction] = []
+    empty_king_classes: set[tuple[int, int, int]] = set()
+    for action in selected:
+        if action.kind in _STOCK_FLOW_ACTIONS and _action_would_repeat(game, state, action):
+            continue
+        if action.kind == "TABLEAU_TO_TABLEAU":
+            source = state.tableau[action.source_col]
+            target = state.tableau[action.target_col]
+            if len(source) == action.count and not target:
+                # Moving a complete King stack between empty columns only
+                # permutes interchangeable columns.
+                continue
+            if not target and source:
+                moving = source[-action.count].card
+                key = (action.source_col, action.count, moving.id)
+                if key in empty_king_classes:
+                    continue
+                empty_king_classes.add(key)
+        useful.append(action)
+    return sorted(
+        _dedupe_actions(useful),
+        key=lambda action: solitaire_action_priority(state, action, game=game),
+        reverse=True,
+    )
 
 
 def solitaire_pruned_search_actions(
@@ -1369,6 +1464,43 @@ def _foundation_action_rank(state: SolitaireState, action: SolitaireAction) -> i
     else:
         card = None
     return card.rank if card is not None else 0
+
+
+def _foundation_action_card(
+    state: SolitaireState,
+    action: SolitaireAction,
+) -> Card | None:
+    if action.kind == "WASTE_TO_FOUNDATION":
+        return state.top_waste()
+    if action.kind == "TABLEAU_TO_FOUNDATION":
+        return state.top_tableau_card(action.source_col)
+    return None
+
+
+def _foundation_action_reveals_hidden(
+    state: SolitaireState,
+    action: SolitaireAction,
+) -> bool:
+    if action.kind != "TABLEAU_TO_FOUNDATION":
+        return False
+    source = state.tableau[action.source_col]
+    return len(source) >= 2 and not source[-2].face_up
+
+
+def _is_safe_foundation_action(
+    state: SolitaireState,
+    action: SolitaireAction,
+) -> bool:
+    """Whether moving this card up cannot remove a needed tableau parent."""
+    card = _foundation_action_card(state, action)
+    if card is None or not _card_can_move_to_foundation(state, card):
+        return False
+    if card.rank <= 2:
+        return True
+    opposite_suits = (
+        ("clubs", "spades") if card.color == "red" else ("diamonds", "hearts")
+    )
+    return all(len(state.foundations[suit]) >= card.rank - 1 for suit in opposite_suits)
 
 
 def _waste_to_tableau_is_useful(
