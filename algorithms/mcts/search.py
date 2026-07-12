@@ -23,6 +23,7 @@ Module layout (post REFACTOR.md M-C split)
 
 from __future__ import annotations
 
+import math
 import random
 import time
 from math import ceil
@@ -77,10 +78,12 @@ class MCTSSearch:
         widening_base: float = 2.0,
         widening_min_children: int = 2,
         widening_threshold: int = 32,
-        chance_outcome_mode: str = "bucketed",
+        chance_outcome_mode: str = "exact",
         action_policy_mode: str = ActionPolicyMode.GUARDED,
         rollout_action_policy_mode: str | None = None,
         use_game_rollout_policy: bool = True,
+        adaptive_stopping: bool = False,
+        confidence_delta: float = 0.05,
         seed: int | None = None,
     ) -> None:
         if time_limit_sec is not None and time_limit_sec <= 0.0:
@@ -102,6 +105,8 @@ class MCTSSearch:
         self.action_policy_mode = action_policy_mode
         self.rollout_action_policy_mode = rollout_action_policy_mode or action_policy_mode
         self.use_game_rollout_policy = use_game_rollout_policy
+        self.adaptive_stopping = adaptive_stopping
+        self.confidence_delta = confidence_delta
         if chance_outcome_mode not in {"bucketed", "exact"}:
             raise ValueError("chance_outcome_mode must be 'bucketed' or 'exact'")
         self.chance_outcome_mode = chance_outcome_mode
@@ -138,6 +143,9 @@ class MCTSSearch:
             mode=self.action_policy_mode,
         )
         actions = selection.actions
+        reported_actions = (
+            selection.full_actions if selection.equivalence_applied else actions
+        )
         if not actions:
             if return_result:
                 return SearchResult(
@@ -162,7 +170,7 @@ class MCTSSearch:
                             action=action,
                             visits=1 if action == forced else 0,
                         )
-                        for action in actions
+                        for action in reported_actions
                     },
                     elapsed_sec=time.perf_counter() - t0,
                     node_count=1,
@@ -189,7 +197,13 @@ class MCTSSearch:
                 action = actions[0]
                 return SearchResult(
                     chosen_action=action,
-                    action_scores={action: ActionScore(action=action, visits=0)},
+                    action_scores={
+                        candidate: ActionScore(
+                            action=candidate,
+                            visits=0,
+                        )
+                        for candidate in reported_actions
+                    },
                     elapsed_sec=time.perf_counter() - t0,
                     node_count=1,
                     simulation_count=0,
@@ -218,18 +232,24 @@ class MCTSSearch:
             root = initial_root
             root.parent = None
             known = {c.action for c in root.children}
-            root.untried_actions = [a for a in actions if a not in known]
+            missing = [a for a in actions if a not in known]
+            if self.progressive_widening:
+                missing = list(reversed(game.move_ordering(game, state, missing)))
+            root.untried_actions = missing
             root.player_id = root_player
         else:
+            root_actions = actions
+            if self.progressive_widening:
+                root_actions = list(reversed(game.move_ordering(game, state, list(actions))))
             root = MCTSNode(
                 parent=None,
                 action=None,
                 player_id=root_player,
-                untried_actions=actions,
+                untried_actions=root_actions,
             )
 
         if state_index is not None:
-            key = game.state_key(state)
+            key = game.tree_reuse_key(state)
             if key is not None:
                 state_index[key] = root
 
@@ -251,6 +271,7 @@ class MCTSSearch:
             deadline = time.perf_counter() + self.time_limit_sec
 
         iteration = 0
+        early_stopped = False
         while True:
             if deadline:
                 if time.perf_counter() >= deadline:
@@ -263,19 +284,27 @@ class MCTSSearch:
             node = self._select(game, cloned, root)
             node = self._expand(game, cloned, node)
             if state_index is not None and node is not root:
-                key = game.state_key(cloned)
+                key = game.tree_reuse_key(cloned)
                 if key is not None and key not in state_index:
                     state_index[key] = node
             rewards = rollout(game, cloned, rollout_cfg)
             self._backpropagate(node, rewards)
             iteration += 1
+            if (
+                self.adaptive_stopping
+                and iteration >= max(12, self.iterations // 2)
+                and iteration % 4 == 0
+                and self._root_confident(root, root_player)
+            ):
+                early_stopped = True
+                break
 
         if iteration == 0 and not root.children:
             action = actions[0]
             if return_result:
                 return self._build_zero_simulation_fallback_result(
                     root=root,
-                    legal_actions=actions,
+                    legal_actions=reported_actions,
                     chosen_action=action,
                     elapsed_sec=time.perf_counter() - t0,
                     effective_rollout_truncation_depth=(effective_rollout_truncation_depth),
@@ -288,7 +317,7 @@ class MCTSSearch:
         if return_result:
             return self._build_search_result(
                 root=root,
-                legal_actions=actions,
+                legal_actions=reported_actions,
                 root_player=root_player,
                 chosen_action=action,
                 elapsed_sec=time.perf_counter() - t0,
@@ -296,8 +325,26 @@ class MCTSSearch:
                 rollout_stats=rollout_stats,
                 effective_rollout_truncation_depth=effective_rollout_truncation_depth,
                 policy_metadata=selection.metadata,
+                early_stopped=early_stopped,
             )
         return action
+
+    def _root_confident(self, root: MCTSNode, player_id: int) -> bool:
+        if root.untried_actions or len(root.children) < 2:
+            return False
+        if any(child.visit_count < 2 for child in root.children):
+            return False
+        log_term = math.log(2.0 / max(self.confidence_delta, 1e-9))
+        bounds = []
+        for child in root.children:
+            radius = math.sqrt(log_term / (2.0 * child.visit_count))
+            value = child.average_reward(player_id)
+            bounds.append((value - radius, value + radius, value))
+        best_index = max(range(len(bounds)), key=lambda index: bounds[index][2])
+        best_lower = bounds[best_index][0]
+        return best_lower > max(
+            upper for index, (_, upper, _) in enumerate(bounds) if index != best_index
+        )
 
     def search_result(
         self,
@@ -346,19 +393,18 @@ class MCTSSearch:
     def _expand(self, game: Game, state: Any, node: MCTSNode) -> MCTSNode:
         """Expand a node by adding one child.
 
-        When entering a chance node, uses the game's bucketed outcome
-        list (``chance_outcomes_bucketed``) — this merges equivalent
-        outcomes (e.g. cards-of-the-same-value in Schotten Totten / Odin,
-        terrain-equivalent tiles in Kingdomino) into one child with
-        aggregate visit counts. Cuts the branching factor at chance
-        nodes by up to 6× without changing the sampled distribution.
+        Chance expansion uses the configured outcome mode. Exact outcomes are
+        the default; representative buckets are an explicit approximation.
         """
         if game.is_terminal(state) or not node.untried_actions:
             return node
         if not self._can_expand(node):
             return node
 
-        action = node.untried_actions.pop(self._rng.randrange(len(node.untried_actions)))
+        if self.progressive_widening and not node.is_chance:
+            action = node.untried_actions.pop()
+        else:
+            action = node.untried_actions.pop(self._rng.randrange(len(node.untried_actions)))
         game.apply_action_no_undo(state, action)
 
         is_terminal = game.is_terminal(state)
@@ -380,6 +426,10 @@ class MCTSSearch:
                 state,
                 mode=self.rollout_action_policy_mode,
             ).actions
+            if self.progressive_widening:
+                child_actions = list(
+                    reversed(game.move_ordering(game, state, child_actions))
+                )
 
         child = MCTSNode(
             parent=node,
@@ -456,6 +506,7 @@ class MCTSSearch:
         rollout_stats: RolloutStats,
         effective_rollout_truncation_depth: int,
         policy_metadata: dict[str, Any] | None = None,
+        early_stopped: bool = False,
     ) -> SearchResult:
         child_by_action = {child.action: child for child in root.children}
         scores: dict[Any, ActionScore] = {}
@@ -492,6 +543,8 @@ class MCTSSearch:
                 ),
                 node_count=self._count_nodes(root),
                 progressive_widening=self.progressive_widening,
+                adaptive_stopping=self.adaptive_stopping,
+                early_stopped=early_stopped,
                 zero_simulation_fallback=False,
                 root_legal_coverage=root_coverage,
                 rollout_avg_depth=rollout_stats.avg_depth,
@@ -500,6 +553,8 @@ class MCTSSearch:
                 terminal_rollout_rate=rollout_stats.terminal_rate,
                 truncation_rate=rollout_stats.truncation_rate,
                 safety_cap_rollouts=rollout_stats.safety_cap_rollouts,
+                extended_rollouts=rollout_stats.extended_rollouts,
+                extension_plies=rollout_stats.extension_plies,
                 **(policy_metadata or {}),
             ),
         )

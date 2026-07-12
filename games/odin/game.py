@@ -26,6 +26,7 @@ import math
 import random as _random
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from algorithms.constants import heuristic_to_reward
 from engine.game import Game, GameType, bucket_outcomes
 from games.odin.cards import (
     COLOR_NAMES,
@@ -208,6 +209,28 @@ class OdinGame(Game[OdinState, Move]):
         from games.odin.evaluation import evaluate
         return evaluate(state, player_id)
 
+    def recommended_progressive_widening(self) -> bool:
+        return True
+
+    def recommended_maxn_beam_width(self) -> int:
+        return 12
+
+    def search_leaf_rewards(self, state: OdinState) -> Dict[int, float]:
+        if state.is_over:
+            return self.rewards(state)
+        return {
+            pid: heuristic_to_reward(self.heuristic_fast(state, pid))
+            for pid in range(self.num_players)
+        }
+
+    def mcts_rollout_extension(self, state: OdinState, base_depth: int) -> int:
+        del base_depth
+        if state.phase == Phase.KEEP:
+            return 1
+        if state.phase == Phase.DEALING:
+            return min(4, max(0, state._total_to_deal - state._dealing_index))
+        return 0
+
     def policy_priors(
         self,
         state: OdinState,
@@ -230,29 +253,20 @@ class OdinGame(Game[OdinState, Move]):
 
     @staticmethod
     def move_ordering(game: "Game", state: OdinState, actions: List[Move]) -> List[Move]:
-        """Order moves for better alpha-beta pruning.
+        """Order a MaxN beam by shedding value and remaining hand structure."""
+        del game
+        from games.odin.policy import policy_prior_scores
 
-        PLAYs sorted by combined value descending (stronger plays cause
-        more cutoffs), then KEEP moves, then PASS last.
-        """
-        plays = []
-        passes = []
-        keeps = []
-        for a in actions:
-            if a[0] == "PLAY":
-                plays.append(a)
-            elif a[0] == "KEEP":
-                keeps.append(a)
-            else:
-                passes.append(a)
-
-        if plays:
-            from games.odin.cards import _combined_value_cached
-            plays.sort(
-                key=lambda m: -_combined_value_cached(tuple(c[0] for c in m[1]))
+        scores = policy_prior_scores(state, state.current_player, actions)
+        indexed = enumerate(actions)
+        return [
+            action
+            for _, action in sorted(
+                indexed,
+                key=lambda item: (scores.get(item[1], 0.0), -item[0]),
+                reverse=True,
             )
-
-        return plays + keeps + passes
+        ]
 
     # ------------------------------------------------------------------
     # Chance nodes (GDL: random — card deals)
@@ -547,7 +561,9 @@ class OdinGame(Game[OdinState, Move]):
 
         if state.table:
             table_str = hand_str(state.table)
-            lines.append(f"Table [{len(state.table)} cards, value={state.table_value}]: {table_str}")
+            lines.append(
+                f"Table [{len(state.table)} cards, value={state.table_value}]: {table_str}"
+            )
         else:
             lines.append("Table: empty (start of trick)")
 

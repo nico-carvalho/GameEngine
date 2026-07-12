@@ -29,7 +29,7 @@ def keyed_agent_factory(
                 rl_checkpoint_dir=rl_checkpoint_dir,
             )
         if model_key in VALID_AGENT_KEYS:
-            return create_agent(model_key, game=game, profile=TOURNAMENT)
+            return create_agent(model_key, game=game, profile=TOURNAMENT, seed=seed)
         raise ValueError(f"unknown scoring model key: {model_key}")
 
     return factory

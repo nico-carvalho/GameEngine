@@ -1,10 +1,18 @@
 """Tests for the Kingdomino game implementation."""
 
+from algorithms.minimax.search import alphabeta_root_scores
+from engine.action_policy import ActionPolicyMode, select_actions
 from games.kingdomino.board import Board
 from games.kingdomino.game import KingdominoGame
 from games.kingdomino.scoring import find_domains
 from games.kingdomino.state import KingdominoState, Phase
-from games.kingdomino.tiles import Terrain, Tile, TileHalf, make_all_tiles, terrains_match
+from games.kingdomino.tiles import (
+    Terrain,
+    Tile,
+    TileHalf,
+    make_all_tiles,
+    terrains_match,
+)
 
 
 class TestTiles:
@@ -102,6 +110,12 @@ class TestState:
 
 
 class TestGame:
+    @staticmethod
+    def _advance_to_placement(game, state):
+        while state.phase == Phase.DRAFT:
+            game.apply_action(state, game.legal_actions(state)[0])
+        assert state.phase == Phase.PLACEMENT
+
     def test_game_interface(self):
         game = KingdominoGame(num_players=2, seed=42)
         assert game.name == "Kingdomino"
@@ -136,6 +150,31 @@ class TestGame:
         assert game.is_terminal(state)
         rewards = game.rewards(state)
         assert 0 in rewards
+
+    def test_exact_equivalence_reduces_symmetric_initial_placements(self):
+        game = KingdominoGame(num_players=2, seed=42)
+        state = game.initial_state()
+        self._advance_to_placement(game, state)
+        full = game.legal_actions(state)
+
+        selection = select_actions(game, state, mode=ActionPolicyMode.GUARDED)
+
+        assert selection.filter_applied
+        assert 0 < len(selection.actions) < len(full)
+        representative_keys = {
+            game.search_action_equivalence_key(
+                state, game.current_player(state), action
+            )
+            for action in selection.actions
+        }
+        assert len(representative_keys) == len(selection.actions)
+
+    def test_general_sum_search_reports_beam_maxn_metadata(self):
+        game = KingdominoGame(num_players=2, seed=42)
+        result = alphabeta_root_scores(game, game.initial_state(), depth=1)
+
+        assert result.metadata["search_mode"] == "maxn_beam"
+        assert result.metadata["maxn_beam_width"] == 12
 
     def test_render(self):
         game = KingdominoGame(num_players=2, seed=42)

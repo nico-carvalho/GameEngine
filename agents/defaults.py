@@ -40,8 +40,10 @@ from agents.belief_alphabeta_agent import BeliefAlphaBetaAgent
 from agents.heuristic_agent import HeuristicAgent
 from agents.is_puct_agent import InformationSetPUCTAgent
 from agents.mcts_agent import MCTSAgent
+from agents.model_catalog import model_keys
 from agents.random_agent import RandomAgent
 from agents.tree_search_agent import AlphaBetaAgent, default_alphabeta_depth
+from algorithms.constants import FAST_SEARCH_TIME_LIMIT_SEC
 from engine.action_policy import ActionPolicyMode
 from engine.config_registry import ConfigRegistry
 from engine.errors import UnknownAgentError
@@ -118,9 +120,7 @@ ALL_PROFILES: dict[str, AgentProfile] = {
 }
 
 
-PIMC_WORLDS_BY_PROFILE: dict[str, int] = {
-    p.name: p.pimc_worlds for p in ALL_PROFILES.values()
-}
+PIMC_WORLDS_BY_PROFILE: dict[str, int] = {p.name: p.pimc_worlds for p in ALL_PROFILES.values()}
 
 
 # ---------------------------------------------------------------------------
@@ -131,9 +131,14 @@ PIMC_WORLDS_BY_PROFILE: dict[str, int] = {
 def make_random(
     label: str | None = None,
     *,
+    seed: int | None = None,
     action_policy_mode: str = ActionPolicyMode.RULES,
 ) -> RandomAgent:
-    return RandomAgent(label=label or "Random", action_policy_mode=action_policy_mode)
+    return RandomAgent(
+        seed=seed,
+        label=label or "Random",
+        action_policy_mode=action_policy_mode,
+    )
 
 
 def make_heuristic(
@@ -199,6 +204,8 @@ def _weighted_heuristic_evaluator(game_key: str, weights: dict[str, float]) -> C
             return evaluate(game, state, player_id, weights=weights)
         raise ValueError(f"No weighted heuristic evaluator for {game_key!r}")
 
+    evaluator._heuristic_game_key = game_key  # type: ignore[attr-defined]
+    evaluator._heuristic_weights = weights  # type: ignore[attr-defined]
     return evaluator
 
 
@@ -344,6 +351,7 @@ def make_mcts(
     iterations: int | None = None,
     action_policy_mode: str = ActionPolicyMode.GUARDED,
     use_game_rollout_policy: bool = True,
+    seed: int | None = None,
 ) -> MCTSAgent:
     """Construct an ``MCTSAgent`` with framework-standard defaults.
 
@@ -360,6 +368,7 @@ def make_mcts(
         label=label or "MCTS",
         action_policy_mode=action_policy_mode,
         use_game_rollout_policy=use_game_rollout_policy,
+        seed=seed,
     )
 
 
@@ -369,6 +378,7 @@ def make_is_puct(
     *,
     iterations: int | None = None,
     time_limit_sec: float | None = None,
+    seed: int | None = None,
 ) -> InformationSetPUCTAgent:
     budget = iterations if iterations is not None else min(profile.mcts_iterations, 100)
     return InformationSetPUCTAgent(
@@ -376,6 +386,51 @@ def make_is_puct(
         time_limit_sec=time_limit_sec,
         rollout_truncation_depth=-1,
         label=label or "IS-PUCT",
+        seed=seed,
+    )
+
+
+def make_mcts_trunc_8_fast(
+    profile: AgentProfile = INTERACTIVE,
+    label: str | None = None,
+    *,
+    iterations: int | None = None,
+    time_limit_sec: float | None = None,
+    seed: int | None = None,
+) -> MCTSAgent:
+    """Construct the single optimized MCTS variant exposed publicly."""
+    return MCTSAgent(
+        iterations=iterations if iterations is not None else profile.mcts_iterations,
+        time_limit_sec=(
+            FAST_SEARCH_TIME_LIMIT_SEC if time_limit_sec is None else time_limit_sec
+        ),
+        rollout_truncation_depth=8,
+        reuse_tree=True,
+        adaptive_stopping=True,
+        label=label or "Optimised MCTS (MCTS-Trunc-8)",
+        seed=seed,
+    )
+
+
+def make_is_puct_fast(
+    profile: AgentProfile = INTERACTIVE,
+    label: str | None = None,
+    *,
+    iterations: int | None = None,
+    time_limit_sec: float | None = None,
+    seed: int | None = None,
+) -> InformationSetPUCTAgent:
+    """Construct the lower-budget, truncated optimized IS-PUCT variant."""
+    budget = iterations if iterations is not None else min(profile.mcts_iterations, 50)
+    return InformationSetPUCTAgent(
+        iterations=budget,
+        time_limit_sec=(
+            FAST_SEARCH_TIME_LIMIT_SEC if time_limit_sec is None else time_limit_sec
+        ),
+        rollout_truncation_depth=8,
+        adaptive_stopping=True,
+        label=label or "Optimised IS-PUCT (IS-PUCT-Fast)",
+        seed=seed,
     )
 
 
@@ -413,12 +468,14 @@ def make_belief_alphabeta(
     depth: int | None = None,
     num_worlds: int = 8,
     risk_lambda: float = 0.25,
+    seed: int | None = None,
 ) -> BeliefAlphaBetaAgent:
     return BeliefAlphaBetaAgent(
         depth=depth if depth is not None else default_alphabeta_depth(game),
         num_worlds=num_worlds,
         risk_lambda=risk_lambda,
         label=label or "BeliefAlphaBeta",
+        seed=seed,
     )
 
 
@@ -461,72 +518,30 @@ def make_rl(
 
 
 #: Canonical agent keys accepted by :func:`create_agent` and the CLIs.
-#: ``minimax`` is an alias of ``alphabeta`` kept for backwards compatibility.
-VALID_AGENT_KEYS = (
-    "random",
-    "random_rules",
-    "heuristic",
-    "heuristic_rules",
-    "heuristic_tuned",
-    "mcts",
-    "mcts_rules",
-    "minimax",
-    "alphabeta",
-    "alphabeta_rules",
-    "belief_alphabeta",
-    "is_puct",
-    "rl",
-    "rl_tactical_guarded",
-    # Deprecated alias retained for old scripts/artifacts.
-    "rl_forced",
-)
+VALID_AGENT_KEYS = model_keys(category="framework")
 
 
-#: Factory signature: ``(profile, game, label) -> Agent``.
-_AgentBuilder = Callable[[AgentProfile, Optional[Game], Optional[str]], Agent]
+#: Factory signature: ``(profile, game, label, seed) -> Agent``.
+_AgentBuilder = Callable[[AgentProfile, Optional[Game], Optional[str], Optional[int]], Agent]
 
 
 _BUILDERS: dict[str, _AgentBuilder] = {
-    "random": lambda p, g, lbl: make_random(label=lbl),
-    "random_rules": lambda p, g, lbl: make_random(
-        label=lbl or "Random Rules",
-        action_policy_mode=ActionPolicyMode.RULES,
-    ),
-    "heuristic": lambda p, g, lbl: make_heuristic(game=g, label=lbl),
-    "heuristic_rules": lambda p, g, lbl: make_heuristic(
-        game=g,
-        label=lbl or "Heuristic Rules",
-        action_policy_mode=ActionPolicyMode.RULES,
-    ),
-    "heuristic_tuned": lambda p, g, lbl: make_tuned_heuristic(game=g, label=lbl),
-    "mcts": lambda p, g, lbl: make_mcts(profile=p, label=lbl),
-    "mcts_rules": lambda p, g, lbl: make_mcts(
+    "random": lambda p, g, lbl, seed: make_random(label=lbl, seed=seed),
+    "heuristic": lambda p, g, lbl, seed: make_heuristic(game=g, label=lbl),
+    "mcts": lambda p, g, lbl, seed: make_mcts(profile=p, label=lbl, seed=seed),
+    "mcts_trunc_8_fast": lambda p, g, lbl, seed: make_mcts_trunc_8_fast(
         profile=p,
-        label=lbl or "MCTS Rules",
-        action_policy_mode=ActionPolicyMode.RULES,
-        use_game_rollout_policy=False,
+        label=lbl,
+        seed=seed,
     ),
-    "is_puct": lambda p, g, lbl: make_is_puct(profile=p, label=lbl),
-    "alphabeta": lambda p, g, lbl: make_alphabeta(game=g, label=lbl, profile=p),
-    "alphabeta_rules": lambda p, g, lbl: make_alphabeta(
-        game=g,
-        label=lbl or "AlphaBeta Rules",
+    "is_puct": lambda p, g, lbl, seed: make_is_puct(profile=p, label=lbl, seed=seed),
+    "is_puct_fast": lambda p, g, lbl, seed: make_is_puct_fast(
         profile=p,
-        action_policy_mode=ActionPolicyMode.RULES,
-    ),
-    "belief_alphabeta": lambda p, g, lbl: make_belief_alphabeta(game=g, label=lbl),
-    "minimax": lambda p, g, lbl: make_alphabeta(game=g, label=lbl, profile=p),
-    "rl": lambda p, g, lbl: make_rl(game=g, label=lbl),
-    "rl_tactical_guarded": lambda p, g, lbl: make_rl(
-        game=g,
         label=lbl,
-        tactical_guard=True,
+        seed=seed,
     ),
-    "rl_forced": lambda p, g, lbl: make_rl(
-        game=g,
-        label=lbl,
-        tactical_guard=True,
-    ),
+    "alphabeta": lambda p, g, lbl, seed: make_alphabeta(game=g, label=lbl, profile=p),
+    "belief_alphabeta": lambda p, g, lbl, seed: make_belief_alphabeta(game=g, label=lbl, seed=seed),
 }
 
 
@@ -536,6 +551,7 @@ def create_agent(
     label: str | None = None,
     *,
     profile: AgentProfile = INTERACTIVE,
+    seed: int | None = None,
 ) -> Agent:
     """Build an agent by name, using framework-standard defaults.
 
@@ -552,4 +568,4 @@ def create_agent(
     builder = _BUILDERS.get(key)
     if builder is None:
         raise UnknownAgentError(name, available=VALID_AGENT_KEYS)
-    return builder(profile, game, label)
+    return builder(profile, game, label, seed)

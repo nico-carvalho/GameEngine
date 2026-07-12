@@ -21,7 +21,7 @@ def test_mcts_takes_forced_immediate_win():
     assert stats.extra["forced_action"] is True
     assert stats.extra["selector_mode"] == "forced_action"
     assert stats.extra["single_legal_action"] is False
-    assert stats.extra["chance_outcome_mode"] == "bucketed"
+    assert stats.extra["chance_outcome_mode"] == "exact"
     assert "leaf_value_source" in stats.extra
 
 
@@ -55,5 +55,5 @@ def test_mcts_searches_when_no_forced_action_exists():
     assert stats.extra["selector_mode"] == "mcts"
     assert stats.extra["single_legal_action"] is False
     assert stats.extra["tree_reuse"] is False
-    assert stats.extra["chance_outcome_mode"] == "bucketed"
+    assert stats.extra["chance_outcome_mode"] == "exact"
     assert "leaf_value_source" in stats.extra

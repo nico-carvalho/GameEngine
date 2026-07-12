@@ -21,7 +21,8 @@ from algorithms.search_guidance import GameSearchGuidance, SearchGuidance
 from algorithms.search_metadata import search_metadata
 from algorithms.search_result import ActionScore, SearchResult
 from engine.action_policy import ActionPolicyMode, select_actions
-from engine.game import Game
+from engine.belief import BeliefSample
+from engine.game import Game, GameType
 
 
 @dataclass
@@ -31,6 +32,8 @@ class _ISEdge:
     visits: int = 0
     total_weight: float = 0.0
     value_sums: dict[int, float] = field(default_factory=dict)
+    availability: int = 0
+    active: bool = False
 
     def q(self, player_id: int) -> float:
         if self.total_weight <= 0.0:
@@ -67,11 +70,17 @@ class InformationSetPUCTAgent(Agent):
         time_limit_sec: float | None = None,
         guidance: SearchGuidance | None = None,
         action_filter: Callable[[Game, Any, int, list[Any]], list[Any]] | None = None,
+        particle_count: int = 32,
+        progressive_widening: bool | None = None,
+        adaptive_stopping: bool = False,
+        confidence_delta: float = 0.05,
         seed: int | None = None,
         label: str | None = None,
     ) -> None:
         if iterations < 1:
             raise ValueError("iterations must be >= 1")
+        if particle_count < 1:
+            raise ValueError("particle_count must be >= 1")
         super().__init__(label=label or f"IS-PUCT(n={iterations})")
         self.iterations = iterations
         self.c_puct = c_puct
@@ -80,10 +89,17 @@ class InformationSetPUCTAgent(Agent):
         self.time_limit_sec = time_limit_sec
         self.guidance = guidance or GameSearchGuidance()
         self.action_filter = action_filter
+        self.particle_count = particle_count
+        self.progressive_widening = progressive_widening
+        self._progressive_widening_active = False
+        self.adaptive_stopping = adaptive_stopping
+        self.confidence_delta = confidence_delta
         self._rng = random.Random(seed)
         self._last_stats: SearchStats | None = None
         self._last_result: SearchResult | None = None
         self._tree: dict[Any, _ISNode] = {}
+        self._particle_key: Any | None = None
+        self._particles: list[BeliefSample[Any]] = []
 
     @property
     def handles_imperfect_information(self) -> bool:
@@ -93,9 +109,16 @@ class InformationSetPUCTAgent(Agent):
         self._last_stats = None
         self._last_result = None
         self._tree = {}
+        self._particle_key = None
+        self._particles = []
 
     def select_action(self, game: Game, state: Any) -> Any:
         t0 = time.perf_counter()
+        self._progressive_widening_active = (
+            game.recommended_progressive_widening()
+            if self.progressive_widening is None
+            else self.progressive_widening
+        )
         root_player = game.current_player(state)
         selection = select_actions(
             game,
@@ -104,6 +127,7 @@ class InformationSetPUCTAgent(Agent):
             mode=ActionPolicyMode.GUARDED,
         )
         full_legal = selection.full_actions
+        report_full_legal = selection.equivalence_applied and self.action_filter is None
         if not full_legal:
             self._record(None, None, 0, time.perf_counter() - t0, {})
             return None
@@ -117,7 +141,7 @@ class InformationSetPUCTAgent(Agent):
                     visits=1 if action == forced else 0,
                     prior=priors[action],
                 )
-                for action in legal
+                for action in (full_legal if report_full_legal else legal)
             }
             elapsed = time.perf_counter() - t0
             result = SearchResult(
@@ -135,6 +159,9 @@ class InformationSetPUCTAgent(Agent):
                     effective_rollout_truncation_depth=(self._effective_rollout_truncation(game)),
                     leaf_value_source=self._leaf_value_source(game),
                     chance_outcome_mode="sampled",
+                    compatibility_mode=(
+                        GameType.IMPERFECT_INFORMATION not in game.game_type
+                    ),
                     information_state_key=(
                         root_player,
                         game.information_state_key(state, root_player),
@@ -174,10 +201,16 @@ class InformationSetPUCTAgent(Agent):
                 effective_rollout_truncation_depth=(self._effective_rollout_truncation(game)),
                 leaf_value_source=self._leaf_value_source(game),
                 chance_outcome_mode="sampled",
+                compatibility_mode=(
+                    GameType.IMPERFECT_INFORMATION not in game.game_type
+                ),
             )
             result = SearchResult(
                 chosen_action=action,
-                action_scores={action: ActionScore(action=action)},
+                action_scores={
+                    candidate: ActionScore(action=candidate)
+                    for candidate in (full_legal if report_full_legal else legal)
+                },
                 elapsed_sec=time.perf_counter() - t0,
                 metadata=metadata,
             )
@@ -193,6 +226,13 @@ class InformationSetPUCTAgent(Agent):
 
         belief = game.belief_model(state, root_player)
         root_node = self._node_for_state(game, state, legal)
+        particles = self._particle_bank(
+            game,
+            state,
+            root_player,
+            root_node.key,
+            belief,
+        )
         rollout_stats = RolloutStats()
         rollout_cfg = RolloutConfig(
             rng=self._rng,
@@ -208,12 +248,13 @@ class InformationSetPUCTAgent(Agent):
             deadline = time.perf_counter() + self.time_limit_sec
 
         iteration = 0
+        early_stopped = False
         selection_chance_samples = 0
         while iteration < self.iterations:
             if deadline is not None and time.perf_counter() >= deadline:
                 break
-            sample = belief.sample_weighted(self._rng)
-            world = sample.state
+            sample = particles[iteration % len(particles)]
+            world = game.clone_state(sample.state)
             path, chance_samples = self._select_path(game, world)
             selection_chance_samples += chance_samples
             rewards = rollout(game, world, rollout_cfg)
@@ -221,11 +262,23 @@ class InformationSetPUCTAgent(Agent):
             for edge in path:
                 edge.update(rewards, weight)
             iteration += 1
+            if (
+                self.adaptive_stopping
+                and iteration >= max(12, self.iterations // 2)
+                and iteration % 4 == 0
+                and self._root_confident(root_node, legal, root_player)
+            ):
+                early_stopped = True
+                break
 
         best_action = max(legal, key=lambda action: root_node.edges[action].visits)
         scores: dict[Any, ActionScore] = {}
-        for action in legal:
-            edge = root_node.edges[action]
+        score_actions = full_legal if report_full_legal else legal
+        for action in score_actions:
+            edge = root_node.edges.get(action)
+            if edge is None:
+                scores[action] = ActionScore(action=action)
+                continue
             scores[action] = ActionScore(
                 action=action,
                 value=(edge.q(root_player) if edge.visits > 0 else None),
@@ -263,10 +316,18 @@ class InformationSetPUCTAgent(Agent):
                 root_filter_fallback=root_filter_fallback,
                 information_state_key=root_node.key,
                 tree_nodes=len(self._tree),
+                progressive_widening=self._progressive_widening_active,
+                adaptive_stopping=self.adaptive_stopping,
+                early_stopped=early_stopped,
+                particle_count=len(particles),
+                particle_reuses=max(0, iteration - len(particles)),
                 rollout_truncation_depth=self.rollout_truncation_depth,
                 effective_rollout_truncation_depth=(self._effective_rollout_truncation(game)),
                 leaf_value_source=self._leaf_value_source(game),
                 chance_outcome_mode="sampled",
+                compatibility_mode=(
+                    GameType.IMPERFECT_INFORMATION not in game.game_type
+                ),
                 root_legal_coverage=root_coverage,
                 rollout_avg_depth=rollout_stats.avg_depth,
                 rollout_max_depth=rollout_stats.depth_max,
@@ -274,6 +335,8 @@ class InformationSetPUCTAgent(Agent):
                 terminal_rollout_rate=rollout_stats.terminal_rate,
                 truncation_rate=rollout_stats.truncation_rate,
                 safety_cap_rollouts=rollout_stats.safety_cap_rollouts,
+                extended_rollouts=rollout_stats.extended_rollouts,
+                extension_plies=rollout_stats.extension_plies,
             ),
         )
         self._last_result = result
@@ -336,6 +399,13 @@ class InformationSetPUCTAgent(Agent):
             legal, _ = self._filtered_actions(game, state, player_id, legal)
             node = self._node_for_state(game, state, legal)
             legal_edges = {action: node.edges[action] for action in legal}
+            for edge in legal_edges.values():
+                edge.availability += 1
+            if self._progressive_widening_active:
+                self._activate_widened_edges(node, legal_edges)
+                legal_edges = {
+                    action: edge for action, edge in legal_edges.items() if edge.active
+                }
             # Defensive guard for any future game whose information key is
             # coarser than its exact legal set. Search only among actions
             # legal in this sampled world.
@@ -380,11 +450,13 @@ class InformationSetPUCTAgent(Agent):
         return deduped, fallback
 
     def _select_edge(self, node: _ISNode) -> _ISEdge:
-        parent_visits = node.visits
-        sqrt_total = math.sqrt(parent_visits + 1.0)
         best_edge = next(iter(node.edges.values()))
         best_score = float("-inf")
         for edge in node.edges.values():
+            # Information-set actions are not necessarily legal in every
+            # sampled world. Using their availability count avoids granting a
+            # rarely available edge exploration pressure from unrelated worlds.
+            sqrt_total = math.sqrt(edge.availability + 1.0)
             score = edge.q(node.player_id) + (
                 self.c_puct * edge.prior * sqrt_total / (1 + edge.visits)
             )
@@ -392,6 +464,61 @@ class InformationSetPUCTAgent(Agent):
                 best_score = score
                 best_edge = edge
         return best_edge
+
+    @staticmethod
+    def _activate_widened_edges(
+        node: _ISNode,
+        legal_edges: dict[Any, _ISEdge],
+    ) -> None:
+        budget = max(2, int(2.0 * math.sqrt(node.visits + 1.0)))
+        active_count = sum(1 for edge in legal_edges.values() if edge.active)
+        if active_count >= min(budget, len(legal_edges)):
+            return
+        ranked = sorted(
+            legal_edges.values(),
+            key=lambda edge: (edge.active, edge.prior),
+            reverse=True,
+        )
+        for edge in ranked[: min(budget, len(ranked))]:
+            edge.active = True
+
+    def _particle_bank(
+        self,
+        game: Game,
+        state: Any,
+        player_id: int,
+        information_key: Any,
+        belief: Any,
+    ) -> list[BeliefSample[Any]]:
+        """Return a reusable root bank without mutating stored particles."""
+        if self._particle_key == information_key and self._particles:
+            return self._particles
+        count = 1
+        if GameType.IMPERFECT_INFORMATION in game.game_type:
+            count = min(self.iterations, self.particle_count)
+        self._particles = [belief.sample_weighted(self._rng) for _ in range(count)]
+        self._particle_key = information_key
+        return self._particles
+
+    def _root_confident(
+        self,
+        root: _ISNode,
+        legal: list[Any],
+        player_id: int,
+    ) -> bool:
+        edges = [root.edges[action] for action in legal]
+        if len(edges) < 2 or any(edge.visits < 2 for edge in edges):
+            return False
+        log_term = math.log(2.0 / max(self.confidence_delta, 1e-9))
+        bounds = []
+        for edge in edges:
+            radius = math.sqrt(log_term / (2.0 * edge.visits))
+            value = edge.q(player_id)
+            bounds.append((value - radius, value + radius, value))
+        best_index = max(range(len(bounds)), key=lambda index: bounds[index][2])
+        return bounds[best_index][0] > max(
+            upper for index, (_, upper, _) in enumerate(bounds) if index != best_index
+        )
 
     def _normalized_priors(
         self,

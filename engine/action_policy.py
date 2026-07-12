@@ -28,6 +28,7 @@ class ActionSelection:
     mode: str = ActionPolicyMode.RULES
     filter_applied: bool = False
     filter_fallback: bool = False
+    equivalence_applied: bool = False
 
     @property
     def forced(self) -> bool:
@@ -41,6 +42,7 @@ class ActionSelection:
             "root_filtered_count": len(self.actions),
             "root_filter_applied": self.filter_applied,
             "root_filter_fallback": self.filter_fallback,
+            "root_equivalence_applied": self.equivalence_applied,
         }
 
 
@@ -72,6 +74,7 @@ def select_actions(
     actions = list(full_actions)
     filter_applied = False
     filter_fallback = False
+    equivalence_applied = False
     if full_actions and mode == ActionPolicyMode.PRUNED:
         pid = game.current_player(state) if player_id is None else player_id
         pruned = list(game.search_actions(state, pid, full_actions))
@@ -88,6 +91,23 @@ def select_actions(
         else:
             filter_fallback = True
 
+    if actions and mode != ActionPolicyMode.RULES:
+        pid = game.current_player(state) if player_id is None else player_id
+        if forced_action is not None and forced_action in actions:
+            actions = [forced_action, *[action for action in actions if action != forced_action]]
+        equivalent = list(game.equivalent_search_actions(state, pid, actions))
+        illegal = [action for action in equivalent if action not in actions]
+        if illegal:
+            raise ValueError(
+                f"{type(game).__name__}.equivalent_search_actions returned illegal action"
+            )
+        if equivalent:
+            equivalence_applied = len(equivalent) != len(actions)
+            filter_applied = filter_applied or equivalence_applied
+            actions = equivalent
+        else:
+            filter_fallback = True
+
     return ActionSelection(
         full_actions=full_actions,
         actions=actions,
@@ -95,6 +115,7 @@ def select_actions(
         mode=mode,
         filter_applied=filter_applied,
         filter_fallback=filter_fallback,
+        equivalence_applied=equivalence_applied,
     )
 
 

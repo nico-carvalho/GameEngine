@@ -69,6 +69,11 @@ class _CheatingAgent(Agent):
         return "definitely-not-legal"
 
 
+class _NoneAgent(Agent):
+    def select_action(self, game: Game, state: Any) -> Any:
+        return None
+
+
 def test_illegal_action_strict_mode_raises() -> None:
     game = make_game("schotten_totten", seed=1)
     env = Environment(game, agents=[_CheatingAgent(), RandomAgent()], strict=True)
@@ -77,6 +82,14 @@ def test_illegal_action_strict_mode_raises() -> None:
     assert excinfo.value.player_id == 0
     assert excinfo.value.action == "definitely-not-legal"
     assert isinstance(excinfo.value, GameEngineError)
+
+
+def test_none_action_strict_mode_raises_illegal_action() -> None:
+    game = make_game("schotten_totten", seed=1)
+    env = Environment(game, agents=[_NoneAgent(), RandomAgent()], strict=True)
+    with pytest.raises(IllegalActionError) as excinfo:
+        env.run()
+    assert excinfo.value.action is None
 
 
 def test_illegal_action_lenient_mode_terminates_with_zero_rewards() -> None:
@@ -91,9 +104,7 @@ def test_illegal_action_lenient_mode_terminates_with_zero_rewards() -> None:
 def test_max_turns_exceeded_strict_raises() -> None:
     """``Environment(max_turns=0, strict=True)`` never even runs one move."""
     game = make_game("schotten_totten", seed=1)
-    env = Environment(
-        game, agents=[RandomAgent(), RandomAgent()], max_turns=0, strict=True
-    )
+    env = Environment(game, agents=[RandomAgent(), RandomAgent()], max_turns=0, strict=True)
     with pytest.raises(MaxTurnsExceeded):
         env.run()
 

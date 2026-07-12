@@ -218,6 +218,23 @@ class Game(ABC, Generic[State, Action]):
         """
         ...
 
+    def terminal_utility(self, state: State, player_id: int) -> float:
+        """Return terminal value in the heuristic ``[-1, 1]`` domain.
+
+        Public match rewards remain in ``[0, 1]``. Search must not compare
+        those rewards directly with heuristic leaves: a terminal loss
+        (reward ``0``) would otherwise outrank a bad non-terminal position.
+        """
+        reward = self.rewards(state).get(player_id, 0.0)
+        return 2.0 * reward - 1.0
+
+    def terminal_utilities(self, state: State) -> dict[int, float]:
+        """Return terminal utilities for every seat in heuristic value space."""
+        return {
+            player_id: self.terminal_utility(state, player_id)
+            for player_id in range(self.num_players)
+        }
+
     # ------------------------------------------------------------------
     # Chance nodes (GDL: random)
     # ------------------------------------------------------------------
@@ -418,12 +435,38 @@ class Game(ABC, Generic[State, Action]):
         """
         return None
 
+    def transposition_action_to_canonical(
+        self, state: State, action: Action
+    ) -> Action:
+        """Map a local action into the orientation used by ``state_key``."""
+        return action
+
+    def tree_reuse_key(self, state: State) -> Any | None:
+        """Orientation-preserving key for promoting an existing search subtree."""
+        return self.state_key(state)
+
+    def transposition_action_from_canonical(
+        self, state: State, action: Action
+    ) -> Action:
+        """Map a cached canonical action back into the local orientation."""
+        return action
+
     def recommended_mcts_truncation(self) -> int:
         """Default truncation depth for MCTS rollouts on this game.
 
         ``0`` = play to terminal (classic MCTS). Override to a positive
         value when random-to-terminal rollouts are slow or noisy relative
         to the heuristic signal.
+        """
+        return 0
+
+    def mcts_rollout_extension(self, state: State, base_depth: int) -> int:
+        """Extra rollout plies needed to stop at a meaningful boundary.
+
+        Called once when a truncated rollout first reaches ``base_depth``.
+        The default keeps the exact fixed-depth behavior. Games may return a
+        small non-negative extension for forced, tactical, or administrative
+        phases; this changes search evaluation only, never legal game flow.
         """
         return 0
 
@@ -436,6 +479,14 @@ class Game(ABC, Generic[State, Action]):
         for factories; callers can still override per benchmark.
         """
         return 3
+
+    def recommended_progressive_widening(self) -> bool:
+        """Whether search should widen large decision nodes incrementally."""
+        return False
+
+    def recommended_maxn_beam_width(self) -> int:
+        """Recursive beam width for general-sum MaxN; ``0`` keeps exact MaxN."""
+        return 0
 
     # ------------------------------------------------------------------
     # Action encoding (for RL / neural network agents)
@@ -491,6 +542,42 @@ class Game(ABC, Generic[State, Action]):
         """
         return self.heuristic(state, player_id)
 
+    def heuristic_agent_value(
+        self,
+        state: State,
+        player_id: int,
+        evaluator: Any | None = None,
+    ) -> float:
+        """Return the state value used by ``HeuristicAgent`` after a move.
+
+        Terminal and non-terminal states share the heuristic ``[-1, 1]`` value
+        domain. Games with expensive terminal
+        checks may override this to avoid repeating work inside their own
+        heuristic implementation.
+        """
+        if self.is_terminal(state):
+            return self.terminal_utility(state, player_id)
+        if evaluator is not None:
+            return evaluator(self, state, player_id)
+        return self.heuristic(state, player_id)
+
+    def heuristic_action_score(
+        self,
+        state: State,
+        player_id: int,
+        action: Action,
+        evaluator: Any | None,
+        action_context: Any,
+    ) -> float | None:
+        """Optionally score one heuristic candidate action in a custom way.
+
+        ``HeuristicAgent`` calls this before the generic apply/evaluate/undo
+        loop. Returning a float means the game handled the complete candidate
+        scoring, including any temporary state mutation and action-local
+        heuristic adjustment. Returning ``None`` falls back to the generic path.
+        """
+        return None
+
     def action_heuristic(
         self,
         state: State,
@@ -506,6 +593,53 @@ class Game(ABC, Generic[State, Action]):
         default is inert so existing games keep their old heuristic behavior.
         """
         return value_after_action
+
+    def action_heuristic_context(
+        self,
+        state: State,
+        player_id: int,
+        actions: list[Action],
+    ) -> Any | None:
+        """Optional per-root context for fast action-local scoring.
+
+        ``HeuristicAgent`` calls this once before evaluating candidate
+        actions. Games can precompute information from the original state and
+        then consume it in :meth:`action_heuristic_from_context` while the
+        candidate child state is still applied.
+        """
+        return None
+
+    def action_heuristic_from_context(
+        self,
+        state_after_action: State,
+        player_id: int,
+        action: Action,
+        value_after_action: float,
+        context: Any,
+    ) -> float | None:
+        """Adjust an action score while the candidate child is applied.
+
+        Return ``None`` to fall back to :meth:`action_heuristic` after undo.
+        """
+        return None
+
+    def terminal_reason(self, state: State) -> str | None:
+        """Return a compact terminal reason for experiment reporting.
+
+        Games with domain-specific loss modes can override this to expose
+        distinctions such as repeated positions, no legal moves, or puzzle
+        completion. The default deliberately stays generic.
+        """
+        return "terminal" if self.is_terminal(state) else None
+
+    def state_metrics(self, state: State) -> dict[str, Any]:
+        """Return compact numeric state metrics for experiment scoring.
+
+        This hook is intentionally optional. Tuners can use it as a
+        loss/abort tie-breaker without retaining full mutable states in
+        match results.
+        """
+        return {}
 
     def search_leaf_rewards(self, state: State) -> dict[int, float] | None:
         """Optional fast reward estimate for guided search leaves.
@@ -565,6 +699,32 @@ class Game(ABC, Generic[State, Action]):
         is empty. The default preserves full legal action coverage.
         """
         return list(actions)
+
+    def search_action_equivalence_key(
+        self,
+        state: State,
+        player_id: int,
+        action: Action,
+    ) -> Any:
+        """Exact future-dynamics key used to merge equivalent search moves."""
+        return action
+
+    def equivalent_search_actions(
+        self,
+        state: State,
+        player_id: int,
+        actions: list[Action],
+    ) -> list[Action]:
+        """Keep one representative per exact action-equivalence class."""
+        representatives: list[Action] = []
+        keys: set[Any] = set()
+        for action in actions:
+            key = self.search_action_equivalence_key(state, player_id, action)
+            if key in keys:
+                continue
+            keys.add(key)
+            representatives.append(action)
+        return representatives
 
     @staticmethod
     def move_ordering(

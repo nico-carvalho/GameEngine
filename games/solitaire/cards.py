@@ -7,10 +7,9 @@ from dataclasses import dataclass, field
 SUITS: tuple[str, ...] = ("clubs", "diamonds", "hearts", "spades")
 RED_SUITS: frozenset[str] = frozenset({"diamonds", "hearts"})
 RANKS: tuple[int, ...] = tuple(range(1, 14))
+DECK_SIZE = len(SUITS) * len(RANKS)
 SUIT_INDEX: dict[str, int] = {suit: idx for idx, suit in enumerate(SUITS)}
-SUIT_COLORS: dict[str, str] = {
-    suit: "red" if suit in RED_SUITS else "black" for suit in SUITS
-}
+SUIT_COLORS: dict[str, str] = {suit: "red" if suit in RED_SUITS else "black" for suit in SUITS}
 
 SUIT_LABELS: dict[str, str] = {
     "clubs": "C",
@@ -37,24 +36,16 @@ class Card:
 
     suit: str
     rank: int
-    _id: int = field(init=False, repr=False, compare=False)
-    _color: str = field(init=False, repr=False, compare=False)
+    id: int = field(init=False, repr=False, compare=False)
+    color: str = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.suit not in SUITS:
             raise ValueError(f"Unknown suit: {self.suit!r}")
         if self.rank not in RANKS:
             raise ValueError(f"Rank must be 1..13, got {self.rank!r}")
-        object.__setattr__(self, "_id", SUIT_INDEX[self.suit] * 13 + (self.rank - 1))
-        object.__setattr__(self, "_color", SUIT_COLORS[self.suit])
-
-    @property
-    def color(self) -> str:
-        return self._color
-
-    @property
-    def id(self) -> int:
-        return self._id
+        object.__setattr__(self, "id", SUIT_INDEX[self.suit] * 13 + (self.rank - 1))
+        object.__setattr__(self, "color", SUIT_COLORS[self.suit])
 
     @property
     def rank_label(self) -> str:
@@ -80,15 +71,16 @@ class Card:
         }
 
 
+_FULL_DECK: tuple[Card, ...] = tuple(Card(suit=suit, rank=rank) for suit in SUITS for rank in RANKS)
+
+
 def full_deck() -> list[Card]:
     """Return a fresh ordered 52-card deck."""
 
-    return [Card(suit=suit, rank=rank) for suit in SUITS for rank in RANKS]
+    return list(_FULL_DECK)
 
 
 def card_from_id(card_id: int) -> Card:
     if not 0 <= card_id < 52:
         raise ValueError(f"card_id must be in [0, 52), got {card_id!r}")
-    suit = SUITS[card_id // 13]
-    rank = (card_id % 13) + 1
-    return Card(suit=suit, rank=rank)
+    return _FULL_DECK[card_id]

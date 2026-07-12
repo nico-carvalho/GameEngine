@@ -285,12 +285,10 @@ class TestGame:
         }
 
         candidate = HeuristicAgent(
-            evaluator=lambda g, state, pid: evaluate(
-                g, state, pid, weights=looping_weights
-            ),
+            evaluator=lambda g, state, pid: evaluate(g, state, pid, weights=looping_weights),
             label="Candidate",
         )
-        opponent = create_agent("heuristic_tuned", game=game)
+        opponent = create_agent("heuristic", game=game)
 
         result = run_match(
             game,

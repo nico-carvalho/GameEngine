@@ -7,6 +7,7 @@ They inspect only the acting player's hand plus public table/phase data.
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 from typing import Iterable
 
 from games.odin.cards import (
@@ -32,6 +33,17 @@ def structure_score_from_counts(
     value_counts: list[int],
     hand_len: int,
 ) -> float:
+    return _structure_score_from_signature(
+        tuple(color_counts), tuple(value_counts), hand_len
+    )
+
+
+@lru_cache(maxsize=4096)
+def _structure_score_from_signature(
+    color_counts: tuple[int, ...],
+    value_counts: tuple[int, ...],
+    hand_len: int,
+) -> float:
     if hand_len == 0:
         return 2.0
     best_group = max(max(color_counts), max(value_counts))
@@ -51,7 +63,12 @@ def is_uniform_from_counts(
 
 
 def structure_score(hand: Iterable[Card]) -> float:
-    cards = list(hand)
+    cards = tuple(hand)
+    return _structure_score_for_hand(frozenset(cards))
+
+
+@lru_cache(maxsize=4096)
+def _structure_score_for_hand(cards: frozenset[Card]) -> float:
     color_counts, value_counts = group_counts(cards)
     return structure_score_from_counts(color_counts, value_counts, len(cards))
 
@@ -67,7 +84,10 @@ def policy_prior_scores(
     playing the highest available value.
     """
     hand = list(state.hands[player_id])
-    current_structure = structure_score(hand)
+    base_color_counts, base_value_counts = group_counts(hand)
+    current_structure = structure_score_from_counts(
+        base_color_counts, base_value_counts, len(hand)
+    )
     has_play = any(action[0] == "PLAY" for action in actions)
 
     scores: dict[Move, float] = {}
@@ -94,7 +114,8 @@ def policy_prior_scores(
         combo = action[1]
         combo_len = len(combo)
         value = _combined_value_cached(tuple(card[0] for card in combo))
-        color_counts, value_counts = group_counts(hand)
+        color_counts = base_color_counts.copy()
+        value_counts = base_value_counts.copy()
         remaining_len = max(0, len(hand) - combo_len)
         for card in combo:
             color_counts[card[1]] -= 1

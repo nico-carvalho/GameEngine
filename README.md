@@ -74,18 +74,17 @@ python -m cli.tune_heuristic \
   --skip-best-promotion
 ```
 
-Run paired 4IR search/RL benchmarks:
+Run paired 4IR search benchmarks:
 
 ```bash
 python -m cli.fair_benchmark_search \
   --paired-matrix \
   --matrix-games four_in_a_row \
   --profiles default \
-  --pairs rl:heuristic rl:heuristic_tuned rl:mcts_trunc_8_fast rl:alphabeta \
+  --pairs heuristic:mcts_trunc_8_fast alphabeta:is_puct_fast \
   --opening-suite standard \
   --shared-pair-seeds \
-  --paired-games-per-pair 1 \
-  --rl-checkpoint-dir checkpoints/4ir_resnet_search
+  --paired-games-per-pair 1
 ```
 
 Score any registered candidate by strength and latency:
@@ -100,20 +99,16 @@ python -m cli.score_agents \
   --output-json artifacts/agent_score.json
 ```
 
-`--profile tiny` is a smoke profile, not promotion evidence. Diagnostic model
-keys such as `rl_tactical_guarded`, `alphabeta_pimc_diagnostic`, and
-`mcts_pimc_diagnostic` require `--include-diagnostics` and remain
-non-promotion-eligible.
+`--profile tiny` is a smoke profile, not promotion evidence.
 
-Run paired hidden-information diagnostics:
+Run paired hidden-information comparisons:
 
 ```bash
 python -m cli.fair_benchmark_search \
   --paired-matrix \
   --matrix-games schotten_totten \
   --profiles tiny \
-  --pairs belief_alphabeta:alphabeta_pimc_diagnostic is_puct:mcts_pimc_diagnostic \
-  --include-diagnostics \
+  --pairs belief_alphabeta:alphabeta is_puct_fast:mcts_trunc_8_fast \
   --shared-pair-seeds \
   --paired-games-per-pair 2 \
   --output-json artifacts/search_diag_st.json
@@ -143,30 +138,31 @@ The full RL workflow lives in [RL.md](RL.md).
 
 ## Current Agent Status
 
-| Area | Current recommendation |
-|---|---|
-| 4 in a Row | `alphabeta` is the correctness baseline. `mcts_trunc_8_fast` is the cheap MCTS comparison. `rl` is experimental and not promoted. |
-| Schotten Totten | Use the promoted code-default `heuristic` for fast play. Use IS-PUCT variants for search comparisons. |
-| Kingdomino | Use truncated MCTS profiles for practical play; stronger IS-PUCT profiles are slower validation opponents. |
-| Odin | Tuned heuristic is the practical default; IS-PUCT/MCTS profiles are advanced search comparisons. |
-| Solitaire | UI `heuristic` uses `guarded` action policy, and GA heuristic candidates use the same mode. UI `alphabeta` uses recommended depth 2 with `rules` actions; UI `mcts` also uses the rules baseline. Explicit `pruned` profiles remain search experiments, not UI defaults. Hidden stock/tableau cards are sampled through determinization, and turn-cap exhaustion is scored as a one-player loss. |
+The public model surface is intentionally limited to:
 
-`rl_tactical_guarded` is a diagnostic hybrid wrapper for 4IR only. It is not a
-pure RL score candidate and should not be used for promotion.
+| Key | Display name |
+|---|---|
+| `human` | Human (interface only) |
+| `random` | Random |
+| `heuristic` | Heuristic |
+| `mcts` | MCTS |
+| `mcts_trunc_8_fast` | Optimised MCTS (MCTS-Trunc-8) |
+| `alphabeta` | AlphaBeta |
+| `belief_alphabeta` | Belief AlphaBeta |
+| `is_puct` | IS-PUCT |
+| `is_puct_fast` | Optimised IS-PUCT (IS-PUCT-Fast) |
 
 Default heuristic agents use `configs/<game>/heuristic/best_model.json` when it
-exists, otherwise they use code fallback weights. The explicit
-`heuristic_tuned` key can inspect `best_model.json`, then `latest.json`, then
-code fallback weights. New tuned configs should update `best_model.json` only
-after beating the previous best through the scoring framework.
+exists, otherwise they use code fallback weights. There is no separate tuned
+heuristic model key. New tuned configs update `best_model.json` only after
+beating the previous best through the scoring framework.
 
 ## Core Contracts
 
 - Every game implements the generic `Game` interface.
-- `legal_actions` is the rules contract and the action set used by generic
-  model selection. `rules` and `filtered` action-policy modes both keep the
-  full legal set; `filtered` remains as a compatibility label for older
-  profiles.
+- `legal_actions` is the rules contract. Non-human policy modes may merge only
+  actions proven to have identical future dynamics; reported root scores still
+  cover the complete legal set.
 - `forced_action` is a tactical guard for selected agents/search roots, not a
   legal-action rule and not pure training evidence unless explicitly labeled.
 - `pruned` is an explicit search-policy mode. It calls `search_actions` and is
@@ -174,8 +170,12 @@ after beating the previous best through the scoring framework.
   benchmark agents.
 - Agents call `select_action(game, state)` and may expose `last_search_stats()`.
 - Stochastic games model chance explicitly.
+- Stable search profiles enumerate exact chance outcomes. Bucketed
+  representatives are opt-in approximations reported in diagnostics.
 - Imperfect-information agents must be wrapped through determinization before
   search sees a state.
+- Kingdomino treats unseen removed tiles and future stack order as hidden;
+  its current draft and all boards remain public.
 - Heuristics return values in `[-1, 1]`.
 - Search and benchmark code must use public game hooks, not per-game hacks.
 - Search stats use shared canonical metadata keys such as `algo`,
@@ -186,6 +186,11 @@ after beating the previous best through the scoring framework.
 - MCTS requires either positive iterations or a positive time budget. If a
   positive time budget expires before expansion, it returns a legal deterministic
   fallback action and labels `zero_simulation_fallback=true`.
+- The two public fast search models use a 25 ms wall-clock cap. MCTS-Trunc-8
+  may extend briefly across a forced/tactical phase boundary; normal MCTS is
+  unchanged.
+- General-sum Kingdomino/Odin search reports `maxn_beam` metadata. It does not
+  claim AlphaBeta pruning where MaxN semantics apply.
 - Benchmarks and tournaments use strict seeded matches by default; `--lenient`
   is only for casual runs.
 - Agent scoring reports playing strength, placement, and latency; speed gates

@@ -24,6 +24,7 @@ log = get_logger(__name__)
 @dataclass
 class TournamentResult:
     """Aggregated results from a tournament."""
+
     game_name: str
     agents: List[str]
     matches: List[MatchResult] = field(default_factory=list)
@@ -134,7 +135,7 @@ class Tournament:
                 # See README § "Imperfect-Information Policy".
                 match = run_match(
                     self._game_for(match_seed),
-                    self._agents_for(agent_labels),
+                    self._agents_for(agent_labels, match_seed),
                     chance_seed=match_seed,
                     determinization_seed=match_seed,
                     strict=self.strict,
@@ -160,7 +161,7 @@ class Tournament:
                     "  Matchup %d/%d: %s (%d games)",
                     matchup_idx + 1,
                     len(matchups),
-                    ' vs '.join(agent_labels),
+                    " vs ".join(agent_labels),
                     self.games_per_matchup,
                 )
 
@@ -200,18 +201,20 @@ class Tournament:
             for _ in range(self.games_per_matchup):
                 match_seed = self.seed + match_index
                 af = [self.agent_factories[lbl] for lbl in agent_labels]
-                tasks.append(GameTask(
-                    game_factory=self.game_factory,
-                    agent_factories=af,
-                    agent_labels=agent_labels,
-                    max_turns=self.max_turns,
-                    pimc_worlds=self.pimc_worlds,
-                    chance_seed=match_seed,
-                    determinization_seed=match_seed,
-                    game_seed=match_seed,
-                    strict=self.strict,
-                    strict_reproducible=self.strict_reproducible,
-                ))
+                tasks.append(
+                    GameTask(
+                        game_factory=self.game_factory,
+                        agent_factories=af,
+                        agent_labels=agent_labels,
+                        max_turns=self.max_turns,
+                        pimc_worlds=self.pimc_worlds,
+                        chance_seed=match_seed,
+                        determinization_seed=match_seed,
+                        game_seed=match_seed,
+                        strict=self.strict,
+                        strict_reproducible=self.strict_reproducible,
+                    )
+                )
                 task_labels.append(agent_labels)
                 match_index += 1
 
@@ -244,19 +247,26 @@ class Tournament:
 
     # ------------------------------------------------------------------
 
-    def _generate_matchups(
-        self, labels: List[str], num_players: int
-    ) -> List[List[str]]:
+    def _generate_matchups(self, labels: List[str], num_players: int) -> List[List[str]]:
         """Generate all ordered player arrangements."""
-        if num_players == 2:
-            return [list(pair) for pair in itertools.permutations(labels, 2)]
-        else:
-            return [list(combo) for combo in itertools.combinations(labels, num_players)]
+        if len(labels) < num_players:
+            raise ValueError(
+                f"Tournament needs at least {num_players} competitors for "
+                f"a {num_players}-seat game (got {len(labels)})."
+            )
+        return [list(seats) for seats in itertools.permutations(labels, num_players)]
 
-    def _agents_for(self, labels: List[str]) -> List[Any]:
+    def _agents_for(self, labels: List[str], seed: int) -> List[Any]:
         if self.agent_factories is None:
             return [self.agents[lbl] for lbl in labels]
-        return [self.agent_factories[lbl]() for lbl in labels]
+        agents: List[Any] = []
+        for seat, label in enumerate(labels):
+            factory = self.agent_factories[label]
+            try:
+                agents.append(factory(seed + seat))
+            except TypeError:
+                agents.append(factory())
+        return agents
 
     def _game_for(self, seed: int) -> Game:
         if self.game_factory is None:

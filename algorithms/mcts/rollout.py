@@ -71,6 +71,8 @@ class RolloutStats:
     terminal_rollouts: int = 0
     truncated_rollouts: int = 0
     safety_cap_rollouts: int = 0
+    extended_rollouts: int = 0
+    extension_plies: int = 0
 
     @property
     def avg_depth(self) -> float:
@@ -118,6 +120,8 @@ def rollout(game: Game, state: Any, cfg: RolloutConfig) -> dict[int, float]:
         trunc = game.recommended_mcts_truncation()
 
     depth = 0
+    truncation_limit = trunc
+    extension_resolved = False
     if game.is_terminal(state):
         if stats is not None:
             stats.depth_total += depth
@@ -133,7 +137,16 @@ def rollout(game: Game, state: Any, cfg: RolloutConfig) -> dict[int, float]:
         return cfg.value_fn(game, state)
 
     while not game.is_terminal(state) and depth < cfg.max_rollout_depth:
-        if trunc > 0 and depth >= trunc:
+        if trunc > 0 and depth >= truncation_limit:
+            if not extension_resolved:
+                extension = max(0, int(game.mcts_rollout_extension(state, trunc)))
+                truncation_limit = trunc + extension
+                extension_resolved = True
+                if extension > 0 and stats is not None:
+                    stats.extended_rollouts += 1
+                    stats.extension_plies += extension
+                if depth < truncation_limit:
+                    continue
             if stats is not None:
                 stats.depth_total += depth
                 stats.depth_max = max(stats.depth_max, depth)

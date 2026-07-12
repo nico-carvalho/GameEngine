@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import random
 
 import pytest
@@ -13,6 +14,8 @@ from agents.determinization import wrap_if_imperfect
 from algorithms.mcts.search import MCTSNode, MCTSSearch
 from algorithms.minimax.search import alphabeta_root_scores
 from engine.action_policy import ActionPolicyMode, select_actions
+from engine.environment import MatchResult
+from experiments.match_runner import run_match
 from games.solitaire.cards import SUITS, Card
 from games.solitaire.game import SolitaireGame, solitaire_action_priority
 from games.solitaire.rollout import heuristic_rollout_policy
@@ -212,6 +215,170 @@ def test_action_heuristic_prefers_hidden_reveal_over_neutral_tableau_shuffle():
     )
 
 
+def test_contextual_action_heuristic_matches_fallback_scoring():
+    game = SolitaireGame(seed=8)
+    state = game.initial_state()
+    actions = game.legal_actions(state)
+    context = game.action_heuristic_context(state, 0, actions)
+
+    for action in actions:
+        undo = game.apply_action(state, action)
+        value_after_action = game.heuristic(state, 0)
+        contextual = game.action_heuristic_from_context(
+            state,
+            0,
+            action,
+            value_after_action,
+            context,
+        )
+        game.undo_action(state, undo)
+        fallback = game.action_heuristic(state, 0, action, value_after_action)
+
+        assert contextual == pytest.approx(fallback)
+
+
+def test_zero_weight_ordered_tableau_is_not_scanned(monkeypatch):
+    from games.solitaire import evaluation
+
+    game = SolitaireGame(seed=8)
+    state = game.initial_state()
+    weights = dict(evaluation.DEFAULT_WEIGHTS)
+    weights["ordered_tableau"] = 0.0
+
+    def fail_ordered_scan(state):
+        raise AssertionError("ordered tableau should not be scanned at zero weight")
+
+    monkeypatch.setattr(evaluation, "_ordered_tableau_ratio", fail_ordered_scan)
+
+    evaluation.evaluate(game, state, 0, weights=weights)
+    evaluation.evaluate_fast(game, state, 0, weights=weights)
+
+
+def test_solitaire_heuristic_agent_value_preserves_agent_terminal_semantics():
+    from agents.defaults import make_weighted_heuristic
+    from games.solitaire.evaluation import DEFAULT_WEIGHTS
+
+    game = SolitaireGame(seed=8)
+    state = game.initial_state()
+    weighted = make_weighted_heuristic(game, DEFAULT_WEIGHTS)
+    action = game.legal_actions(state)[0]
+
+    undo = game.apply_action(state, action)
+    try:
+        assert not game.is_terminal(state)
+        assert game.heuristic_agent_value(state, 0) == pytest.approx(game.heuristic(state, 0))
+        assert game.heuristic_agent_value(
+            state,
+            0,
+            weighted._evaluator,
+        ) == pytest.approx(weighted._evaluator(game, state, 0))
+    finally:
+        game.undo_action(state, undo)
+
+    lost = game.initial_state()
+    lost.lost_reason = "repeated_position"
+    assert game.is_terminal(lost)
+    assert game.heuristic(lost, 0) == -1.0
+    assert game.heuristic_agent_value(lost, 0) == -1.0
+
+
+def test_solitaire_heuristic_action_score_matches_applied_scoring_path():
+    from agents.defaults import make_weighted_heuristic
+    from games.solitaire.evaluation import DEFAULT_WEIGHTS
+
+    game = SolitaireGame(seed=8)
+    state = game.initial_state()
+    actions = game.legal_actions(state)
+    context = game.action_heuristic_context(state, 0, actions)
+    weighted = make_weighted_heuristic(game, DEFAULT_WEIGHTS)
+
+    original_tuple = state.to_tuple()
+    original_seen = dict(state.seen_positions)
+    original_public_seen = dict(state.seen_public_positions)
+
+    for action in actions:
+        fast_score = game.heuristic_action_score(state, 0, action, None, context)
+
+        undo = game.apply_action(state, action)
+        value_after_action = game.heuristic_agent_value(state, 0)
+        contextual_score = game.action_heuristic_from_context(
+            state,
+            0,
+            action,
+            value_after_action,
+            context,
+        )
+        game.undo_action(state, undo)
+
+        assert fast_score == pytest.approx(contextual_score)
+        assert state.to_tuple() == original_tuple
+        assert state.seen_positions == original_seen
+        assert state.seen_public_positions == original_public_seen
+
+        weighted_score = game.heuristic_action_score(
+            state,
+            0,
+            action,
+            weighted._evaluator,
+            context,
+        )
+        undo = game.apply_action(state, action)
+        weighted_value = game.heuristic_agent_value(state, 0, weighted._evaluator)
+        weighted_contextual = game.action_heuristic_from_context(
+            state,
+            0,
+            action,
+            weighted_value,
+            context,
+        )
+        game.undo_action(state, undo)
+
+        assert weighted_score == pytest.approx(weighted_contextual)
+
+
+def test_solitaire_heuristic_action_score_matches_repeated_child_penalty():
+    game = SolitaireGame(seed=8)
+    state = game.initial_state()
+    action = game.legal_actions(state)[0]
+
+    undo = game._apply_action_without_recording(state, action)
+    child_key = state.position_key()
+    child_public_key = state.public_position_key()
+    game.undo_action(state, undo)
+    state.seen_positions[child_key] = 1
+    state.seen_public_positions[child_public_key] = 1
+
+    context = game.action_heuristic_context(state, 0, [action])
+    fast_score = game.heuristic_action_score(state, 0, action, None, context)
+
+    undo = game.apply_action(state, action)
+    value_after_action = game.heuristic_agent_value(state, 0)
+    contextual_score = game.action_heuristic_from_context(
+        state,
+        0,
+        action,
+        value_after_action,
+        context,
+    )
+    game.undo_action(state, undo)
+
+    assert fast_score == pytest.approx(contextual_score)
+    assert state.seen_positions[child_key] == 1
+    assert state.seen_public_positions[child_public_key] == 1
+
+
+def test_solitaire_position_keys_match_individual_key_methods():
+    state = SolitaireGame(seed=8).initial_state()
+    state.invalidate_key_caches()
+
+    exact_key, public_key = state.position_keys()
+
+    assert exact_key == state.position_key()
+    assert public_key == state.public_position_key()
+    assert state._position_key_cache == exact_key
+    assert state._public_position_key_cache == public_key
+
+
 def test_rollout_uses_shared_solitaire_action_priority():
     game = SolitaireGame()
     state = _empty_state()
@@ -239,8 +406,7 @@ def test_rollout_uses_shared_solitaire_action_priority():
     assert neutral in game.legal_actions(state)
     assert solitaire_action_priority(state, reveal) > solitaire_action_priority(state, neutral)
     best_priority = max(
-        solitaire_action_priority(state, action)
-        for action in game.legal_actions(state)
+        solitaire_action_priority(state, action) for action in game.legal_actions(state)
     )
     for seed in range(5):
         action = heuristic_rollout_policy(game, state, random.Random(seed))
@@ -520,24 +686,33 @@ def test_tableau_generation_keeps_middle_sequence_starts_for_empty_columns():
 
     actions = set(game.legal_actions(state))
 
-    assert SolitaireAction(
-        "TABLEAU_TO_TABLEAU",
-        source_col=0,
-        target_col=1,
-        count=7,
-    ) in actions
-    assert SolitaireAction(
-        "TABLEAU_TO_TABLEAU",
-        source_col=0,
-        target_col=1,
-        count=4,
-    ) in actions
-    assert SolitaireAction(
-        "TABLEAU_TO_TABLEAU",
-        source_col=0,
-        target_col=1,
-        count=1,
-    ) in actions
+    assert (
+        SolitaireAction(
+            "TABLEAU_TO_TABLEAU",
+            source_col=0,
+            target_col=1,
+            count=7,
+        )
+        in actions
+    )
+    assert (
+        SolitaireAction(
+            "TABLEAU_TO_TABLEAU",
+            source_col=0,
+            target_col=1,
+            count=4,
+        )
+        in actions
+    )
+    assert (
+        SolitaireAction(
+            "TABLEAU_TO_TABLEAU",
+            source_col=0,
+            target_col=1,
+            count=1,
+        )
+        in actions
+    )
 
 
 def test_foundation_to_tableau_is_legal_when_tableau_rule_matches():
@@ -705,19 +880,12 @@ def test_framework_agents_return_legal_solitaire_actions():
         assert action in game.legal_actions(state)
 
 
-def test_solitaire_agent_aliases_are_rules_only():
+def test_removed_solitaire_agent_aliases_are_rejected():
     game = SolitaireGame(seed=8)
 
-    random_rules = create_agent("random_rules", game=game)
-    heuristic_rules = create_agent("heuristic_rules", game=game)
-    alphabeta_rules = create_agent("alphabeta_rules", game=game)
-    mcts_rules = create_agent("mcts_rules", game=game)
-
-    assert random_rules.action_policy_mode == ActionPolicyMode.RULES
-    assert heuristic_rules.action_policy_mode == ActionPolicyMode.RULES
-    assert alphabeta_rules.action_policy_mode == ActionPolicyMode.RULES
-    assert mcts_rules.action_policy_mode == ActionPolicyMode.RULES
-    assert mcts_rules.search.use_game_rollout_policy is False
+    for key in ("random_rules", "heuristic_rules", "alphabeta_rules", "mcts_rules"):
+        with pytest.raises(KeyError):
+            create_agent(key, game=game)
 
 
 def test_heuristic_rules_penalizes_repeated_stock_cycle_without_policy_pruning():
@@ -742,7 +910,7 @@ def test_heuristic_rules_penalizes_repeated_stock_cycle_without_policy_pruning()
     repeated_reset_key = state.public_position_key()
     game.undo_action(state, token)
     state.seen_public_positions[repeated_reset_key] = 1
-    agent = create_agent("heuristic_rules", game=game)
+    agent = create_agent("heuristic", game=game)
 
     action = agent.select_action(game, state)
     stats = agent.last_search_stats()
@@ -936,6 +1104,105 @@ def test_solitaire_ga_candidate_matches_ui_heuristic_action_policy():
 
     assert ui_heuristic.action_policy_mode == ActionPolicyMode.GUARDED
     assert ga_candidate.action_policy_mode == ui_heuristic.action_policy_mode
+
+
+def test_solitaire_ga_scores_max_turn_abort_below_clean_loss():
+    from cli.tune_heuristic import FitnessSettings, _match_candidate_score
+
+    settings = FitnessSettings(
+        game_name="solitaire",
+        num_players=1,
+        opponent_name="random",
+        games_per_eval=1,
+        seed_base=0,
+        seat_swap=False,
+        pimc_worlds=1,
+        draw_score=0.5,
+        score_margin_weight=0.0,
+        score_margin_scale=10.0,
+        win_speed_weight=5.0,
+        strict_matches=False,
+        max_turns=300,
+        solitaire_outcome_scoring=True,
+    )
+    abort = MatchResult(
+        game_name="Solitaire",
+        rewards={0: 0.0},
+        num_turns=300,
+        terminated_cleanly=False,
+        abort_reason="max_turns_exceeded",
+        state_metrics={
+            "foundation_count": 20,
+            "face_down_tableau_count": 4,
+        },
+    )
+    clean_loss = MatchResult(
+        game_name="Solitaire",
+        rewards={0: 0.0},
+        num_turns=120,
+        terminated_cleanly=True,
+        terminal_reason="repeated_position",
+        state_metrics={
+            "foundation_count": 8,
+            "face_down_tableau_count": 6,
+        },
+    )
+    win = MatchResult(
+        game_name="Solitaire",
+        rewards={0: 1.0},
+        num_turns=100,
+        terminated_cleanly=True,
+        terminal_reason="win",
+    )
+
+    abort_score = _match_candidate_score(abort, 0, settings)
+    loss_score = _match_candidate_score(clean_loss, 0, settings)
+    win_score = _match_candidate_score(win, 0, settings)
+
+    assert abort_score < 0.0
+    assert 0.0 < loss_score < win_score
+
+
+def test_solitaire_ga_seed_rotation_keeps_generation_batches_deterministic():
+    from cli.tune_heuristic import FitnessSettings, _candidate_seed
+
+    settings = FitnessSettings(
+        game_name="solitaire",
+        num_players=1,
+        opponent_name="random",
+        games_per_eval=20,
+        seed_base=8,
+        seat_swap=False,
+        pimc_worlds=1,
+        draw_score=0.5,
+        score_margin_weight=0.0,
+        score_margin_scale=10.0,
+        win_speed_weight=5.0,
+        strict_matches=False,
+        max_turns=300,
+        generation_index=2,
+        seed_batch_stride=20,
+    )
+
+    assert [_candidate_seed(settings, i) for i in range(3)] == [80040, 80041, 80042]
+
+
+def test_run_match_can_suppress_lenient_max_turn_warning(caplog):
+    game = SolitaireGame(seed=1)
+    agent = create_agent("heuristic", game=game)
+    caplog.set_level(logging.WARNING)
+
+    result = run_match(
+        game,
+        [agent],
+        strict=False,
+        max_turns=0,
+        log_aborts=False,
+    )
+
+    assert not result.terminated_cleanly
+    assert result.abort_reason == "max_turns_exceeded"
+    assert not any("hit max_turns" in record.message for record in caplog.records)
 
 
 class _FixedActionAgent(Agent):

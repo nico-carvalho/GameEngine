@@ -62,12 +62,36 @@ class HeuristicAgent(Agent):
 
         best_action = actions[0]
         best_score = float("-inf")
+        action_context = game.action_heuristic_context(state, player_id, actions)
 
         for action in actions:
-            undo = game.apply_action(state, action)
-            score = self._evaluate(game, state, player_id)
-            game.undo_action(state, undo)
-            score = game.action_heuristic(state, player_id, action, score)
+            score = game.heuristic_action_score(
+                state,
+                player_id,
+                action,
+                self._evaluator,
+                action_context,
+            )
+            if score is None:
+                undo = game.apply_action(state, action)
+                score = self._evaluate(game, state, player_id)
+                contextual_score = (
+                    game.action_heuristic_from_context(
+                        state,
+                        player_id,
+                        action,
+                        score,
+                        action_context,
+                    )
+                    if action_context is not None
+                    else None
+                )
+                game.undo_action(state, undo)
+                score = (
+                    contextual_score
+                    if contextual_score is not None
+                    else game.action_heuristic(state, player_id, action, score)
+                )
 
             if score > best_score:
                 best_score = score
@@ -86,11 +110,7 @@ class HeuristicAgent(Agent):
         return best_action
 
     def _evaluate(self, game: Game, state: Any, player_id: int) -> float:
-        if game.is_terminal(state):
-            return game.rewards(state).get(player_id, 0.0)
-        if self._evaluator is not None:
-            return self._evaluator(game, state, player_id)
-        return game.heuristic(state, player_id)
+        return game.heuristic_agent_value(state, player_id, self._evaluator)
 
     def reset(self) -> None:
         self._last_stats = None

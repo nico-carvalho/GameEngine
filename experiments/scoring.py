@@ -82,7 +82,9 @@ def score_agent_keys(
     diagnostic_models = _diagnostic_models(
         [candidate_key, *opponents],
     )
-    promotion_eligible = profile_name != "tiny" and not diagnostic_models
+    promotion_eligible = (
+        suite.name == "promotion" and profile_name != "tiny" and not diagnostic_models
+    )
     return score_agent_factories(
         game_key=game_key,
         candidate_label=candidate_key,

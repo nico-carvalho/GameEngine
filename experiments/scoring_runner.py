@@ -94,7 +94,7 @@ def score_agent_factories(
         "chance_seeded": True,
         "pimc_worlds": pimc_worlds,
         "profile": profile_name,
-        "promotion_eligible": profile_name != "tiny",
+        "promotion_eligible": suite.name == "promotion" and profile_name != "tiny",
         "diagnostic_models_included": False,
         "single_player": num_players == 1,
     }

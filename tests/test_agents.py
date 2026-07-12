@@ -7,6 +7,7 @@ from agents.defaults import create_agent
 from agents.heuristic_agent import HeuristicAgent
 from agents.is_puct_agent import InformationSetPUCTAgent
 from agents.mcts_agent import MCTSAgent
+from agents.model_catalog import MODEL_CATALOG, model_keys
 from agents.random_agent import RandomAgent
 from agents.rl_agent import RLAgent, TacticalGuardedRLAgent
 from agents.tree_search_agent import AlphaBetaAgent, MinimaxAgent
@@ -36,15 +37,15 @@ class TestHeuristicAgent:
         assert stats.extra["selector_mode"] == "heuristic_evaluator"
         assert stats.extra["forced_action"] is False
 
-    def test_tuned_heuristic_factory_is_explicit_config_backed(self):
+    def test_single_heuristic_factory_selects_legal_action(self):
         game = FourInARowGame()
         state = game.initial_state()
-        agent = create_agent("heuristic_tuned", game=game)
+        agent = create_agent("heuristic", game=game)
 
         action = agent.select_action(game, state)
 
         assert action in game.legal_actions(state)
-        assert agent.label.startswith("Tuned Heuristic")
+        assert agent.label == "Heuristic"
 
     def test_forced_action_is_labeled(self):
         game = FourInARowGame()
@@ -182,6 +183,25 @@ class TestInformationSetPUCTAgent:
             0,
         )
 
+    def test_reuses_particle_bank_and_tracks_action_availability(self):
+        game = SchottenTottenGame(seed=42)
+        state = game.initial_state()
+        agent = InformationSetPUCTAgent(
+            iterations=8,
+            particle_count=4,
+            rollout_truncation_depth=1,
+            seed=1,
+        )
+
+        agent.select_action(game, state)
+        result = agent.last_search_result()
+
+        assert result is not None
+        assert result.metadata["particle_count"] == 4
+        assert result.metadata["particle_reuses"] == 4
+        root = agent._tree[result.metadata["information_state_key"]]
+        assert all(edge.availability == 8 for edge in root.edges.values())
+
     def test_action_filter_limits_root_actions(self):
         game = FourInARowGame()
         state = game.initial_state()
@@ -200,6 +220,7 @@ class TestInformationSetPUCTAgent:
         assert result.metadata["action_filter"] is True
         assert result.metadata["root_legal_count"] == 7
         assert result.metadata["root_filtered_count"] == 1
+        assert result.metadata["compatibility_mode"] is True
 
     def test_action_filter_falls_back_when_empty(self):
         game = FourInARowGame()
@@ -310,3 +331,13 @@ def test_tactical_guarded_rl_metadata_labels_guard_and_inner_policy():
     assert stats is not None
     assert stats.extra["selector_mode"] == "forced_action_guard"
     assert stats.extra["forced_action"] is True
+
+
+def test_framework_agent_keys_come_from_model_catalog():
+    from agents.defaults import VALID_AGENT_KEYS
+
+    assert model_keys(category="framework") == VALID_AGENT_KEYS
+    assert set(VALID_AGENT_KEYS) <= set(MODEL_CATALOG)
+    assert set(MODEL_CATALOG) == {"human", *VALID_AGENT_KEYS}
+    assert MODEL_CATALOG["mcts_trunc_8_fast"].optimized is True
+    assert MODEL_CATALOG["is_puct_fast"].optimized is True

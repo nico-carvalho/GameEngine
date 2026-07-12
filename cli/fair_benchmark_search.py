@@ -19,7 +19,6 @@ from cli.argparse_common import (
     configure_from_args,
 )
 from experiments.search_benchmark_runner import (
-    FairAgentMetrics,
     run_benchmark_matrix,
     run_fair_benchmark,
     run_paired_benchmark_matrix,
@@ -66,7 +65,7 @@ def main() -> None:
     parser.add_argument(
         "--include-diagnostics",
         action="store_true",
-        help="Allow diagnostic-only model keys such as rl_tactical_guarded.",
+        help="Reserved compatibility flag; no diagnostic models are exposed.",
     )
     parser.add_argument(
         "--profiles",
@@ -108,18 +107,12 @@ def main() -> None:
     parser.add_argument(
         "--rl-checkpoint-dir",
         default="checkpoints",
-        help=(
-            "Base checkpoint directory for rl and diagnostic "
-            "rl_tactical_guarded benchmark model keys."
-        ),
+        help=("Reserved checkpoint directory for RL-specific workflows."),
     )
     parser.add_argument(
         "--opening-suite",
         default=None,
-        help=(
-            "Optional fixed opening suite for paired 4IR benchmarks "
-            "(e.g. standard, tactical)."
-        ),
+        help=("Optional fixed opening suite for paired 4IR benchmarks (e.g. standard, tactical)."),
     )
     parser.add_argument(
         "--opening-limit",
@@ -147,11 +140,7 @@ def main() -> None:
     )
 
     if args.matrix:
-        matrix_games = (
-            list(get_game_keys())
-            if args.matrix_games == ["all"]
-            else args.matrix_games
-        )
+        matrix_games = list(get_game_keys()) if args.matrix_games == ["all"] else args.matrix_games
         rows = run_benchmark_matrix(
             game_keys=matrix_games,
             model_keys=args.models,
@@ -172,11 +161,7 @@ def main() -> None:
     if args.paired_matrix:
         if not args.pairs:
             parser.error("--pairs is required with --paired-matrix")
-        matrix_games = (
-            list(get_game_keys())
-            if args.matrix_games == ["all"]
-            else args.matrix_games
-        )
+        matrix_games = list(get_game_keys()) if args.matrix_games == ["all"] else args.matrix_games
         model_pairs = []
         valid_pair_keys = set(search_model_keys())
         for raw_pair in args.pairs:

@@ -73,6 +73,10 @@ class MatchResult:
     terminated_cleanly: bool = True
     #: If the match aborted (``terminated_cleanly=False``), why.
     abort_reason: Optional[str] = None
+    #: Compact game-provided terminal reason, when the final state is terminal.
+    terminal_reason: Optional[str] = None
+    #: Compact game-provided metrics for the final state.
+    state_metrics: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def winner(self) -> Optional[int]:
@@ -123,6 +127,7 @@ class Environment:
         strict: bool = True,
         strict_reproducible: bool = False,
         initial_state: Any | None = None,
+        log_aborts: bool = True,
     ) -> None:
         if len(agents) != game.num_players:
             raise ValueError(f"Expected {game.num_players} agents, got {len(agents)}")
@@ -145,6 +150,7 @@ class Environment:
         self.strict = strict
         self._chance_rng = random.Random(chance_seed)
         self.initial_state = initial_state
+        self.log_aborts = log_aborts
 
     def run(self) -> MatchResult:
         """Execute a full game and return the result."""
@@ -181,12 +187,21 @@ class Environment:
             elapsed = time.perf_counter() - t_move
 
             if action is None:
+                legal = self.game.legal_actions(state)
+                if self.strict:
+                    raise IllegalActionError(
+                        player_id=player_id,
+                        action=None,
+                        legal=legal,
+                        game_name=self.game.name,
+                    )
                 aborted = f"agent_{player_id}_returned_none"
-                log.warning(
-                    "Player %d (%s) returned None; aborting match.",
-                    player_id,
-                    agent_labels.get(player_id, "?"),
-                )
+                if self.log_aborts:
+                    log.warning(
+                        "Player %d (%s) returned None; aborting match.",
+                        player_id,
+                        agent_labels.get(player_id, "?"),
+                    )
                 break
 
             legal = self.game.legal_actions(state)
@@ -202,7 +217,8 @@ class Environment:
                         legal=legal,
                         game_name=self.game.name,
                     )
-                log.warning("%s; aborting match (strict=False).", msg)
+                if self.log_aborts:
+                    log.warning("%s; aborting match (strict=False).", msg)
                 aborted = f"illegal_action_player_{player_id}"
                 break
 
@@ -219,20 +235,31 @@ class Environment:
         if hit_turn_cap:
             if self.strict:
                 raise MaxTurnsExceeded(self.game.name, self.max_turns)
-            log.warning(
-                "Match in %r hit max_turns=%d without reaching terminal "
-                "(strict=False); returning zero rewards.",
-                self.game.name,
-                self.max_turns,
-            )
+            if self.log_aborts:
+                log.warning(
+                    "Match in %r hit max_turns=%d without reaching terminal "
+                    "(strict=False); returning zero rewards.",
+                    self.game.name,
+                    self.max_turns,
+                )
             aborted = "max_turns_exceeded"
 
         total_time = time.perf_counter() - t0
+        terminal_reason = self.game.terminal_reason(state) if self.game.is_terminal(state) else None
+        state_metrics = self.game.state_metrics(state)
         rewards = (
             self.game.rewards(state)
             if self.game.is_terminal(state)
             else {i: 0.0 for i in range(self.game.num_players)}
         )
+
+        if aborted is None and self.game.is_terminal(state):
+            for player_id, agent in enumerate(self.agents):
+                agent.notify_result(
+                    self.game,
+                    self.game.clone_state(state),
+                    rewards.get(player_id, 0.0),
+                )
 
         return MatchResult(
             game_name=self.game.name,
@@ -243,6 +270,8 @@ class Environment:
             agent_labels=agent_labels,
             terminated_cleanly=(aborted is None),
             abort_reason=aborted,
+            terminal_reason=terminal_reason,
+            state_metrics=state_metrics,
         )
 
     def _sample_chance(self, state: Any) -> Any:

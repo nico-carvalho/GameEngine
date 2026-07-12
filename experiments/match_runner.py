@@ -38,6 +38,7 @@ def run_match(
     pimc_worlds: int = 1,
     max_turns: int = 10_000,
     initial_state: Any | None = None,
+    log_aborts: bool = True,
 ) -> MatchResult:
     """Play a single match of ``game`` between ``agents``.
 
@@ -67,6 +68,8 @@ def run_match(
             prevents hidden-info leakage.
         max_turns: Safety cap on total actions. Hitting the cap in
             strict mode raises :class:`engine.errors.MaxTurnsExceeded`.
+        log_aborts: When ``False`` suppress lenient-mode warning logs for
+            expected aborts such as GA candidates hitting a turn cap.
 
     Returns:
         The :class:`MatchResult` produced by the environment, including
@@ -85,6 +88,7 @@ def run_match(
         strict_reproducible=strict_reproducible,
         max_turns=max_turns,
         initial_state=initial_state,
+        log_aborts=log_aborts,
     )
     return env.run()
 

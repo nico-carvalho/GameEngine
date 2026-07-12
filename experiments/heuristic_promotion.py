@@ -92,9 +92,7 @@ def promote_heuristic_config_if_better(
             and float(scorecard["avg_reward"]) > 0.5
         )
         reason = (
-            "candidate beat previous best"
-            if promoted
-            else "candidate did not beat previous best"
+            "candidate beat previous best" if promoted else "candidate did not beat previous best"
         )
 
     result = HeuristicPromotionResult(
@@ -161,7 +159,7 @@ def _score_candidate_vs_default_opponents(
 ) -> dict[str, Any]:
     profile = MATRIX_PROFILES[profile_name]
     candidate_factory = _heuristic_factory(candidate.params, "Candidate Heuristic")
-    opponent_keys, excluded_opponents = _first_promotion_opponents(suite)
+    opponent_keys = _first_promotion_opponents(suite)
     opponent_factories = {
         opponent: keyed_agent_factory(
             opponent,
@@ -181,29 +179,14 @@ def _score_candidate_vs_default_opponents(
         max_turns=max_turns,
         pimc_worlds=pimc_worlds,
     )
-    payload = scorecard.to_dict()
-    if excluded_opponents:
-        metadata = payload.setdefault("metadata", {})
-        metadata["excluded_default_opponents"] = excluded_opponents
-        metadata["exclusion_reason"] = (
-            "first promotion has no incumbent best_model.json; "
-            "heuristic_tuned may resolve to the candidate/latest config"
-        )
-    return payload
+    return scorecard.to_dict()
 
 
-def _first_promotion_opponents(suite: ScoringSuite) -> tuple[tuple[str, ...], list[str]]:
-    opponents: list[str] = []
-    excluded: list[str] = []
-    for opponent in suite.default_opponents:
-        if opponent == "heuristic_tuned":
-            excluded.append(opponent)
-            continue
-        if opponent not in opponents:
-            opponents.append(opponent)
+def _first_promotion_opponents(suite: ScoringSuite) -> tuple[str, ...]:
+    opponents = list(dict.fromkeys(suite.default_opponents))
     if not opponents:
         opponents.append("heuristic")
-    return tuple(opponents), excluded
+    return tuple(opponents)
 
 
 def _heuristic_factory(params: dict[str, Any], label: str) -> AgentFactory:

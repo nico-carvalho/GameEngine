@@ -77,7 +77,7 @@ def test_mcts_tree_reuse_enabled_on_perfect_info() -> None:
     from agents.mcts_agent import MCTSAgent
     from engine.game import GameType
 
-    game = make_game("kingdomino", num_players=2, seed=1)
+    game = make_game("four_in_a_row", seed=1)
     assert GameType.PERFECT_INFORMATION in game.game_type
 
     agent = MCTSAgent(iterations=5, reuse_tree=True)

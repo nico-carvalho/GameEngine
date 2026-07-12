@@ -51,8 +51,9 @@ Search and environments use:
 
 - `chance_outcomes(state)` for exact distributions.
 - `sample_chance_action(state, rng)` for fast rollout/environment sampling.
-- `chance_outcomes_bucketed(state)` when a game can safely merge equivalent
-  chance outcomes for search.
+- `chance_outcomes_bucketed(state)` only for explicitly approximate search
+  profiles. Stable search uses the exact distribution because superficially
+  similar outcomes may change later legality, ordering, or hidden information.
 
 ## Imperfect Information
 

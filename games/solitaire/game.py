@@ -8,15 +8,28 @@ from typing import Any, Callable
 
 from algorithms.constants import heuristic_to_reward
 from engine.game import Game, GameType
-from games.solitaire.cards import SUITS, Card, full_deck
-from games.solitaire.evaluation import evaluate, evaluate_fast
+from games.solitaire.cards import DECK_SIZE, SUITS, Card, full_deck
+from games.solitaire.evaluation import (
+    evaluate,
+    evaluate_fast,
+    evaluate_non_terminal,
+    repeat_penalty_for_counts,
+)
 from games.solitaire.state import (
     DRAW_COUNT,
+    INITIAL_TABLEAU_HIDDEN_CARDS,
     NUM_TABLEAU_COLUMNS,
+    POSITION_REPEAT_LOSS_THRESHOLD,
     SolitaireAction,
     SolitaireState,
     TableauCard,
     UndoToken,
+)
+from games.solitaire.strategy import (
+    DIRECT_FOUNDATION_ACTIONS,
+    SETUP_ACTIONS,
+    STOCK_FLOW_ACTIONS,
+    adjusted_action_score,
 )
 
 _DRAW_SLOT = 0
@@ -30,11 +43,14 @@ _TABLEAU_TO_TABLEAU_BASE = _FOUNDATION_TO_TABLEAU_BASE + _FOUNDATION_TO_TABLEAU_
 _MAX_MOVE_COUNT = 13
 _TABLEAU_TO_TABLEAU_SLOTS = NUM_TABLEAU_COLUMNS * NUM_TABLEAU_COLUMNS * _MAX_MOVE_COUNT
 _NUM_ACTIONS = _TABLEAU_TO_TABLEAU_BASE + _TABLEAU_TO_TABLEAU_SLOTS
-_DIRECT_FOUNDATION_ACTIONS = {"WASTE_TO_FOUNDATION", "TABLEAU_TO_FOUNDATION"}
-_STOCK_FLOW_ACTIONS = {"DRAW_STOCK", "RESET_STOCK"}
-_SETUP_ACTIONS = {"TABLEAU_TO_TABLEAU", "FOUNDATION_TO_TABLEAU"}
-_ACTION_SCORE_BOUNDS = (-1.0, 1.0)
+_DIRECT_FOUNDATION_ACTIONS = DIRECT_FOUNDATION_ACTIONS
+_STOCK_FLOW_ACTIONS = STOCK_FLOW_ACTIONS
+_SETUP_ACTIONS = SETUP_ACTIONS
 _BLOCKED_TABLEAU_TARGET = object()
+_ACTION_INFO_DIRECT = 0
+_ACTION_INFO_REVEALS_HIDDEN = 1
+_ACTION_INFO_CREATES_EMPTY = 2
+_ActionScoreInfo = tuple[bool, bool, bool]
 
 
 class SolitaireGame(Game[SolitaireState, SolitaireAction]):
@@ -250,11 +266,157 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
     def rewards(self, state: SolitaireState) -> dict[int, float]:
         return {0: 1.0 if state.is_won else 0.0}
 
+    def terminal_reason(self, state: SolitaireState) -> str | None:
+        if not self.is_terminal(state):
+            return None
+        if state.is_won:
+            return "win"
+        if state.lost_reason:
+            return state.lost_reason
+        if not self._has_legal_actions_no_terminal_check(state):
+            return "no_legal_actions"
+        if state.turn >= self.max_game_length:
+            return "max_game_length"
+        return "terminal_loss"
+
+    def state_metrics(self, state: SolitaireState) -> dict[str, Any]:
+        key, public_key = state.position_keys()
+        return {
+            "foundation_count": state.foundation_count,
+            "face_up_tableau_count": state.face_up_tableau_count,
+            "face_down_tableau_count": state.face_down_tableau_count,
+            "turn": state.turn,
+            "seen_position_count": state.seen_positions.get(key, 0),
+            "seen_public_position_count": state.seen_public_positions.get(public_key, 0),
+        }
+
     def heuristic(self, state: SolitaireState, player_id: int) -> float:
         return evaluate(self, state, player_id)
 
     def heuristic_fast(self, state: SolitaireState, player_id: int) -> float:
         return evaluate_fast(self, state, player_id)
+
+    def heuristic_agent_value(
+        self,
+        state: SolitaireState,
+        player_id: int,
+        evaluator: Any | None = None,
+    ) -> float:
+        if self.is_terminal(state):
+            return self.terminal_utility(state, player_id)
+        if evaluator is not None:
+            weights = getattr(evaluator, "_heuristic_weights", None)
+            game_key = getattr(evaluator, "_heuristic_game_key", None)
+            if game_key == "solitaire" and isinstance(weights, dict):
+                return evaluate_non_terminal(self, state, player_id, weights=weights)
+            return evaluator(self, state, player_id)
+        return evaluate_non_terminal(self, state, player_id)
+
+    def heuristic_action_score(
+        self,
+        state: SolitaireState,
+        player_id: int,
+        action: SolitaireAction,
+        evaluator: Any | None,
+        action_context: Any,
+    ) -> float | None:
+        weights = None
+        if evaluator is not None:
+            game_key = getattr(evaluator, "_heuristic_game_key", None)
+            evaluator_weights = getattr(evaluator, "_heuristic_weights", None)
+            if game_key != "solitaire" or not isinstance(evaluator_weights, dict):
+                return None
+            weights = evaluator_weights
+        if not isinstance(action_context, dict):
+            return None
+        before_progress = action_context.get("before_progress")
+        action_info = action_context.get("action_info", {})
+        info = action_info.get(action)
+        if not isinstance(before_progress, set) or not isinstance(info, tuple) or len(info) != 3:
+            return None
+
+        undo = self._apply_action_without_recording(state, action)
+        try:
+            is_won = state.is_won
+            _, _, exact_after, public_after, repeat_loss = self._candidate_repeat_counts(
+                state, is_won=is_won
+            )
+            value_after_action = self._candidate_value_after_unrecorded_action(
+                state,
+                player_id,
+                weights=weights,
+                is_won=is_won,
+                exact_after=exact_after,
+                public_after=public_after,
+                repeat_loss=repeat_loss,
+            )
+            repeated = exact_after > 1 or public_after > 1
+            unlocked_progress: frozenset[tuple] = frozenset()
+            direct = info[_ACTION_INFO_DIRECT]
+            if (
+                not direct
+                and action.kind in _SETUP_ACTIONS
+                and not state.is_lost
+                and not repeat_loss
+            ):
+                after_progress = self._immediate_progress_signatures(state)
+                ignored = self._ignored_inverse_progress_signature(state, action)
+                if ignored is not None:
+                    after_progress.discard(ignored)
+                unlocked_progress = frozenset(after_progress - before_progress)
+            return self._score_action_heuristic(
+                value_after_action,
+                action,
+                repeated=repeated,
+                unlocked_progress=unlocked_progress,
+                info=info,
+            )
+        finally:
+            self.undo_action(state, undo)
+
+    def _candidate_repeat_counts(
+        self,
+        state: SolitaireState,
+        *,
+        is_won: bool,
+    ) -> tuple[int, int, int, int, bool]:
+        key, public_key = state.position_keys()
+        exact_before = state.seen_positions.get(key, 0)
+        public_before = state.seen_public_positions.get(public_key, 0)
+        should_record = not is_won and state.turn < self.max_game_length
+        if not should_record:
+            return exact_before, public_before, exact_before, public_before, False
+        exact_after = exact_before + 1
+        public_after = public_before + 1
+        repeat_loss = exact_after >= POSITION_REPEAT_LOSS_THRESHOLD and state.lost_reason is None
+        return exact_before, public_before, exact_after, public_after, repeat_loss
+
+    def _candidate_value_after_unrecorded_action(
+        self,
+        state: SolitaireState,
+        player_id: int,
+        *,
+        weights: dict[str, float] | None,
+        is_won: bool,
+        exact_after: int,
+        public_after: int,
+        repeat_loss: bool,
+    ) -> float:
+        if is_won:
+            return 1.0
+        if state.is_lost or repeat_loss or state.turn >= self.max_game_length:
+            return -1.0
+        if not self._has_legal_actions_no_terminal_check(state):
+            return -1.0
+        value = evaluate_non_terminal(
+            self,
+            state,
+            player_id,
+            weights=weights,
+            apply_repeat_penalty=False,
+        )
+        value -= repeat_penalty_for_counts(exact_after, public_after)
+        return max(-1.0, min(1.0, value))
 
     def action_heuristic(
         self,
@@ -271,32 +433,102 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
             before_progress,
             direct,
         )
-        score = value_after_action
+        info = self._action_score_info(state, action, direct=direct)
+        return self._score_action_heuristic(
+            value_after_action,
+            action,
+            repeated=repeated,
+            unlocked_progress=unlocked_progress,
+            info=info,
+        )
 
-        if action.kind in _DIRECT_FOUNDATION_ACTIONS:
-            score += 0.18
-        elif action.kind == "WASTE_TO_TABLEAU":
-            score += 0.08
-        elif self._tableau_move_reveals_hidden(state, action):
-            score += 0.16
-        elif unlocked_progress:
-            score += 0.10
+    def action_heuristic_context(
+        self,
+        state: SolitaireState,
+        player_id: int,
+        actions: list[SolitaireAction],
+    ) -> dict[str, Any] | None:
+        before_progress = self._immediate_progress_signatures(state)
+        return {
+            "before_progress": before_progress,
+            "action_info": {action: self._action_score_info(state, action) for action in actions},
+        }
 
-        if action.kind == "FOUNDATION_TO_TABLEAU":
-            score -= 0.22 if not unlocked_progress else 0.08
-        elif action.kind == "TABLEAU_TO_TABLEAU" and not direct and not unlocked_progress:
-            score -= 0.18
-            score -= 0.015 * max(0, action.count - 1)
-            if self._tableau_move_creates_empty_column(state, action):
-                score += 0.04
-        elif action.kind in _STOCK_FLOW_ACTIONS:
-            score += 0.01
+    def action_heuristic_from_context(
+        self,
+        state_after_action: SolitaireState,
+        player_id: int,
+        action: SolitaireAction,
+        value_after_action: float,
+        context: Any,
+    ) -> float | None:
+        if not isinstance(context, dict):
+            return None
+        before_progress = context.get("before_progress")
+        action_info = context.get("action_info", {})
+        info = action_info.get(action)
+        if not isinstance(before_progress, set) or not isinstance(info, tuple) or len(info) != 3:
+            return None
+        key, public_key = state_after_action.position_keys()
+        repeated = (
+            state_after_action.seen_positions.get(key, 0) > 1
+            or state_after_action.seen_public_positions.get(public_key, 0) > 1
+        )
+        unlocked_progress: frozenset[tuple] = frozenset()
+        direct = info[_ACTION_INFO_DIRECT]
+        if not direct and action.kind in _SETUP_ACTIONS and not state_after_action.is_lost:
+            after_progress = self._immediate_progress_signatures(state_after_action)
+            ignored = self._ignored_inverse_progress_signature(state_after_action, action)
+            if ignored is not None:
+                after_progress.discard(ignored)
+            unlocked_progress = frozenset(after_progress - before_progress)
+        return self._score_action_heuristic(
+            value_after_action,
+            action,
+            repeated=repeated,
+            unlocked_progress=unlocked_progress,
+            info=info,
+        )
 
-        if repeated:
-            score -= 0.30 if action.kind in _STOCK_FLOW_ACTIONS else 0.20
+    def _score_action_heuristic(
+        self,
+        value_after_action: float,
+        action: SolitaireAction,
+        *,
+        repeated: bool,
+        unlocked_progress: frozenset[tuple],
+        info: _ActionScoreInfo,
+    ) -> float:
+        direct = info[_ACTION_INFO_DIRECT]
+        reveals_hidden = info[_ACTION_INFO_REVEALS_HIDDEN]
+        creates_empty = info[_ACTION_INFO_CREATES_EMPTY]
+        return adjusted_action_score(
+            value_after_action,
+            action_kind=action.kind,
+            moved_count=action.count,
+            direct=direct,
+            reveals_hidden=reveals_hidden,
+            creates_empty=creates_empty,
+            repeated=repeated,
+            unlocked_progress=bool(unlocked_progress),
+        )
 
-        lo, hi = _ACTION_SCORE_BOUNDS
-        return max(lo, min(hi, score))
+    def _action_score_info(
+        self,
+        state: SolitaireState,
+        action: SolitaireAction,
+        *,
+        direct: bool | None = None,
+    ) -> _ActionScoreInfo:
+        reveals_hidden = self._tableau_move_reveals_hidden(state, action)
+        creates_empty = self._tableau_move_creates_empty_column(state, action)
+        if direct is None:
+            direct = (
+                action.kind in _DIRECT_FOUNDATION_ACTIONS
+                or action.kind == "WASTE_TO_TABLEAU"
+                or reveals_hidden
+            )
+        return (direct, reveals_hidden, creates_empty)
 
     def search_leaf_rewards(self, state: SolitaireState) -> dict[int, float]:
         if state.is_won:
@@ -314,8 +546,7 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
         if not actions:
             return {}
         scores = {
-            action: float(solitaire_action_priority(state, action, game=self))
-            for action in actions
+            action: float(solitaire_action_priority(state, action, game=self)) for action in actions
         }
         total = sum(scores.values())
         if total <= 0.0:
@@ -394,9 +625,7 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
             "stock_size": len(state.stock),
             "stock_order_known": state.stock_order_known,
             "stock": (
-                [card.to_payload() for card in state.stock]
-                if state.stock_order_known
-                else None
+                [card.to_payload() for card in state.stock] if state.stock_order_known else None
             ),
             "lost_reason": state.lost_reason,
             "waste": [card.to_payload() for card in state.waste],
@@ -427,9 +656,9 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
         t.append(len(state.stock) / 24.0)
         t.append(1.0 if state.stock_order_known else 0.0)
         t.append(len(state.waste) / 24.0)
-        t.append(state.foundation_count / 52.0)
+        t.append(state.foundation_count / DECK_SIZE)
         t.append(state.face_up_tableau_count / 28.0)
-        t.append(state.face_down_tableau_count / 21.0)
+        t.append(state.face_down_tableau_count / INITIAL_TABLEAU_HIDDEN_CARDS)
         t.append(min(1.0, state.turn / max(1, self.max_game_length)))
         public_repeats = state.seen_public_positions.get(
             state.public_position_key(),
@@ -450,7 +679,7 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
         for suit in SUITS:
             t.append(len(state.foundations[suit]) / 13.0)
         for col in state.tableau:
-            for row in range(52):
+            for row in range(DECK_SIZE):
                 entry = col[row] if row < len(col) else None
                 if entry is None:
                     t.extend((1.0, 0.0, 0.0))
@@ -558,7 +787,7 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
         lines = [
             f"Turn {state.turn} | Stock {len(state.stock)} | "
             f"Waste {top_waste.label if top_waste else '--'} | "
-            f"Foundations {state.foundation_count}/52"
+            f"Foundations {state.foundation_count}/{DECK_SIZE}"
         ]
         for suit in SUITS:
             top = state.foundations[suit][-1] if state.foundations[suit] else None
@@ -625,9 +854,7 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
     ) -> list[SolitaireAction]:
         actions: list[SolitaireAction] = []
         tableau_targets, empty_targets, target_index = self._tableau_target_context(state)
-        sequence_starts = [
-            self._valid_tableau_sequence_starts(col) for col in state.tableau
-        ]
+        sequence_starts = [self._valid_tableau_sequence_starts(col) for col in state.tableau]
         if state.stock:
             actions.append(SolitaireAction("DRAW_STOCK"))
         elif state.waste:
@@ -851,15 +1078,10 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
     ) -> tuple[bool, frozenset[tuple]]:
         undo = self._apply_action_without_recording(state, action)
         try:
-            count = state.seen_positions.get(state.position_key(), 0)
-            public_count = state.seen_public_positions.get(
-                state.public_position_key(),
-                0,
-            )
-            repeated = (
-                count > 0
-                or public_count > 0
-            )
+            key, public_key = state.position_keys()
+            count = state.seen_positions.get(key, 0)
+            public_count = state.seen_public_positions.get(public_key, 0)
+            repeated = count > 0 or public_count > 0
             unlocked_progress: frozenset[tuple] = frozenset()
             if not direct and action.kind in _SETUP_ACTIONS and not state.is_lost:
                 after_progress = self._immediate_progress_signatures(state)
@@ -1107,9 +1329,7 @@ def solitaire_pruned_search_actions(
         neutral_by_pair.values(),
         key=lambda action: (action.count, action.source_col, action.target_col),
     )
-    short_neutral = [
-        action for action in neutral if action.count <= _SEARCH_NEUTRAL_MOVE_COUNT_CAP
-    ]
+    short_neutral = [action for action in neutral if action.count <= _SEARCH_NEUTRAL_MOVE_COUNT_CAP]
     if short_neutral:
         neutral = short_neutral
     selected.extend(neutral[:neutral_cap])
@@ -1215,9 +1435,9 @@ def _ignored_progress_signature_after_action(
 
 
 def _current_position_is_repeated(state: SolitaireState) -> bool:
+    key, public_key = state.position_keys()
     return (
-        state.seen_positions.get(state.position_key(), 0) > 1
-        or state.seen_public_positions.get(state.public_position_key(), 0) > 1
+        state.seen_positions.get(key, 0) > 1 or state.seen_public_positions.get(public_key, 0) > 1
     )
 
 
@@ -1228,9 +1448,10 @@ def _action_would_repeat(
 ) -> bool:
     undo = game._apply_action_without_recording(state, action)
     try:
+        key, public_key = state.position_keys()
         return (
-            state.seen_positions.get(state.position_key(), 0) > 0
-            or state.seen_public_positions.get(state.public_position_key(), 0) > 0
+            state.seen_positions.get(key, 0) > 0
+            or state.seen_public_positions.get(public_key, 0) > 0
         )
     finally:
         game.undo_action(state, undo)
@@ -1286,9 +1507,7 @@ def solitaire_rollout_priority_actions(state: SolitaireState) -> list[SolitaireA
             add(SolitaireAction("TABLEAU_TO_FOUNDATION", source_col=source_col))
 
     tableau_targets, empty_targets, target_index = SolitaireGame._tableau_target_context(state)
-    sequence_starts = [
-        SolitaireGame._valid_tableau_sequence_starts(col) for col in state.tableau
-    ]
+    sequence_starts = [SolitaireGame._valid_tableau_sequence_starts(col) for col in state.tableau]
 
     for source_col, col in enumerate(state.tableau):
         for start_idx in sequence_starts[source_col]:
@@ -1475,5 +1694,5 @@ def _tableau_move_exposes_foundation_candidate(
 
 
 def _append_card_one_hot(values: list[float], card_id: int | None) -> None:
-    for candidate_id in range(52):
+    for candidate_id in range(DECK_SIZE):
         values.append(1.0 if card_id == candidate_id else 0.0)

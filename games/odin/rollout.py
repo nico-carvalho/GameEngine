@@ -22,16 +22,26 @@ from games.odin.policy import (
 from games.odin.state import Move, OdinState
 
 
-def _play_score(state: OdinState, action: Move) -> float:
+def _play_score(
+    state: OdinState,
+    action: Move,
+    color_counts: list[int] | None = None,
+    value_counts: list[int] | None = None,
+    current_structure: float | None = None,
+) -> float:
     card = action[1][0]
     hand = state.hands[state.current_player]
-    color_counts, value_counts = group_counts(hand)
+    if color_counts is None or value_counts is None:
+        color_counts, value_counts = group_counts(hand)
 
     remaining_len = len(hand) - 1
     if remaining_len == 0:
         return 10.0
 
-    current_structure = structure_score_from_counts(color_counts, value_counts, len(hand))
+    if current_structure is None:
+        current_structure = structure_score_from_counts(
+            color_counts, value_counts, len(hand)
+        )
     remaining_color_counts = color_counts.copy()
     remaining_value_counts = value_counts.copy()
     remaining_color_counts[card[1]] -= 1
@@ -82,18 +92,28 @@ def heuristic_rollout_policy(
 
     scored: list[tuple[float, Move]] = []
     best_play_score: float | None = None
+    hand = state.hands[state.current_player]
+    color_counts, value_counts = group_counts(hand)
+    current_structure = structure_score_from_counts(
+        color_counts, value_counts, len(hand)
+    )
     for action in actions:
         kind = action[0]
         if kind == "KEEP":
             score = _keep_score(state, action)
         elif kind == "PLAY":
-            score = _play_score(state, action)
+            score = _play_score(
+                state,
+                action,
+                color_counts,
+                value_counts,
+                current_structure,
+            )
             if best_play_score is None or score > best_play_score:
                 best_play_score = score
         else:
-            hand = state.hands[state.current_player]
             pass_bonus = 0.15 if state.table else -0.75
-            score = pass_bonus + 0.6 * structure_score(hand)
+            score = pass_bonus + 0.6 * current_structure
             if best_play_score is not None and best_play_score >= 2.0:
                 score -= 0.65
         scored.append((score + rng.random() * 1e-6, action))

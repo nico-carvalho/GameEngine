@@ -160,9 +160,7 @@ class GameSession:
         winners = [p for p, r in rewards.items() if r == best]
         return winners[0] if len(winners) == 1 else None
 
-    def full_state_message(
-        self, viewer_pid: Optional[int] = None
-    ) -> Dict[str, Any]:
+    def full_state_message(self, viewer_pid: Optional[int] = None) -> Dict[str, Any]:
         """All fields needed by the frontend for a single ``state_update``."""
         vp = self.effective_viewer_pid(viewer_pid)
         return {
@@ -171,9 +169,7 @@ class GameSession:
             "render_data": self.render_payload(vp),
             "action_schema": self.action_schema(),
             "legal_actions": self.legal_actions_payload(),
-            "current_player": (
-                None if self.is_terminal() else self.current_player()
-            ),
+            "current_player": (None if self.is_terminal() else self.current_player()),
             "viewer_pid": vp,
             "is_terminal": self.is_terminal(),
             "is_chance": self.is_chance(),
@@ -220,9 +216,7 @@ class GameSession:
     async def advance_until_human(
         self,
         on_move: Optional[Callable[[MoveRecord], Awaitable[None]]] = None,
-        on_thinking: Optional[
-            Callable[[int, str], Awaitable[None]]
-        ] = None,
+        on_thinking: Optional[Callable[[int, str], Awaitable[None]]] = None,
         executor: Optional[Any] = None,
         max_steps: int = 10_000,
     ) -> None:
@@ -279,21 +273,16 @@ class GameSession:
         if self.is_terminal():
             raise RuntimeError("Game is over — cannot apply action.")
         if self.is_chance():
-            raise RuntimeError(
-                "State is at a chance node — advance the game loop first."
-            )
+            raise RuntimeError("State is at a chance node — advance the game loop first.")
         pid = self.current_player()
         if self.agents[pid] is not None:
             raise RuntimeError(
-                f"Seat {pid} is controlled by agent "
-                f"{self.agent_keys[pid]}, not a human."
+                f"Seat {pid} is controlled by agent {self.agent_keys[pid]}, not a human."
             )
         action = self.adapter.encode_action(self.state, raw_action)
         legal = self.game.legal_actions(self.state)
         if action not in legal:
-            raise ValueError(
-                f"Illegal action {raw_action!r} (decoded {action!r})."
-            )
+            raise ValueError(f"Illegal action {raw_action!r} (decoded {action!r}).")
         return self._record_and_apply(action, pid, False)
 
     def undo_last(self) -> Optional[MoveRecord]:
@@ -339,6 +328,7 @@ class GameSession:
 # Factory
 # ---------------------------------------------------------------------------
 
+
 def build_session(
     game_key: str,
     seat_agents: List[str],
@@ -374,6 +364,11 @@ def build_session(
     agent_keys: List[str] = []
     for i, key in enumerate(seat_agents):
         agent_spec: AgentSpec = get_agent_spec(key)
+        if agent_spec.supported_games is not None and game_key not in agent_spec.supported_games:
+            supported = ", ".join(agent_spec.supported_games)
+            raise ValueError(
+                f"Agent {key!r} does not support game {game_key!r}; supported games: {supported}."
+            )
         label = f"{agent_spec.display_name} (P{i})"
         if agent_spec.is_human:
             agents.append(None)

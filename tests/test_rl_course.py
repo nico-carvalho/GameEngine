@@ -162,7 +162,7 @@ def test_promotion_provenance_reports_malformed_json(tmp_path: Path) -> None:
 
 
 def test_metric_matrix_rejects_diagnostic_keys_without_flag() -> None:
-    with pytest.raises(ValueError, match="--include-diagnostics"):
+    with pytest.raises(ValueError, match="unknown scoring model keys"):
         run_metric_matrix(
             MetricMatrixConfig(
                 games=("four_in_a_row",),

@@ -52,6 +52,28 @@ def test_score_agent_keys_reports_strength_and_latency():
     assert integrity["promotion_eligible"] is False
 
 
+def test_seeded_random_scorecards_reproduce_game_results():
+    kwargs = {
+        "game_key": "four_in_a_row",
+        "candidate_key": "random",
+        "opponent_keys": ["random"],
+        "suite_name": "smoke",
+        "profile_name": "tiny",
+        "seed": 91,
+        "max_turns": 80,
+    }
+    first = score_agent_keys(**kwargs).opponents[0].games
+    second = score_agent_keys(**kwargs).opponents[0].games
+
+    def outcomes(games):
+        return [
+            (game.seed, game.candidate_seat, game.winner, game.turns, game.rewards)
+            for game in games
+        ]
+
+    assert outcomes(first) == outcomes(second)
+
+
 def test_score_agent_keys_rotates_candidate_through_multiplayer_seats():
     scorecard = score_agent_keys(
         game_key="kingdomino",
@@ -188,7 +210,7 @@ def test_preferred_heuristic_weights_use_best_before_latest(tmp_path):
     assert weights["piece_center"] == 1.0
 
 
-def test_heuristic_promotion_initializes_best_then_requires_win(tmp_path):
+def test_heuristic_promotion_rejects_non_promotion_suite(tmp_path):
     registry = ConfigRegistry(base_dir=str(tmp_path))
     first = registry.save(
         "four_in_a_row",
@@ -204,30 +226,15 @@ def test_heuristic_promotion_initializes_best_then_requires_win(tmp_path):
         seed=3,
         max_turns=80,
     )
-    assert first_result.promoted
+    assert not first_result.promoted
     assert first_result.candidate_scorecard["total_games"] > 0
     assert first_result.candidate_scorecard["opponents"]
-    assert "first_promotion" not in first_result.candidate_scorecard["metadata"]
-    assert registry.load_best("four_in_a_row", "heuristic").version == first.version
-
-    second = registry.save(
-        "four_in_a_row",
-        "heuristic",
-        {**DEFAULT_WEIGHTS, "piece_center": 1.0},
-    )
-    second_result = promote_heuristic_config_if_better(
-        game_key="four_in_a_row",
-        candidate=second,
-        config_dir=str(tmp_path),
-        suite_name="smoke",
-        seed=4,
-        max_turns=80,
-    )
-    assert not second_result.promoted
-    assert registry.load_best("four_in_a_row", "heuristic").version == first.version
+    assert first_result.candidate_scorecard["metadata"]["integrity"]["promotion_eligible"] is False
+    with pytest.raises(FileNotFoundError):
+        registry.load_best("four_in_a_row", "heuristic")
 
 
-def test_first_heuristic_promotion_excludes_self_referential_tuned(tmp_path):
+def test_first_heuristic_promotion_uses_single_canonical_heuristic_opponent(tmp_path):
     registry = ConfigRegistry(base_dir=str(tmp_path))
     candidate = registry.save(
         "four_in_a_row",
@@ -246,10 +253,8 @@ def test_first_heuristic_promotion_excludes_self_referential_tuned(tmp_path):
     )
 
     opponents = [row["opponent"] for row in result.candidate_scorecard["opponents"]]
-    assert "heuristic_tuned" not in opponents
-    assert result.candidate_scorecard["metadata"]["excluded_default_opponents"] == [
-        "heuristic_tuned"
-    ]
+    assert opponents == ["heuristic"]
+    assert "excluded_default_opponents" not in result.candidate_scorecard["metadata"]
 
 
 def test_rl_checkpoint_score_rejects_missing_dataset_provenance(tmp_path):
@@ -319,19 +324,19 @@ def test_rl_promotion_gates_include_tactical_holdout_accuracy() -> None:
     assert holdout_gate["threshold"] == 1.0
 
 
-def test_score_agents_allows_rl_forced_only_with_diagnostics() -> None:
+def test_score_agents_rejects_removed_rl_alias() -> None:
     parser = argparse.ArgumentParser()
 
-    _validate_model_keys(parser, ["rl_forced"], include_diagnostics=True)
     with pytest.raises(SystemExit):
-        _validate_model_keys(parser, ["rl_forced"], include_diagnostics=False)
+        _validate_model_keys(parser, ["rl_forced"], include_diagnostics=True)
 
 
-def test_score_agents_accepts_rules_aliases_without_diagnostics() -> None:
+def test_score_agents_rejects_removed_rules_aliases() -> None:
     parser = argparse.ArgumentParser()
 
-    _validate_model_keys(
-        parser,
-        ["heuristic_rules", "alphabeta_rules", "mcts_rules"],
-        include_diagnostics=False,
-    )
+    with pytest.raises(SystemExit):
+        _validate_model_keys(
+            parser,
+            ["heuristic_rules", "alphabeta_rules", "mcts_rules"],
+            include_diagnostics=False,
+        )

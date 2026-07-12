@@ -4,8 +4,8 @@ Kingdomino: Game interface implementation.
 Wraps the Kingdomino state into the generic Game ABC.
 
 GDL classification:
-    SEQUENTIAL | PERFECT_INFORMATION | STOCHASTIC | GENERAL_SUM
-    (all placed tiles visible; tile draw order is the chance element)
+    SEQUENTIAL | IMPERFECT_INFORMATION | STOCHASTIC | GENERAL_SUM
+    (placed tiles are public; removed tiles and future draw order are hidden)
 
 Action encoding (681 total):
     SELECT: slot_idx                            [0, 3]
@@ -18,9 +18,10 @@ from __future__ import annotations
 import random as _random
 from typing import Any, Callable, Dict, List, Optional
 
+from algorithms.constants import heuristic_to_reward
 from engine.game import Game, GameType, bucket_outcomes
 from games.kingdomino.state import KingdominoState, Move, Phase
-from games.kingdomino.tiles import Terrain
+from games.kingdomino.tiles import ROTATION_DATA, Terrain, make_all_tiles
 
 _COORD_RANGE = 13  # [-6, 6] inclusive
 _COORD_OFFSET = 6
@@ -74,7 +75,7 @@ class KingdominoGame(Game[KingdominoState, Move]):
     def game_type(self) -> GameType:
         return (
             GameType.SEQUENTIAL
-            | GameType.PERFECT_INFORMATION
+            | GameType.IMPERFECT_INFORMATION
             | GameType.STOCHASTIC
             | GameType.GENERAL_SUM
         )
@@ -140,7 +141,67 @@ class KingdominoGame(Game[KingdominoState, Move]):
 
     def heuristic(self, state: KingdominoState, player_id: int) -> float:
         from games.kingdomino.evaluation import evaluate
+
         return evaluate(self, state, player_id)
+
+    def recommended_progressive_widening(self) -> bool:
+        return True
+
+    def recommended_maxn_beam_width(self) -> int:
+        return 12
+
+    def search_action_equivalence_key(
+        self,
+        state: KingdominoState,
+        player_id: int,
+        action: Move,
+    ) -> Any:
+        if action[0] != "PLACE" or state.phase != Phase.PLACEMENT:
+            return action
+        pid, tile = state.placement_queue[state.placement_idx]
+        if pid != player_id:
+            return action
+        _, x, y, rotation = action
+        swap, dx, dy = ROTATION_DATA[rotation % 4]
+        h0 = tile.right if swap else tile.left
+        h1 = tile.left if swap else tile.right
+        board = state.players[pid].board
+        new_cells = (
+            (x, y, int(h0.terrain), h0.crowns),
+            (x + dx, y + dy, int(h1.terrain), h1.crowns),
+        )
+
+        def variants(cx: int, cy: int) -> tuple[tuple[int, int], ...]:
+            return (
+                (cx, cy), (-cx, cy), (cx, -cy), (-cx, -cy),
+                (cy, cx), (-cy, cx), (cy, -cx), (-cy, -cx),
+            )
+
+        transformed = []
+        for index in board.symmetry_indices():
+            cells = []
+            for cx, cy, terrain, crowns in new_cells:
+                tx, ty = variants(cx, cy)[index]
+                cells.append((tx, ty, terrain, crowns))
+            transformed.append(tuple(sorted(cells)))
+        return ("PLACE_EQ", min(transformed))
+
+    def search_leaf_rewards(self, state: KingdominoState) -> Dict[int, float]:
+        if state.is_over:
+            return self.rewards(state)
+        return {
+            pid: heuristic_to_reward(self.heuristic_fast(state, pid))
+            for pid in range(self.num_players)
+        }
+
+    def mcts_rollout_extension(self, state: KingdominoState, base_depth: int) -> int:
+        del base_depth
+        if state.phase == Phase.DRAWING_TILES:
+            return max(0, state._tiles_needed - len(state._drawn_tiles))
+        if state.phase == Phase.PLACEMENT:
+            remaining = len(state.placement_queue) - state.placement_idx
+            return min(2, max(0, remaining))
+        return 0
 
     @staticmethod
     def move_ordering(game: "Game", state: KingdominoState, actions: List[Move]) -> List[Move]:
@@ -190,8 +251,8 @@ class KingdominoGame(Game[KingdominoState, Move]):
     def state_key(self, state: KingdominoState) -> tuple:
         """Hashable fingerprint used by MCTS tree reuse.
 
-        Kingdomino is perfect information: every field that influences
-        future play is observable. We pack them into a nested tuple:
+        This exact-world key is used only inside one determinization. We pack
+        every field that influences future play into a nested tuple:
         phase / turn / draft state, remaining tile-stack ids, draft slot
         status, and each player's placed board (position → terrain,
         crowns, tile_id).
@@ -211,9 +272,7 @@ class KingdominoGame(Game[KingdominoState, Move]):
             tuple(state.pick_order),
             tuple(state.placement_queue),
             tuple(t.tile_id for t in state.tile_stack),
-            tuple(
-                (sl.tile.tile_id, sl.selected_by) for sl in state.draft_slots
-            ),
+            tuple((sl.tile.tile_id, sl.selected_by) for sl in state.draft_slots),
             tuple(
                 tuple(
                     (xy[0], xy[1], cell.half.terrain, cell.half.crowns, cell.tile_id)
@@ -242,10 +301,7 @@ class KingdominoGame(Game[KingdominoState, Move]):
             len(state.tile_stack),
             state._tiles_needed,
             tuple(tile.tile_id for tile in state._drawn_tiles),
-            tuple(
-                (slot.tile.tile_id, slot.selected_by)
-                for slot in state.draft_slots
-            ),
+            tuple((slot.tile.tile_id, slot.selected_by) for slot in state.draft_slots),
             tuple(
                 tuple(
                     (
@@ -284,7 +340,7 @@ class KingdominoGame(Game[KingdominoState, Move]):
         return [(("DRAW_TILE", tile), prob) for tile in stack]
 
     def chance_outcomes_bucketed(self, state: KingdominoState) -> List:
-        """Bucket tile draws by (terrain_pair, total_crowns).
+        """Approximate tile draws by (terrain_pair, total_crowns).
 
         Two Kingdomino tiles with the same pair of terrains and the same
         total crowns score identically in every downstream placement: the
@@ -301,10 +357,11 @@ class KingdominoGame(Game[KingdominoState, Move]):
         48 outcomes reduce to ~20 buckets (2.4× reduction); mid-round
         stacks collapse further.
 
-        This is *exact* for the scoring signal and only loses the
-        tile-id draft-ordering signal at chance nodes, which the search
-        reconstructs at the subsequent SELECT node anyway.
+        Crown-side placement and tile-id draft ordering are lost. Stable
+        search defaults use ``chance_outcomes``; this hook is only for
+        explicitly approximate profiles.
         """
+
         def _tile_key(action: Any) -> Any:
             tile = action[1]
             lt = tile.left.terrain
@@ -317,12 +374,37 @@ class KingdominoGame(Game[KingdominoState, Move]):
 
         return bucket_outcomes(self.chance_outcomes(state), key=_tile_key)
 
+    def sample_determinization(
+        self,
+        state: KingdominoState,
+        player_id: int,
+        rng: _random.Random | None = None,
+    ) -> KingdominoState:
+        """Resample the hidden future stack while preserving public history."""
+        del player_id  # Public information is shared by all seats.
+        rng = rng or _random.Random()
+        world = state.copy()
+        visible_ids = {
+            cell.tile_id
+            for player in state.players
+            for cell in player.board.grid.values()
+            if cell.tile_id > 0
+        }
+        visible_ids.update(slot.tile.tile_id for slot in state.draft_slots)
+        visible_ids.update(tile.tile_id for _, tile in state.placement_queue)
+        visible_ids.update(tile.tile_id for tile in state._drawn_tiles)
+
+        hidden_pool = [tile for tile in make_all_tiles() if tile.tile_id not in visible_ids]
+        rng.shuffle(hidden_pool)
+        world.tile_stack = hidden_pool[: len(state.tile_stack)]
+        return world
+
     # ------------------------------------------------------------------
     # Observations
     # ------------------------------------------------------------------
 
     def observation(self, state: KingdominoState, player_id: int) -> Dict:
-        """Full state observation — Kingdomino is perfect information.
+        """Public observation with the future tile stack hidden.
 
         The tile_stack (future draws) is hidden, but all currently
         visible information (boards, draft, scores) is public.
@@ -342,19 +424,19 @@ class KingdominoGame(Game[KingdominoState, Move]):
             obs["boards"][p.player_id] = dict(p.board.grid)
 
         for slot in state.draft_slots:
-            obs["draft_slots"].append({
-                "tile_id": slot.tile.tile_id,
-                "selected_by": slot.selected_by,
-            })
+            obs["draft_slots"].append(
+                {
+                    "tile_id": slot.tile.tile_id,
+                    "selected_by": slot.selected_by,
+                }
+            )
 
         return obs
 
     def observation_string(self, state: KingdominoState, player_id: int) -> str:
         return self.render_state(state)
 
-    def observation_tensor(
-        self, state: KingdominoState, player_id: int
-    ) -> List[float]:
+    def observation_tensor(self, state: KingdominoState, player_id: int) -> List[float]:
         """Numeric observation for neural network input.
 
         Layout:
@@ -454,9 +536,7 @@ class KingdominoGame(Game[KingdominoState, Move]):
         else:
             return _NUM_ACTIONS - 1
 
-    def int_to_action(
-        self, state: KingdominoState, action_int: int
-    ) -> Optional[Move]:
+    def int_to_action(self, state: KingdominoState, action_int: int) -> Optional[Move]:
         if action_int < _NUM_SELECT:
             return ("SELECT", action_int)
         elif action_int < _NUM_ACTIONS - 1:

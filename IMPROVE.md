@@ -61,12 +61,9 @@ Current benchmark discipline:
 - Use `--shared-pair-seeds` when comparing multiple opponents.
 - Treat `--profile tiny` as smoke only; scorecards mark it
   non-promotion-eligible.
-- Treat diagnostic model keys such as `rl_tactical_guarded`,
-  `alphabeta_pimc_diagnostic`, and `mcts_pimc_diagnostic` as analysis-only;
-  they require `--include-diagnostics` and remain non-promotion-eligible.
 - Keep `mcts_trunc_8_fast` as a smoke/search comparison, not a global truth.
-- Treat `heuristic_tuned` as tuned against a specific baseline, not globally
-  proven stronger.
+- The single `heuristic` key loads promoted weights when present and otherwise
+  uses code defaults.
 - For single-player games, compare models on shared seeded deals independently;
   do not fabricate a two-seat match. Treat turn-cap exhaustion as a loss.
 - Keep `legal_actions`, filtered non-human policy, and guarded tactical
@@ -75,7 +72,6 @@ Current benchmark discipline:
 Canonical 4IR scoring opponents:
 
 - `heuristic`
-- `heuristic_tuned`
 - `mcts_trunc_8_fast`
 - `alphabeta`
 
@@ -87,7 +83,7 @@ Fair general scorecard:
 python -m cli.score_agents \
   --game four_in_a_row \
   --candidate heuristic \
-  --opponents heuristic_tuned mcts_trunc_8_fast alphabeta \
+  --opponents heuristic mcts_trunc_8_fast alphabeta \
   --suite promotion \
   --profile default \
   --opening-suite standard \
@@ -102,9 +98,13 @@ Legacy fair benchmark:
 python -m cli.benchmark_agents \
   --game four_in_a_row \
   --agents heuristic alphabeta mcts \
+  --num-players 2 \
   --games 20 \
   --seed 123
 ```
+
+`--agents` is the competitor pool; `--num-players` is the number of seats in
+each match. Ordered seat permutations remove fixed-seat bias.
 
 Search benchmark matrix:
 

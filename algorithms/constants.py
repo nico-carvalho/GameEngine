@@ -41,6 +41,11 @@ MCTS_ROLLOUT_SAFETY_CAP: int = 200
 #: default at 0.
 MCTS_TRUNCATION_DEFAULT: int = 30
 
+#: Public fast-search presets target batch generation rather than maximum
+#: per-move strength. A wall-clock contract keeps latency stable when one
+#: game's simulation is much more expensive than another's.
+FAST_SEARCH_TIME_LIMIT_SEC: float = 0.025
+
 
 # ---------------------------------------------------------------------------
 # Expectimax / Star1 pruning

@@ -12,22 +12,19 @@ import random
 from typing import Any
 
 from engine.game import Game
-from games.four_in_a_row.state import EMPTY, FourInARowState
+from games.four_in_a_row.state import FourInARowState
 
 
 def _winning_columns(state: FourInARowState, player_id: int, actions: list[int]) -> set[int]:
-    cell = player_id + 1
     wins: set[int] = set()
+    player_mask = state.player_mask(player_id)
     for col in actions:
         row = state.drop_row(col)
         if row < 0:
             continue
-        state.grid[row][col] = cell
-        try:
-            if state._has_win_at(row, col):
-                wins.add(col)
-        finally:
-            state.grid[row][col] = EMPTY
+        bit = 1 << state._bit_index(row, col)
+        if state._mask_has_win(player_mask | bit):
+            wins.add(col)
     return wins
 
 

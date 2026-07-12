@@ -20,7 +20,7 @@ SCORING_SUITES: dict[str, ScoringSuite] = {
     "promotion": ScoringSuite(
         name="promotion",
         games_per_opponent=4,
-        default_opponents=("heuristic", "heuristic_tuned"),
+        default_opponents=("heuristic",),
         min_avg_reward=0.5,
     ),
     "rl_4ir": ScoringSuite(
@@ -28,7 +28,6 @@ SCORING_SUITES: dict[str, ScoringSuite] = {
         games_per_opponent=1,
         default_opponents=(
             "heuristic",
-            "heuristic_tuned",
             "mcts_trunc_8_fast",
             "alphabeta",
         ),
@@ -62,9 +61,7 @@ def override_suite(
         opening_suite=opening_suite if opening_suite is not None else suite.opening_suite,
         opening_limit=opening_limit if opening_limit is not None else suite.opening_limit,
         games_per_opponent=(
-            games_per_opponent
-            if games_per_opponent is not None
-            else suite.games_per_opponent
+            games_per_opponent if games_per_opponent is not None else suite.games_per_opponent
         ),
     )
 
@@ -76,8 +73,7 @@ def build_scoring_cases(game_key: str, suite: ScoringSuite) -> list[ScoringCase]
         raise ValueError("games_per_opponent must be >= 1")
     if suite.opening_suite is None:
         return [
-            ScoringCase(index=idx, key=f"seed_{idx:04d}")
-            for idx in range(suite.games_per_opponent)
+            ScoringCase(index=idx, key=f"seed_{idx:04d}") for idx in range(suite.games_per_opponent)
         ]
     if game_key != "four_in_a_row":
         raise ValueError("opening suites are currently implemented for four_in_a_row only")
@@ -94,9 +90,7 @@ def build_scoring_cases(game_key: str, suite: ScoringSuite) -> list[ScoringCase]
     for repeat_idx in range(suite.games_per_opponent):
         for opening in openings:
             key = (
-                opening.key
-                if suite.games_per_opponent == 1
-                else f"{opening.key}#r{repeat_idx + 1}"
+                opening.key if suite.games_per_opponent == 1 else f"{opening.key}#r{repeat_idx + 1}"
             )
             cases.append(
                 ScoringCase(

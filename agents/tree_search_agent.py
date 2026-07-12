@@ -138,10 +138,8 @@ class MinimaxAgent(_StatsMixin, Agent):
 class AlphaBetaAgent(_StatsMixin, Agent):
     """Agent that uses Alpha-Beta pruning search to select actions.
 
-    ``sampling`` controls chance-node bucketing + progressive sparse
-    sampling. ``None`` uses the *bucketed* chance list when the game
-    exposes ``chance_outcomes_bucketed`` (session-4 default) or the
-    exact distribution otherwise. Pass an explicit
+    ``sampling`` controls chance-node abstraction + progressive sparse
+    sampling. ``None`` uses the exact chance distribution. Pass an explicit
     :class:`ChanceSampling` to also enable sparse sampling (e.g.
     ``ChanceSampling(max_samples=8, full_above_depth=2)`` for
     approximate deep-node evaluation).
@@ -225,8 +223,10 @@ class AlphaBetaAgent(_StatsMixin, Agent):
 
 def _chance_outcome_mode(sampling: ChanceSampling | None) -> str:
     if sampling is None:
-        return "bucketed"
-    return "bucketed_sparse_sampled"
+        return "exact"
+    if sampling.max_samples is not None and sampling.max_samples > 0:
+        return f"{sampling.outcome_mode}_sparse_sampled"
+    return sampling.outcome_mode
 
 
 def _leaf_value_source(evaluator: Callable | None) -> str:

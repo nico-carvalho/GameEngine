@@ -56,6 +56,7 @@ def _assert_json_serialisable(payload) -> None:
 # 4 in a Row
 # ---------------------------------------------------------------------------
 
+
 class TestFourInARowView:
     def _setup(self):
         game = FourInARowGame()
@@ -105,6 +106,7 @@ class TestFourInARowView:
 # ---------------------------------------------------------------------------
 # Schotten Totten
 # ---------------------------------------------------------------------------
+
 
 class TestSchottenTottenView:
     def _setup(self):
@@ -164,12 +166,15 @@ class TestSchottenTottenView:
 # Kingdomino
 # ---------------------------------------------------------------------------
 
+
 class TestKingdominoView:
     def _setup(self):
         game = KingdominoGame(num_players=2, seed=7)
         state = game.initial_state()
         _roll_state_until(
-            game, state, 200,
+            game,
+            state,
+            200,
             lambda s: not game.is_chance_node(s),
         )
         return game, state, KingdominoView()
@@ -210,12 +215,15 @@ class TestKingdominoView:
 # Odin
 # ---------------------------------------------------------------------------
 
+
 class TestOdinView:
     def _setup(self):
         game = OdinGame(num_players=3, seed=11)
         state = game.initial_state()
         _roll_state_until(
-            game, state, 200,
+            game,
+            state,
+            200,
             lambda s: not game.is_chance_node(s),
         )
         return game, state, OdinView()
@@ -258,6 +266,7 @@ class TestOdinView:
 # Session smoke test
 # ---------------------------------------------------------------------------
 
+
 def test_build_session_roundtrip():
     from interface.game_session import build_session
 
@@ -277,8 +286,7 @@ def test_build_session_roundtrip():
 def _odin_viewer_cards(payload):
     viewer = [h for h in payload["render_data"]["hands"] if h["is_viewer"]][0]
     return viewer["player_id"], [
-        (card["value"], card["color_index"])
-        for card in viewer.get("cards", [])
+        (card["value"], card["color_index"]) for card in viewer.get("cards", [])
     ]
 
 
@@ -334,7 +342,7 @@ def test_odin_model_only_seats_keep_distinct_observations():
 
     session = build_session(
         "odin",
-        ["random", "heuristic", "heuristic_tuned"],
+        ["random", "heuristic", "is_puct_fast"],
         seed=19,
     )
 
@@ -342,10 +350,7 @@ def test_odin_model_only_seats_keep_distinct_observations():
     assert all(agent.handles_imperfect_information for agent in session.agents)
     assert len({tuple(hand) for hand in session.state.hands}) == 3
 
-    observations = [
-        tuple(session.game.observation(session.state, pid)["hand"])
-        for pid in range(3)
-    ]
+    observations = [tuple(session.game.observation(session.state, pid)["hand"]) for pid in range(3)]
     assert len(set(observations)) == 3
 
 
@@ -365,9 +370,7 @@ def test_kingdomino_all_human_view_tracks_current_player_without_hidden_hands():
         assert payload["viewer_pid"] == pid
         assert data["viewer_pid"] == pid
         assert set(data["boards"].keys()) == {"0", "1", "2"}
-        assert {
-            board["player_id"] for board in data["boards"].values()
-        } == {0, 1, 2}
+        assert {board["player_id"] for board in data["boards"].values()} == {0, 1, 2}
 
 
 def test_registry_manifest_is_serializable():
@@ -377,9 +380,21 @@ def test_registry_manifest_is_serializable():
     agents = list_agents_manifest()
     _assert_json_serialisable(games)
     _assert_json_serialisable(agents)
-    rl = next(agent for agent in agents if agent["key"] == "rl")
-    assert rl["supported_games"] == ["four_in_a_row"]
-    kd_d30 = next(agent for agent in agents if agent["key"] == "kingdomino_mcts_trunc_30")
-    assert kd_d30["supported_games"] == ["kingdomino"]
-    assert all(agent["key"] != "mcts_trunc_16_strong" for agent in agents)
-    assert all(agent["key"] != "odin_is_puct_pruned_fast" for agent in agents)
+    assert {agent["key"] for agent in agents} == {
+        "human",
+        "random",
+        "heuristic",
+        "mcts",
+        "mcts_trunc_8_fast",
+        "alphabeta",
+        "belief_alphabeta",
+        "is_puct",
+        "is_puct_fast",
+    }
+
+
+def test_interface_rejects_removed_agent_key():
+    from interface.game_session import build_session
+
+    with pytest.raises(KeyError, match="Unknown agent"):
+        build_session("odin", ["rl", "random"], seed=1)

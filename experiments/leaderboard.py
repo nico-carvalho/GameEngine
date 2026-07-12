@@ -138,8 +138,12 @@ class EloLeaderboard:
             e0 = 1.0 / (1.0 + 10.0 ** ((r1.elo - r0.elo) / 400.0))
             e1 = 1.0 - e0
 
-            s0 = match.rewards.get(0, 0.5)
-            s1 = match.rewards.get(1, 0.5)
+            if match.winner == 0:
+                s0, s1 = 1.0, 0.0
+            elif match.winner == 1:
+                s0, s1 = 0.0, 1.0
+            else:
+                s0, s1 = 0.5, 0.5
 
             r0.elo += self.k_factor * (s0 - e0)
             r1.elo += self.k_factor * (s1 - e1)

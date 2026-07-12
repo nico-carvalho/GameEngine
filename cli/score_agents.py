@@ -33,7 +33,7 @@ def main() -> None:
     parser.add_argument(
         "--include-diagnostics",
         action="store_true",
-        help="Allow diagnostic-only model keys such as rl_tactical_guarded.",
+        help="Reserved compatibility flag; no diagnostic models are exposed.",
     )
     parser.add_argument(
         "--suite",
@@ -105,10 +105,7 @@ def main() -> None:
         f"top={scorecard.top_reward_rate:.1%} "
         f"clean={scorecard.clean_game_rate:.1%}"
     )
-    print(
-        f"Latency avg={scorecard.avg_decision_ms:.1f}ms "
-        f"p95={scorecard.p95_decision_ms:.1f}ms"
-    )
+    print(f"Latency avg={scorecard.avg_decision_ms:.1f}ms p95={scorecard.p95_decision_ms:.1f}ms")
     print(f"Gates: {'PASS' if scorecard.passed else 'FAIL'}")
     for gate in scorecard.gates:
         value = "n/a" if gate.value is None else f"{gate.value:.3f}"

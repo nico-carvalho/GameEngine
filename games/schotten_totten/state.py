@@ -700,6 +700,18 @@ def _completion_can_beat_mask(
         return o_power > player_power or (o_power == player_power and o_sum > player_sum)
 
     if len(opp_key) + needed == CARDS_PER_SIDE:
+        # With no opposing cards, materialising and sorting every one of the
+        # 24,804 theoretical triples creates a large first-claim latency. Scan
+        # only publicly available triples and stop at the first refutation.
+        if not opp_key:
+            unrevealed_key = _mask_to_card_keys(unrevealed_mask)
+            for full_key in combinations(unrevealed_key, CARDS_PER_SIDE):
+                o_power, o_sum = combination_power(full_key)
+                if o_power > player_power or (
+                    o_power == player_power and o_sum > player_sum
+                ):
+                    return True
+            return False
         for power, card_sum, missing_mask in _completion_candidates(opp_key):
             if power < player_power or (power == player_power and card_sum <= player_sum):
                 break
@@ -739,41 +751,36 @@ def _mask_to_card_keys(mask: int) -> Tuple[Tuple[int, str], ...]:
     return tuple(card_key for card_key in ALL_CARD_KEYS if mask & CARD_KEY_TO_BIT[card_key])
 
 
-@lru_cache(maxsize=2048)
+@lru_cache(maxsize=256)
 def _completion_candidates(
     opp_key: Tuple[Tuple[int, str], ...],
 ) -> Tuple[CompletionCandidate, ...]:
-    """Exact full-side completions containing ``opp_key``, best first."""
+    """Exact full-side completions containing ``opp_key``, best first.
 
-    return _completion_candidate_index().get(opp_key, ())
-
-
-@lru_cache(maxsize=1)
-def _completion_candidate_index() -> Dict[
-    Tuple[Tuple[int, str], ...],
-    Tuple[CompletionCandidate, ...],
-]:
-    """Build an exact completion index for every public partial side.
-
-    A candidate stores ``(rank, sum, missing_mask)`` for a legal full
-    3-card side. Runtime claim proof then only scans candidates that can
-    beat the claimed side, checking public availability with one bitmask.
+    Build only the requested partial side. The former global index eagerly
+    expanded every partial of all 24,804 three-card combinations on the first
+    claim proof, creating a large first-turn latency and permanent dictionary.
+    Claim checks repeatedly use a small set of public partials, so this lazy
+    LRU has the same exact answers with much lower startup and memory cost.
     """
 
-    index: Dict[Tuple[Tuple[int, str], ...], List[CompletionCandidate]] = {}
-    for raw_full_key in combinations(ALL_CARD_KEYS, CARDS_PER_SIDE):
-        full_key = tuple(sorted(raw_full_key))
-        power, card_sum = combination_power(full_key)
-        full_mask = _cards_mask(full_key)
-        for partial_size in range(CARDS_PER_SIDE):
-            for partial_key in combinations(full_key, partial_size):
-                partial_mask = _cards_mask(partial_key)
-                missing_mask = full_mask & ~partial_mask
-                index.setdefault(partial_key, []).append((power, card_sum, missing_mask))
+    needed = CARDS_PER_SIDE - len(opp_key)
+    if needed < 0:
+        return ()
+    if needed == 0:
+        power, card_sum = combination_power(opp_key)
+        return ((power, card_sum, 0),)
 
-    return {
-        partial_key: tuple(
-            sorted(candidates, key=lambda item: (item[0], item[1]), reverse=True)
-        )
-        for partial_key, candidates in index.items()
-    }
+    occupied = set(opp_key)
+    available = tuple(card for card in ALL_CARD_KEYS if card not in occupied)
+    candidates: List[CompletionCandidate] = []
+    for missing in combinations(available, needed):
+        full_key = opp_key
+        missing_mask = 0
+        for card_key in missing:
+            full_key = append_card_tuple_to_key(full_key, card_key)
+            missing_mask |= CARD_KEY_TO_BIT[card_key]
+        power, card_sum = combination_power(full_key)
+        candidates.append((power, card_sum, missing_mask))
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return tuple(candidates)

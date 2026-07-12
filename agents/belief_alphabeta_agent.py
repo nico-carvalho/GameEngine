@@ -16,8 +16,8 @@ from typing import Any
 
 from agents.base import Agent, SearchStats
 from algorithms.minimax.search import ChanceSampling, alphabeta_root_scores
-from algorithms.search_result import ActionScore, SearchResult
 from algorithms.search_metadata import search_metadata
+from algorithms.search_result import ActionScore, SearchResult
 from engine.action_policy import select_actions
 from engine.game import Game, GameType
 
@@ -122,6 +122,7 @@ class BeliefAlphaBetaAgent(Agent):
         }
         node_count = 0
         samples_used = 0
+        inner_search_mode = "alphabeta"
 
         for sample in belief.samples(effective_num_worlds, self._rng):
             world = sample.state
@@ -137,6 +138,7 @@ class BeliefAlphaBetaAgent(Agent):
             )
             node_count += result.node_count
             samples_used += 1
+            inner_search_mode = str(result.metadata.get("search_mode", inner_search_mode))
 
             for action in legal:
                 score = result.action_scores.get(action)
@@ -193,6 +195,8 @@ class BeliefAlphaBetaAgent(Agent):
                 effective_num_worlds=effective_num_worlds,
                 risk_lambda=self.risk_lambda,
                 samples_used=samples_used,
+                inner_search_mode=inner_search_mode,
+                maxn_beam_width=game.recommended_maxn_beam_width(),
                 action_means=means,
                 action_stds=stds,
                 chance_outcome_mode=_chance_outcome_mode(self.sampling),
@@ -260,8 +264,10 @@ class BeliefAlphaBetaAgent(Agent):
 
 def _chance_outcome_mode(sampling: ChanceSampling | None) -> str:
     if sampling is None:
-        return "bucketed"
-    return "bucketed_sparse_sampled"
+        return "exact"
+    if sampling.max_samples is not None and sampling.max_samples > 0:
+        return f"{sampling.outcome_mode}_sparse_sampled"
+    return sampling.outcome_mode
 
 
 def _leaf_value_source(evaluator: Callable | None) -> str:

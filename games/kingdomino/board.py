@@ -54,6 +54,9 @@ class Board:
         self._origin_candidates_cache: Optional[
             Dict[Tuple[int, int, int, int], Set[Tuple[int, int]]]
         ] = None
+        self._half_quality_cache: Dict[Tuple[int, int, int, int], float] = {}
+        self._placement_quality_cache: Dict[Tuple[int, ...], float] = {}
+        self._symmetry_indices_cache: Optional[Tuple[int, ...]] = None
 
         # Place castle
         castle = TileHalf(Terrain.CASTLE, 0)
@@ -91,6 +94,9 @@ class Board:
         self._domains_cache = None
         self._terrain_adjacent_cache = None
         self._origin_candidates_cache = None
+        self._half_quality_cache.clear()
+        self._placement_quality_cache.clear()
+        self._symmetry_indices_cache = None
         for px, py, half in tile.get_positions(x, y):
             self.grid[(px, py)] = PlacedHalf(half, tile.tile_id)
             self.min_x = min(self.min_x, px)
@@ -210,6 +216,19 @@ class Board:
         h0_crowns: int,
         h1_crowns: int,
     ) -> float:
+        cache_key = (
+            x,
+            y,
+            dx,
+            dy,
+            h0_terrain,
+            h1_terrain,
+            h0_crowns,
+            h1_crowns,
+        )
+        cached = self._placement_quality_cache.get(cache_key)
+        if cached is not None:
+            return cached
         x2, y2 = x + dx, y + dy
         width = max(x, x2, self.max_x) - min(x, x2, self.min_x) + 1
         height = max(y, y2, self.max_y) - min(y, y2, self.min_y) + 1
@@ -220,9 +239,14 @@ class Board:
             score += 0.25
         score -= 0.035 * (width * height)
         score -= 0.015 * (abs(x) + abs(y) + abs(x2) + abs(y2))
+        self._placement_quality_cache[cache_key] = score
         return score
 
     def _half_quality(self, x: int, y: int, terrain: int, crowns: int) -> float:
+        cache_key = (x, y, terrain, crowns)
+        cached = self._half_quality_cache.get(cache_key)
+        if cached is not None:
+            return cached
         matches = 0
         neighbor_crowns = 0
         grid = self.grid
@@ -234,7 +258,9 @@ class Board:
             if terrain == _CASTLE_IDX or nb_terrain == _CASTLE_IDX or nb_terrain == terrain:
                 matches += 1
                 neighbor_crowns += nb.half.crowns
-        return matches * (0.35 + 0.18 * crowns) + 0.25 * neighbor_crowns
+        quality = matches * (0.35 + 0.18 * crowns) + 0.25 * neighbor_crowns
+        self._half_quality_cache[cache_key] = quality
+        return quality
 
     def _candidate_origins_for_skeleton(
         self,
@@ -292,6 +318,25 @@ class Board:
                     adjacent[_CASTLE_IDX].add((nx, ny))
         return adjacent
 
+    def symmetry_indices(self) -> Tuple[int, ...]:
+        """Dihedral transforms that leave this labelled board unchanged."""
+        if self._symmetry_indices_cache is not None:
+            return self._symmetry_indices_cache
+        labelled = {
+            (x, y, int(cell.half.terrain), cell.half.crowns)
+            for (x, y), cell in self.grid.items()
+        }
+        valid: List[int] = []
+        for index in range(8):
+            transformed = {
+                (*_coordinate_variants(x, y)[index], terrain, crowns)
+                for x, y, terrain, crowns in labelled
+            }
+            if transformed == labelled:
+                valid.append(index)
+        self._symmetry_indices_cache = tuple(valid)
+        return self._symmetry_indices_cache
+
     @property
     def is_complete(self) -> bool:
         return len(self.discarded_tiles) == 0
@@ -311,6 +356,9 @@ class Board:
         self._domains_cache = None
         self._terrain_adjacent_cache = None
         self._origin_candidates_cache = None
+        self._half_quality_cache.clear()
+        self._placement_quality_cache.clear()
+        self._symmetry_indices_cache = None
         for pos in positions:
             self.grid.pop(pos, None)
 
@@ -333,6 +381,9 @@ class Board:
         b._domains_cache = self._domains_cache
         b._terrain_adjacent_cache = self._terrain_adjacent_cache
         b._origin_candidates_cache = self._origin_candidates_cache
+        b._half_quality_cache = dict(self._half_quality_cache)
+        b._placement_quality_cache = dict(self._placement_quality_cache)
+        b._symmetry_indices_cache = self._symmetry_indices_cache
         return b
 
     def render(self) -> str:
@@ -379,6 +430,13 @@ def _placement_skeletons(tile: Tile) -> Tuple[PlacementSkeleton, ...]:
     cached = tuple(skeletons)
     _PLACEMENT_SKELETON_CACHE[key] = cached
     return cached
+
+
+def _coordinate_variants(x: int, y: int) -> Tuple[Tuple[int, int], ...]:
+    return (
+        (x, y), (-x, y), (x, -y), (-x, -y),
+        (y, x), (-y, x), (y, -x), (-y, -x),
+    )
 
 
 def _insert_top_placement(

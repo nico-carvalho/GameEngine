@@ -35,14 +35,16 @@ At chance nodes, search computes expected value over chance outcomes.
 Available tools:
 
 - `chance_outcomes(state)`: exact distribution.
-- `chance_outcomes_bucketed(state)`: exact merge of equivalent outcomes when a
-  game can justify it.
-- `ChanceSampling(max_samples=K)`: optional approximate sparse sampling.
+- `chance_outcomes_bucketed(state)`: optional representative abstraction; it
+  is never selected by stable defaults.
+- `ChanceSampling(max_samples=K, outcome_mode="exact")`: exact outcomes with
+  optional approximate sparse sampling. Set `outcome_mode="bucketed"` only for
+  an explicitly approximate experiment.
 - Star1 pruning: exact alpha/beta bounds across chance outcomes when variance
   allows pruning.
 
-Bucketing is preferred when it is exact. Sparse sampling is optional and should
-be treated as approximate.
+Exact chance distributions are the default. Bucketing and sparse sampling are
+both explicit approximation choices and must be labeled in search metadata.
 
 ## Move Ordering
 
@@ -55,6 +57,10 @@ Games can override it for cheaper pruning:
 | Schotten Totten | Claims before plays, stronger frontier/card ordering. |
 | Kingdomino | Draft/placement ordering by tile and board position. |
 | Odin | Stronger plays before pass/keep. |
+
+The transposition table stores exact, lower-bound, and upper-bound entries plus
+the principal-variation action. Symmetry-aware games convert that action to and
+from canonical orientation before it is used for ordering.
 
 ## Evaluator
 
@@ -115,11 +121,12 @@ metadata surface.
 | Deterministic small branching | AlphaBeta depth 4-6 is practical. |
 | Dense chance games | Use lower depth, bucketing, or MCTS. |
 | Hidden-information games | Use determinization/belief search wrappers. |
-| N-player games | MaxN works but no AlphaBeta pruning; expect high cost. |
+| N-player/general-sum games | MaxN semantics with the game-recommended recursive beam width. |
 
 ## Limitations
 
-- MaxN does not use Star1 pruning.
+- MaxN does not use AlphaBeta/Star1 pruning. Kingdomino and Odin therefore
+  report `maxn_beam` explicitly; the beam is an intentional approximation.
 - Sparse sampling is approximate.
 - Low-variance chance outcomes do not prune much.
 - AlphaBeta strength depends heavily on heuristic quality.

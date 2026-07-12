@@ -22,11 +22,9 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from agents.base import Agent
-from agents.defaults import INTERACTIVE
+from agents.defaults import INTERACTIVE, make_alphabeta, make_mcts
 from agents.defaults import create_agent as _create_framework_agent
-from agents.defaults import make_alphabeta, make_mcts
-from agents.is_puct_agent import InformationSetPUCTAgent
-from agents.mcts_agent import MCTSAgent
+from agents.model_catalog import MODEL_CATALOG
 from engine.action_policy import ActionPolicyMode
 from engine.game import Game
 from games import registry as game_catalog
@@ -84,9 +82,7 @@ class GameSpec:
         """
         filtered_options: dict[str, Any] | None = None
         if options:
-            filtered_options = {
-                k: v for k, v in options.items() if k in self.options_schema
-            }
+            filtered_options = {k: v for k, v in options.items() if k in self.options_schema}
         return self.core_spec.instantiate(
             num_players=num_players,
             seed=seed,
@@ -121,6 +117,7 @@ def _interactive_agent_factory(kind: str) -> Callable[[Game, str], Agent]:
     The web shell is always in "human is waiting" mode, so it uses
     the interactive profile (higher MCTS budget, larger PIMC ensemble).
     """
+
     def _factory(game: Game, label: str) -> Agent:
         if game.name == "Solitaire" and kind == "alphabeta":
             return make_alphabeta(
@@ -137,38 +134,7 @@ def _interactive_agent_factory(kind: str) -> Callable[[Game, str], Agent]:
                 use_game_rollout_policy=False,
             )
         return _create_framework_agent(kind, game=game, label=label, profile=INTERACTIVE)
-    return _factory
 
-
-def _is_puct_factory(
-    *,
-    iterations: int,
-    rollout_truncation_depth: int,
-    c_puct: float = 1.0,
-) -> Callable[[Game, str], Agent]:
-    def _factory(game: Game, label: str) -> Agent:
-        return InformationSetPUCTAgent(
-            iterations=iterations,
-            rollout_truncation_depth=rollout_truncation_depth,
-            c_puct=c_puct,
-            label=label,
-        )
-    return _factory
-
-
-def _mcts_trunc_factory(
-    *,
-    iterations: int,
-    rollout_truncation_depth: int,
-    reuse_tree: bool = True,
-) -> Callable[[Game, str], Agent]:
-    def _factory(game: Game, label: str) -> Agent:
-        return MCTSAgent(
-            iterations=iterations,
-            rollout_truncation_depth=rollout_truncation_depth,
-            reuse_tree=reuse_tree,
-            label=label,
-        )
     return _factory
 
 
@@ -176,68 +142,23 @@ DEFAULT_AGENTS: dict[str, AgentSpec] = {
     "human": AgentSpec("human", "Human", None),
     "random": AgentSpec("random", "Random", _interactive_agent_factory("random")),
     "heuristic": AgentSpec("heuristic", "Heuristic", _interactive_agent_factory("heuristic")),
-    "heuristic_tuned": AgentSpec(
-        "heuristic_tuned",
-        "Tuned Heuristic",
-        _interactive_agent_factory("heuristic_tuned"),
-    ),
     "mcts": AgentSpec("mcts", "MCTS", _interactive_agent_factory("mcts")),
-    "is_puct": AgentSpec("is_puct", "IS-PUCT", _interactive_agent_factory("is_puct")),
+    "mcts_trunc_8_fast": AgentSpec(
+        "mcts_trunc_8_fast",
+        "Optimised MCTS (MCTS-Trunc-8)",
+        _interactive_agent_factory("mcts_trunc_8_fast"),
+    ),
     "alphabeta": AgentSpec("alphabeta", "Alpha-Beta", _interactive_agent_factory("alphabeta")),
     "belief_alphabeta": AgentSpec(
         "belief_alphabeta",
         "Belief Alpha-Beta",
         _interactive_agent_factory("belief_alphabeta"),
     ),
-    "st_is_puct_pg": AgentSpec(
-        "st_is_puct_pg",
-        "ST IS-PUCT-PG",
-        _is_puct_factory(iterations=100, rollout_truncation_depth=12),
-        supported_games=("schotten_totten",),
-    ),
-    "mcts_trunc_8_fast": AgentSpec(
-        "mcts_trunc_8_fast",
-        "MCTS-Trunc-8 Fast",
-        _mcts_trunc_factory(iterations=INTERACTIVE.mcts_iterations, rollout_truncation_depth=8),
-    ),
-    "mcts_trunc_30_long": AgentSpec(
-        "mcts_trunc_30_long",
-        "MCTS-Trunc-30 Long",
-        _mcts_trunc_factory(iterations=INTERACTIVE.mcts_iterations, rollout_truncation_depth=30),
-    ),
+    "is_puct": AgentSpec("is_puct", "IS-PUCT", _interactive_agent_factory("is_puct")),
     "is_puct_fast": AgentSpec(
         "is_puct_fast",
-        "IS-PUCT Fast",
-        _is_puct_factory(iterations=100, rollout_truncation_depth=-1),
-    ),
-    "is_puct_strong": AgentSpec(
-        "is_puct_strong",
-        "IS-PUCT Strong",
-        _is_puct_factory(iterations=150, rollout_truncation_depth=-1),
-    ),
-    "kingdomino_mcts_trunc_8": AgentSpec(
-        "kingdomino_mcts_trunc_8",
-        "Kingdomino MCTS-Trunc-8",
-        _mcts_trunc_factory(iterations=150, rollout_truncation_depth=8),
-        supported_games=("kingdomino",),
-    ),
-    "kingdomino_mcts_trunc_30": AgentSpec(
-        "kingdomino_mcts_trunc_30",
-        "Kingdomino MCTS-Trunc-30",
-        _mcts_trunc_factory(iterations=150, rollout_truncation_depth=30),
-        supported_games=("kingdomino",),
-    ),
-    "kingdomino_is_puct_strong": AgentSpec(
-        "kingdomino_is_puct_strong",
-        "Kingdomino IS-PUCT Strong",
-        _is_puct_factory(iterations=100, rollout_truncation_depth=-1),
-        supported_games=("kingdomino",),
-    ),
-    "rl": AgentSpec(
-        "rl",
-        "RL",
-        _interactive_agent_factory("rl"),
-        supported_games=("four_in_a_row",),
+        "Optimised IS-PUCT (IS-PUCT-Fast)",
+        _interactive_agent_factory("is_puct_fast"),
     ),
 }
 
@@ -323,6 +244,15 @@ def list_agents_manifest() -> list[dict[str, Any]]:
             "display_name": spec.display_name,
             "is_human": spec.is_human,
             "supported_games": list(spec.supported_games) if spec.supported_games else None,
+            "experimental": MODEL_CATALOG.get(spec.key).experimental
+            if spec.key in MODEL_CATALOG
+            else False,
+            "diagnostic": MODEL_CATALOG.get(spec.key).diagnostic
+            if spec.key in MODEL_CATALOG
+            else False,
+            "deprecated": MODEL_CATALOG.get(spec.key).deprecated
+            if spec.key in MODEL_CATALOG
+            else False,
         }
         for spec in DEFAULT_AGENTS.values()
     ]

@@ -56,11 +56,12 @@ class MCTSAgent(Agent):
         rollout_truncation_depth: int = 0,
         reuse_tree: bool = False,
         allow_imperfect_reuse: bool = False,
-        progressive_widening: bool = False,
-        chance_outcome_mode: str = "bucketed",
+        progressive_widening: bool | None = None,
+        chance_outcome_mode: str = "exact",
         action_policy_mode: str = ActionPolicyMode.GUARDED,
         rollout_action_policy_mode: str | None = None,
         use_game_rollout_policy: bool = True,
+        adaptive_stopping: bool = False,
         seed: int | None = None,
         label: str | None = None,
     ) -> None:
@@ -73,15 +74,17 @@ class MCTSAgent(Agent):
             value_fn=value_fn,
             max_rollout_depth=max_rollout_depth,
             rollout_truncation_depth=rollout_truncation_depth,
-            progressive_widening=progressive_widening,
+            progressive_widening=bool(progressive_widening),
             chance_outcome_mode=chance_outcome_mode,
             action_policy_mode=action_policy_mode,
             rollout_action_policy_mode=rollout_action_policy_mode,
             use_game_rollout_policy=use_game_rollout_policy,
+            adaptive_stopping=adaptive_stopping,
             seed=seed,
         )
         self.iterations = iterations
         self.action_policy_mode = action_policy_mode
+        self.progressive_widening = progressive_widening
         self.reuse_tree = reuse_tree
         self.allow_imperfect_reuse = allow_imperfect_reuse
         self._state_index: dict[Any, MCTSNode] | None = None
@@ -112,6 +115,11 @@ class MCTSAgent(Agent):
     def select_action(self, game: Game, state: Any) -> Any:
         import time
         t0 = time.perf_counter()
+        self.search.progressive_widening = (
+            game.recommended_progressive_widening()
+            if self.progressive_widening is None
+            else self.progressive_widening
+        )
 
         if not self._check_tree_reuse_allowed(game):
             result = self.search.search_result(game, state)
@@ -121,7 +129,7 @@ class MCTSAgent(Agent):
         # Tree reuse path: index states during each search, then on the
         # next call look up the current state's key in the index to
         # retrieve the subtree already built at that node.
-        key = game.state_key(state)
+        key = game.tree_reuse_key(state)
         initial_root: MCTSNode | None = None
         if self._state_index is not None and key is not None:
             initial_root = self._state_index.get(key)

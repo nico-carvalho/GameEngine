@@ -12,7 +12,6 @@ from games.four_in_a_row.state import (
     DEFAULT_COLS,
     DEFAULT_CONNECT,
     DEFAULT_ROWS,
-    EMPTY,
     FourInARowState,
     UndoToken,
 )
@@ -128,6 +127,18 @@ class FourInARowGame(Game[FourInARowState, int]):
             1: heuristic_to_reward(-h0),
         }
 
+    def mcts_rollout_extension(self, state: FourInARowState, base_depth: int) -> int:
+        del base_depth
+        remaining = state.rows * state.cols - state._move_count
+        if remaining <= 4:
+            return remaining
+        current = state.current
+        if self._winning_columns_for_player(state, current) or self._winning_columns_for_player(
+            state, 1 - current
+        ):
+            return 2
+        return 0
+
     def _winning_columns_for_player(
         self,
         state: FourInARowState,
@@ -137,20 +148,15 @@ class FourInARowGame(Game[FourInARowState, int]):
 
         if state.is_over:
             return set()
-        cell = player_id + 1
         wins: set[int] = set()
+        player_mask = state.player_mask(player_id)
         for col in range(state.cols):
-            if state.grid[0][col] != EMPTY:
-                continue
             row = state.drop_row(col)
             if row < 0:
                 continue
-            state.grid[row][col] = cell
-            try:
-                if state._has_win_at(row, col):
-                    wins.add(col)
-            finally:
-                state.grid[row][col] = EMPTY
+            bit = 1 << state._bit_index(row, col)
+            if state._mask_has_win(player_mask | bit):
+                wins.add(col)
         return wins
 
     def policy_priors(
@@ -316,18 +322,41 @@ class FourInARowGame(Game[FourInARowState, int]):
     def state_key(
         self, state: FourInARowState
     ) -> tuple[int, int, int, int, bool] | None:
-        p0_mask = 0
-        p1_mask = 0
-        bit = 1
-        for row in state.grid:
-            for value in row:
-                if value == 1:
-                    p0_mask |= bit
-                elif value == 2:
-                    p1_mask |= bit
-                bit <<= 1
+        p0_mask = state.player_mask(0)
+        p1_mask = state.player_mask(1)
+        reflected = (state.mirrored_mask(p0_mask), state.mirrored_mask(p1_mask))
+        p0_mask, p1_mask = min((p0_mask, p1_mask), reflected)
         winner = -1 if state.winner is None else state.winner
+        # A Game instance has fixed dimensions/connect length, so including
+        # them would only enlarge every search-table key.
         return (p0_mask, p1_mask, state.current, winner, state.is_draw)
+
+    def _state_key_is_reflected(self, state: FourInARowState) -> bool:
+        masks = (state.player_mask(0), state.player_mask(1))
+        reflected = (state.mirrored_mask(masks[0]), state.mirrored_mask(masks[1]))
+        return reflected < masks
+
+    def tree_reuse_key(
+        self, state: FourInARowState
+    ) -> tuple[int, int, int, int, bool]:
+        winner = -1 if state.winner is None else state.winner
+        return (
+            state.player_mask(0),
+            state.player_mask(1),
+            state.current,
+            winner,
+            state.is_draw,
+        )
+
+    def transposition_action_to_canonical(
+        self, state: FourInARowState, action: int
+    ) -> int:
+        return state.cols - 1 - action if self._state_key_is_reflected(state) else action
+
+    def transposition_action_from_canonical(
+        self, state: FourInARowState, action: int
+    ) -> int:
+        return state.cols - 1 - action if self._state_key_is_reflected(state) else action
 
     def information_state_key(
         self,

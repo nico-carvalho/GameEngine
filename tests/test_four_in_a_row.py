@@ -171,6 +171,28 @@ class TestHeuristicAndSearchHooks:
         state.apply_move(3)
         assert game.state_key(state) != before
 
+    def test_state_key_canonicalizes_horizontal_reflection(self):
+        game = FourInARowGame()
+        left = game.initial_state()
+        right = game.initial_state()
+        _play(left, [0, 1, 0, 2, 3])
+        _play(right, [6, 5, 6, 4, 3])
+
+        assert game.state_key(left) == game.state_key(right)
+        assert game.tree_reuse_key(left) != game.tree_reuse_key(right)
+        assert game.transposition_action_to_canonical(
+            left, 0
+        ) == game.transposition_action_to_canonical(right, 6)
+
+    def test_incremental_bitboards_restore_after_undo(self):
+        game = FourInARowGame()
+        state = game.initial_state()
+        before = (state.player_mask(0), state.player_mask(1), list(state._heights))
+        undo = state.apply_move(3)
+        state.undo_move(undo)
+
+        assert (state.player_mask(0), state.player_mask(1), state._heights) == before
+
     def test_information_state_key_uses_compact_perfect_info_key(self):
         game = FourInARowGame()
         state = game.initial_state()

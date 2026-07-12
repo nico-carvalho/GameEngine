@@ -192,3 +192,35 @@ class TestEloLeaderboard:
         games = self.lb.list_games()
         assert "odin" in games
         assert "schotten_totten" in games
+
+    def test_general_sum_rewards_do_not_create_elo_on_both_sides(self):
+        match = MatchResult(
+            game_name="kingdomino",
+            rewards={0: 1.0, 1: 0.8},
+            num_turns=10,
+            agent_labels={0: "AgentA", 1: "AgentB"},
+        )
+        self.lb.update_from_match("kingdomino", match)
+        ratings = self.lb.get_ratings("kingdomino")
+
+        assert ratings["AgentA"].elo > 1500.0
+        assert ratings["AgentB"].elo < 1500.0
+        assert ratings["AgentA"].elo + ratings["AgentB"].elo == pytest.approx(3000.0)
+
+
+def test_multiplayer_tournament_rotates_all_competitors_through_seats():
+    from agents.random_agent import RandomAgent
+    from experiments.tournament import Tournament
+    from games.kingdomino.game import KingdominoGame
+
+    tournament = Tournament(
+        KingdominoGame(num_players=3, seed=1),
+        {label: RandomAgent(seed=i) for i, label in enumerate("ABCD")},
+        verbose=False,
+    )
+    matchups = tournament._generate_matchups(list("ABCD"), 3)
+
+    assert len(matchups) == 24
+    assert {tuple(matchup) for matchup in matchups} == set(
+        __import__("itertools").permutations("ABCD", 3)
+    )

@@ -28,6 +28,7 @@ class Individual:
     fitness: float = 0.0
     games_played: int = 0
     wins: int = 0
+    report: Any = None
 
     def mutate(self, mutation_rate: float, mutation_scale: float, rng: random.Random) -> None:
         for key in self.config:
@@ -68,6 +69,7 @@ class GeneticOptimizer:
         seed: Optional[int] = None,
         worker_fn: Optional[Callable[[Tuple[Dict[str, float], Any]], float]] = None,
         worker_args: Optional[Any] = None,
+        worker_args_factory: Optional[Callable[[int], Any]] = None,
         n_workers: int = 1,
     ) -> None:
         self.base_config = base_config
@@ -86,6 +88,7 @@ class GeneticOptimizer:
         # ``ProcessPoolExecutor``.
         self._worker_fn = worker_fn
         self._worker_args = worker_args
+        self._worker_args_factory = worker_args_factory
         self._n_workers = max(1, int(n_workers))
 
     def run(self, verbose: bool = True) -> Individual:
@@ -102,16 +105,29 @@ class GeneticOptimizer:
 
         try:
             for gen in range(self.generations):
+                worker_args = (
+                    self._worker_args_factory(gen)
+                    if self._worker_args_factory is not None
+                    else self._worker_args
+                )
                 if use_parallel:
                     tasks = [
-                        (dict(ind.config), self._worker_args) for ind in population
+                        (dict(ind.config), worker_args) for ind in population
                     ]
-                    fitnesses = list(executor.map(self._worker_fn, tasks))
-                    for ind, fit in zip(population, fitnesses):
-                        ind.fitness = fit
+                    results = list(executor.map(self._worker_fn, tasks))
+                    for ind, result in zip(population, results):
+                        ind.report = result
+                        ind.fitness = _fitness_value(result)
+                elif self._worker_fn is not None:
+                    for ind in population:
+                        result = self._worker_fn((dict(ind.config), worker_args))
+                        ind.report = result
+                        ind.fitness = _fitness_value(result)
                 else:
                     for ind in population:
-                        ind.fitness = self.fitness_fn(ind.config)
+                        result = self.fitness_fn(ind.config)
+                        ind.report = result
+                        ind.fitness = _fitness_value(result)
 
                 population.sort(key=lambda x: x.fitness, reverse=True)
 
@@ -121,21 +137,27 @@ class GeneticOptimizer:
                 avg_fit = sum(i.fitness for i in population) / len(population)
 
                 if verbose:
+                    report_summary = _report_summary(population[0].report)
                     log.info(
-                        "Gen %d/%d | Best: %.4f | Avg: %.4f | All-time best: %.4f",
+                        "Gen %d/%d | Best: %.4f | Avg: %.4f | All-time best: %.4f%s",
                         gen + 1,
                         self.generations,
                         population[0].fitness,
                         avg_fit,
                         best_ever.fitness,
+                        report_summary,
                     )
 
-                self.history.append({
+                entry = {
                     "generation": gen + 1,
                     "best_fitness": population[0].fitness,
                     "avg_fitness": avg_fit,
                     "best_config": dict(population[0].config),
-                })
+                }
+                best_report = _report_dict(population[0].report)
+                if best_report is not None:
+                    entry["best_report"] = best_report
+                self.history.append(entry)
 
                 population = self._next_generation(population)
         finally:
@@ -182,3 +204,20 @@ class GeneticOptimizer:
     def save_history(self, path: str) -> None:
         with open(path, "w") as f:
             json.dump(self.history, f, indent=2)
+
+
+def _fitness_value(result: Any) -> float:
+    return float(getattr(result, "fitness", result))
+
+
+def _report_dict(result: Any) -> dict[str, Any] | None:
+    if result is None or not hasattr(result, "to_dict"):
+        return None
+    return result.to_dict()
+
+
+def _report_summary(result: Any) -> str:
+    if result is None or not hasattr(result, "summary"):
+        return ""
+    summary = result.summary()
+    return f" | {summary}" if summary else ""

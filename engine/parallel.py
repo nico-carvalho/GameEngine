@@ -51,18 +51,28 @@ class GameFactory:
 #: on Windows's spawn-based multiprocessing.
 _AGENT_CLASS_IMPORTERS: Dict[str, Callable[[], type]] = {
     "random": lambda: __import__("agents.random_agent", fromlist=["RandomAgent"]).RandomAgent,
-    "heuristic": lambda: __import__("agents.heuristic_agent", fromlist=["HeuristicAgent"]).HeuristicAgent,
+    "heuristic": lambda: (
+        __import__("agents.heuristic_agent", fromlist=["HeuristicAgent"]).HeuristicAgent
+    ),
     "mcts": lambda: __import__("agents.mcts_agent", fromlist=["MCTSAgent"]).MCTSAgent,
-    "is_puct": lambda: __import__(
-        "agents.is_puct_agent",
-        fromlist=["InformationSetPUCTAgent"],
-    ).InformationSetPUCTAgent,
-    "alphabeta": lambda: __import__("agents.tree_search_agent", fromlist=["AlphaBetaAgent"]).AlphaBetaAgent,
-    "belief_alphabeta": lambda: __import__(
-        "agents.belief_alphabeta_agent",
-        fromlist=["BeliefAlphaBetaAgent"],
-    ).BeliefAlphaBetaAgent,
-    "minimax": lambda: __import__("agents.tree_search_agent", fromlist=["AlphaBetaAgent"]).AlphaBetaAgent,
+    "is_puct": lambda: (
+        __import__(
+            "agents.is_puct_agent",
+            fromlist=["InformationSetPUCTAgent"],
+        ).InformationSetPUCTAgent
+    ),
+    "alphabeta": lambda: (
+        __import__("agents.tree_search_agent", fromlist=["AlphaBetaAgent"]).AlphaBetaAgent
+    ),
+    "belief_alphabeta": lambda: (
+        __import__(
+            "agents.belief_alphabeta_agent",
+            fromlist=["BeliefAlphaBetaAgent"],
+        ).BeliefAlphaBetaAgent
+    ),
+    "minimax": lambda: (
+        __import__("agents.tree_search_agent", fromlist=["AlphaBetaAgent"]).AlphaBetaAgent
+    ),
 }
 
 
@@ -79,15 +89,22 @@ class AgentFactory:
         key = agent_type.lower()
         if key not in _AGENT_CLASS_IMPORTERS:
             raise ValueError(
-                f"Unknown agent: {agent_type!r}. Valid: "
-                f"{sorted(_AGENT_CLASS_IMPORTERS.keys())}"
+                f"Unknown agent: {agent_type!r}. Valid: {sorted(_AGENT_CLASS_IMPORTERS.keys())}"
             )
         self.agent_type = key
         self.kwargs = kwargs
 
-    def __call__(self) -> Any:
+    def __call__(self, seed: Optional[int] = None) -> Any:
         agent_cls = _AGENT_CLASS_IMPORTERS[self.agent_type]()
-        return agent_cls(**self.kwargs)
+        kwargs = dict(self.kwargs)
+        if seed is not None and self.agent_type in {
+            "random",
+            "mcts",
+            "is_puct",
+            "belief_alphabeta",
+        }:
+            kwargs.setdefault("seed", seed)
+        return agent_cls(**kwargs)
 
 
 class GameTask:
@@ -135,7 +152,12 @@ def _run_single_game(task: GameTask) -> MatchResult:
         game = task.game_factory(seed=task.game_seed)
     else:
         game = task.game_factory()
-    raw_agents = [f() for f in task.agent_factories]
+    raw_agents = []
+    for seat, factory in enumerate(task.agent_factories):
+        try:
+            raw_agents.append(factory((task.game_seed or 0) + seat))
+        except TypeError:
+            raw_agents.append(factory())
     result = run_match(
         game,
         raw_agents,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import cProfile
 import pstats
+import random
 import statistics
 import time
 from dataclasses import asdict, dataclass, field
@@ -11,7 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from agents.defaults import TOURNAMENT, make_random
-from engine.environment import MatchResult
+from agents.determinization import wrap_if_imperfect
+from engine.environment import MatchResult, MoveRecord
 from engine.errors import MaxTurnsExceeded
 from experiments.match_runner import run_match
 from experiments.search_benchmarking import (
@@ -62,6 +64,7 @@ class ProfileRun:
     turns: int | None = None
     model_moves: int = 0
     model_avg_ms: float = 0.0
+    model_p50_ms: float = 0.0
     model_p95_ms: float = 0.0
     model_max_ms: float = 0.0
     search_stats: dict[str, Any] = field(default_factory=dict)
@@ -149,8 +152,9 @@ def profile_random_vs_model(
     seed: int,
     top: int,
     profile: SearchBenchmarkProfile = TOURNAMENT_SEARCH_PROFILE,
+    max_model_moves: int | None = None,
 ) -> ProfileRun:
-    """Profile one complete Random-vs-model match."""
+    """Profile a match, optionally stopping after a bounded number of model moves."""
 
     root = Path.cwd().resolve()
     game = _make_default_game(game_key, seed)
@@ -163,17 +167,26 @@ def profile_random_vs_model(
     try:
         profiler.enable()
         agents = [model_agent] if game.num_players == 1 else [random_agent, model_agent]
-        result_holder["match"] = run_match(
-            game,
-            agents,
-            chance_seed=seed,
-            strict=True,
-            strict_reproducible=True,
-            pimc_worlds=TOURNAMENT.pimc_worlds,
-            max_turns=game.max_game_length,
-        )
+        if max_model_moves is None:
+            result_holder["match"] = run_match(
+                game,
+                agents,
+                chance_seed=seed,
+                strict=True,
+                strict_reproducible=True,
+                pimc_worlds=TOURNAMENT.pimc_worlds,
+                max_turns=game.max_game_length,
+            )
+        else:
+            result_holder["match"] = _run_bounded_profile_match(
+                game,
+                agents,
+                seed=seed,
+                max_model_moves=max_model_moves,
+            )
         profiler.disable()
-        status = "ok"
+        match = result_holder["match"]
+        status = "ok" if match.terminated_cleanly else "step_limit"
         error = None
     except MaxTurnsExceeded as exc:
         profiler.disable()
@@ -239,12 +252,85 @@ def profile_random_vs_model(
         run.turns = match.num_turns
         run.model_moves = len(model_times)
         run.model_avg_ms = statistics.mean(model_times) * 1000.0 if model_times else 0.0
+        run.model_p50_ms = percentile(model_times, 0.50) * 1000.0
         run.model_p95_ms = percentile(model_times, 0.95) * 1000.0
         run.model_max_ms = max(model_times) * 1000.0 if model_times else 0.0
 
     run.search_stats = serializable_search_stats(model_agent)
 
     return run
+
+
+def _run_bounded_profile_match(
+    game: Any,
+    agents: list[Any],
+    *,
+    seed: int,
+    max_model_moves: int,
+) -> MatchResult:
+    """Run enough real game flow to time a fixed number of model decisions."""
+    if max_model_moves < 1:
+        raise ValueError("max_model_moves must be >= 1")
+    model_pid = 0 if game.num_players == 1 else 1
+    safe_agents = [
+        wrap_if_imperfect(
+            agent,
+            game,
+            num_worlds=TOURNAMENT.pimc_worlds,
+            seed=seed + player_id,
+        )
+        for player_id, agent in enumerate(agents)
+    ]
+    for agent in safe_agents:
+        agent.reset()
+    state = game.initial_state()
+    chance_rng = random.Random(seed)
+    moves: list[MoveRecord] = []
+    turn = 0
+    model_moves = 0
+    started = time.perf_counter()
+
+    while not game.is_terminal(state) and turn < game.max_game_length:
+        if game.is_chance_node(state):
+            game.apply_action(state, game.sample_chance_action(state, chance_rng))
+            turn += 1
+            continue
+        player_id = game.current_player(state)
+        before = time.perf_counter()
+        action = safe_agents[player_id].select_action(game, state)
+        elapsed = time.perf_counter() - before
+        legal = game.legal_actions(state)
+        if action not in legal:
+            raise ValueError(f"profiled agent returned illegal action {action!r}")
+        game.apply_action(state, action)
+        moves.append(MoveRecord(turn, player_id, action, elapsed))
+        turn += 1
+        if player_id == model_pid:
+            model_moves += 1
+            if model_moves >= max_model_moves:
+                break
+
+    terminal = game.is_terminal(state)
+    rewards = (
+        game.rewards(state)
+        if terminal
+        else {player_id: 0.0 for player_id in range(game.num_players)}
+    )
+    return MatchResult(
+        game_name=game.name,
+        rewards=rewards,
+        num_turns=turn,
+        moves=moves,
+        total_time_sec=time.perf_counter() - started,
+        agent_labels={
+            player_id: getattr(agent, "label", type(agent).__name__)
+            for player_id, agent in enumerate(safe_agents)
+        },
+        terminated_cleanly=terminal,
+        abort_reason=None if terminal else "profile_model_move_limit",
+        terminal_reason=game.terminal_reason(state) if terminal else None,
+        state_metrics=game.state_metrics(state),
+    )
 
 
 def print_profile_run(run: ProfileRun, top_display: int) -> None:
@@ -264,7 +350,8 @@ def print_profile_run(run: ProfileRun, top_display: int) -> None:
         f"winner={run.winner} rewards=(random={run.reward_random}, "
         f"model={run.reward_model}) turns={run.turns} "
         f"model_moves={run.model_moves} avg={run.model_avg_ms:.1f}ms "
-        f"p95={run.model_p95_ms:.1f}ms max={run.model_max_ms:.1f}ms"
+        f"p50={run.model_p50_ms:.1f}ms p95={run.model_p95_ms:.1f}ms "
+        f"max={run.model_max_ms:.1f}ms"
     )
     print("\nTop cumulative:")
     for entry in run.top_cumulative[:top_display]:

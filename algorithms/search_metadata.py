@@ -22,10 +22,16 @@ def search_metadata(
     max_depth: int | None = None,
     completed_depth: int | None = None,
     timed_out: bool | None = None,
+    value_domain: str | None = None,
     **extra: Any,
 ) -> dict[str, Any]:
     """Return canonical search metadata while preserving caller extras."""
 
+    if value_domain is None:
+        if algo.startswith("mcts") or algo == "is_puct":
+            value_domain = "reward"
+        elif algo in {"minimax", "alphabeta", "alphabeta_iterative", "single_player"}:
+            value_domain = "utility"
     payload: dict[str, Any] = {"algo": algo}
     canonical = {
         "selector_mode": selector_mode,
@@ -42,6 +48,7 @@ def search_metadata(
         "max_depth": max_depth,
         "completed_depth": completed_depth,
         "timed_out": timed_out,
+        "value_domain": value_domain,
     }
     payload.update({key: value for key, value in canonical.items() if value is not None})
     payload.update(extra)

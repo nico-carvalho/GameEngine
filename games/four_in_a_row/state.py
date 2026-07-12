@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 EMPTY = 0
 
@@ -24,6 +24,15 @@ class FourInARowState:
     current: int
     _winner: int | None = None
     _draw: bool = False
+    _player_masks: list[int] = field(default_factory=lambda: [0, 0], repr=False)
+    _heights: list[int] = field(default_factory=list, repr=False)
+    _move_count: int = field(default=0, repr=False)
+
+    def __post_init__(self) -> None:
+        # Engine-created states start empty, while some data loaders construct
+        # a populated grid directly. Build the compact representation once.
+        if len(self._heights) != self.cols:
+            self._rebuild_bitboards()
 
     @classmethod
     def new_game(
@@ -53,14 +62,80 @@ class FourInARowState:
     def _cell_for_player(player_id: int) -> int:
         return player_id + 1
 
+    def _bit_index(self, row: int, col: int) -> int:
+        """Sentinel-column bit index for ``(row, col)``."""
+        return col * (self.rows + 1) + (self.rows - 1 - row)
+
+    def _rebuild_bitboards(self) -> None:
+        masks = [0, 0]
+        heights = [0] * self.cols
+        move_count = 0
+        for col in range(self.cols):
+            for row in range(self.rows - 1, -1, -1):
+                cell = self.grid[row][col]
+                if cell == EMPTY:
+                    continue
+                masks[cell - 1] |= 1 << self._bit_index(row, col)
+                heights[col] += 1
+                move_count += 1
+        self._player_masks = masks
+        self._heights = heights
+        self._move_count = move_count
+
+    def _column_cache_is_consistent(self, col: int) -> bool:
+        """Cheap guard for legacy callers that mutate ``grid`` directly."""
+        height = self._heights[col]
+        if not 0 <= height <= self.rows:
+            return False
+        row = self.rows - 1 - height
+        if row >= 0 and self.grid[row][col] != EMPTY:
+            return False
+        if row + 1 < self.rows and self.grid[row + 1][col] == EMPTY:
+            return False
+        return True
+
+    def player_mask(self, player_id: int) -> int:
+        return self._player_masks[player_id]
+
+    def mirrored_mask(self, mask: int) -> int:
+        """Reflect a bitboard horizontally without scanning board cells."""
+        stride = self.rows + 1
+        column_bits = (1 << self.rows) - 1
+        mirrored = 0
+        for col in range(self.cols):
+            segment = (mask >> (col * stride)) & column_bits
+            mirrored |= segment << ((self.cols - 1 - col) * stride)
+        return mirrored
+
+    def _mask_has_win(self, mask: int) -> bool:
+        stride = self.rows + 1
+        for shift in (1, stride, stride - 1, stride + 1):
+            if self.connect == 4:
+                pair = mask & (mask >> shift)
+                if pair & (pair >> (2 * shift)):
+                    return True
+                continue
+            aligned = mask
+            for step in range(1, self.connect):
+                aligned &= mask >> (step * shift)
+            if aligned:
+                return True
+        return False
+
     def drop_row(self, col: int) -> int:
         """Row index (bottom-most empty) in this column, or -1 if full."""
         if not (0 <= col < self.cols):
             return -1
-        for r in range(self.rows - 1, -1, -1):
-            if self.grid[r][col] == EMPTY:
-                return r
-        return -1
+        height = self._heights[col]
+        row = self.rows - 1 - height
+        if (
+            not 0 <= height <= self.rows
+            or (row >= 0 and self.grid[row][col] != EMPTY)
+            or (row + 1 < self.rows and self.grid[row + 1][col] == EMPTY)
+        ):
+            self._rebuild_bitboards()
+            height = self._heights[col]
+        return -1 if height >= self.rows else self.rows - 1 - height
 
     def is_playable_empty(self, row: int, col: int) -> bool:
         """True when the next disc in *col* would occupy ``(row, col)``."""
@@ -74,24 +149,14 @@ class FourInARowState:
         player_cell = self.grid[r][c]
         if player_cell == EMPTY:
             return False
-        for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
-            n = 1
-            for sgn in (1, -1):
-                cr, cc = r + sgn * dr, c + sgn * dc
-                while (
-                    0 <= cr < self.rows
-                    and 0 <= cc < self.cols
-                    and self.grid[cr][cc] == player_cell
-                ):
-                    n += 1
-                    cr += sgn * dr
-                    cc += sgn * dc
-            if n >= self.connect:
-                return True
-        return False
+        bit = 1 << self._bit_index(r, c)
+        player_id = player_cell - 1
+        if not self._player_masks[player_id] & bit:
+            self._rebuild_bitboards()
+        return self._mask_has_win(self._player_masks[player_id])
 
     def _board_full(self) -> bool:
-        return all(self.grid[0][c] != EMPTY for c in range(self.cols))
+        return self._move_count >= self.rows * self.cols
 
     def legal_moves(self) -> list[int]:
         if self.is_over:
@@ -106,7 +171,11 @@ class FourInARowState:
             raise ValueError(f"Column {col} is full")
         who = self.current
         self.grid[r][col] = self._cell_for_player(who)
-        if self._has_win_at(r, col):
+        bit = 1 << self._bit_index(r, col)
+        self._player_masks[who] |= bit
+        self._heights[col] += 1
+        self._move_count += 1
+        if self._mask_has_win(self._player_masks[who]):
             self._winner = who
         elif self._board_full():
             self._draw = True
@@ -117,6 +186,9 @@ class FourInARowState:
     def undo_move(self, token: UndoToken) -> None:
         r, col, who = token
         self.grid[r][col] = EMPTY
+        self._player_masks[who] &= ~(1 << self._bit_index(r, col))
+        self._heights[col] -= 1
+        self._move_count -= 1
         self._winner = None
         self._draw = False
         self.current = who
@@ -130,4 +202,7 @@ class FourInARowState:
             current=self.current,
             _winner=self._winner,
             _draw=self._draw,
+            _player_masks=list(self._player_masks),
+            _heights=list(self._heights),
+            _move_count=self._move_count,
         )

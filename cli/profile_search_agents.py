@@ -62,6 +62,12 @@ def main() -> None:
     )
     parser.add_argument("--top", type=int, default=30)
     parser.add_argument("--display-top", type=int, default=12)
+    parser.add_argument(
+        "--max-model-moves",
+        type=int,
+        default=None,
+        help="Stop each profile after this many model decisions.",
+    )
     parser.add_argument("--output-json", type=Path, default=None)
     add_seed_arg(parser, default=42)
     add_logging_args(parser)
@@ -79,6 +85,7 @@ def main() -> None:
                 seed=seed,
                 top=args.top,
                 profile=profile,
+                max_model_moves=args.max_model_moves,
             )
             all_runs.append(run)
             print_profile_run(run, min(args.display_top, args.top))

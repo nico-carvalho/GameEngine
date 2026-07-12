@@ -167,6 +167,10 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
             1: heuristic_to_reward(-h0),
         }
 
+    def mcts_rollout_extension(self, state: SchottenTottenState, base_depth: int) -> int:
+        del base_depth
+        return 2 if state._claim_pending or state._draw_pending else 0
+
     def policy_priors(
         self,
         state: SchottenTottenState,

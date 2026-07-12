@@ -180,16 +180,12 @@ def generate_search_data(
                             legal_mask=legal_mask,
                             policy_target=target["policy"],
                             selected_action=selected_action,
-                            root_value=(
-                                result.root_value if result is not None else None
-                            ),
+                            root_value=(result.root_value if result is not None else None),
                             search_nodes=result.node_count if result is not None else 0,
                             search_simulations=(
                                 result.simulation_count if result is not None else 0
                             ),
-                            search_elapsed_sec=(
-                                result.elapsed_sec if result is not None else 0.0
-                            ),
+                            search_elapsed_sec=(result.elapsed_sec if result is not None else 0.0),
                             metadata={
                                 "start_index": start_index,
                                 "start_key": start.key,
@@ -534,8 +530,8 @@ def _root_training_value(result: SearchResult | None) -> float | None:
 
 
 def _search_value_to_training_value(value: float, result: SearchResult) -> float:
-    algo = str(result.metadata.get("algo", ""))
-    if algo.startswith("mcts"):
+    value_domain = str(result.metadata.get("value_domain", ""))
+    if value_domain == "reward":
         value = 2.0 * value - 1.0
     return max(-1.0, min(1.0, value))
 
@@ -587,11 +583,15 @@ def _four_in_a_row_unsafe_actions(
     for action in legal:
         undo = game.apply_action(state, action)
         try:
-            if not game.is_terminal(state) and game.forced_action(
-                state,
-                game.current_player(state),
-                game.legal_actions(state),
-            ) is not None:
+            if (
+                not game.is_terminal(state)
+                and game.forced_action(
+                    state,
+                    game.current_player(state),
+                    game.legal_actions(state),
+                )
+                is not None
+            ):
                 unsafe.add(action)
         finally:
             game.undo_action(state, undo)

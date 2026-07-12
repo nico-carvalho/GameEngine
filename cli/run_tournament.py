@@ -24,7 +24,7 @@ from cli.argparse_common import (
     configure_from_args,
 )
 from experiments.tournament import Tournament
-from games.registry import make_game
+from games.registry import get_game_spec, make_game
 
 
 def tournament_labels_for_slots(agent_names: List[str]) -> List[str]:
@@ -59,12 +59,19 @@ def main() -> None:
         ),
     )
     parser.add_argument(
-        "--games", "-n",
+        "--games",
+        "-n",
         type=int,
         default=50,
         help="Games per matchup",
     )
     parser.add_argument("--max-turns", type=int, default=10_000)
+    parser.add_argument(
+        "--num-players",
+        type=int,
+        default=None,
+        help="Seats per game (defaults to the game's standard count).",
+    )
     parser.add_argument("--pimc-worlds", type=int, default=1)
     parser.add_argument(
         "--lenient",
@@ -77,7 +84,13 @@ def main() -> None:
     args = parser.parse_args()
     configure_from_args(args)
 
-    game = make_game(args.game, num_players=len(args.agents), seed=args.seed)
+    spec = get_game_spec(args.game)
+    num_players = spec.default_players if args.num_players is None else args.num_players
+    if len(args.agents) < num_players:
+        parser.error(
+            f"--agents needs at least {num_players} competitors for --num-players {num_players}"
+        )
+    game = make_game(args.game, num_players=num_players, seed=args.seed)
 
     slot_labels = tournament_labels_for_slots(args.agents)
     agents: Dict[str, Agent] = {}
@@ -93,16 +106,18 @@ def main() -> None:
 
     from engine.parallel import GameFactory
 
-    game_factory = GameFactory(args.game, num_players=len(args.agents))
+    game_factory = GameFactory(args.game, num_players=num_players)
     agent_fcts = {}
 
     for name, lbl in zip(args.agents, slot_labels):
-        def factory(agent_name=name, label=lbl):
+
+        def factory(seed=None, agent_name=name, label=lbl):
             return create_agent(
                 agent_name,
                 game=game,
                 label=label,
                 profile=TOURNAMENT,
+                seed=seed,
             )
 
         agent_fcts[lbl] = factory
@@ -184,9 +199,7 @@ def main() -> None:
         print("\nExperiment logged. Elo updated.")
     else:
         print()
-        print(
-            "No matches were played (e.g. only one distinct participant for a 2-player game)."
-        )
+        print("No matches were played (e.g. only one distinct participant for a 2-player game).")
         print("Elo leaderboard and experiment log were left unchanged.")
 
 

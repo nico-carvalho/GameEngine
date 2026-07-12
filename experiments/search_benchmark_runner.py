@@ -14,8 +14,9 @@ from typing import Any
 from agents.random_agent import RandomAgent
 from engine.environment import MatchResult
 from engine.errors import MaxTurnsExceeded
-from experiments.match_runner import run_match
+from experiments.evaluation_metrics import win_rate_confidence_interval
 from experiments.match_metrics import MatchMetrics
+from experiments.match_runner import run_match
 from experiments.search_benchmarking import (
     MATRIX_PROFILES,
     SearchBenchmarkProfile,
@@ -326,14 +327,19 @@ def _empty_pair_metrics(model_key: str) -> MatchMetrics:
 
 
 def _pair_metrics_summary(metrics: MatchMetrics, games: int) -> dict[str, Any]:
+    ci_low, ci_high = win_rate_confidence_interval(metrics.wins, games)
     return {
         "model": metrics.label,
         "wins": metrics.wins,
         "losses": metrics.losses,
         "draws": metrics.draws,
+        "win_rate": metrics.win_rate,
+        "win_rate_95_ci": [ci_low, ci_high],
         "avg_reward": metrics.avg_reward,
         "avg_decision_ms": metrics.avg_decision_ms,
+        "p50_decision_ms": metrics.p50_decision_ms,
         "p95_decision_ms": metrics.p95_decision_ms,
+        "max_decision_ms": metrics.max_decision_ms,
     }
 
 

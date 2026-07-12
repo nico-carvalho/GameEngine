@@ -9,6 +9,7 @@ from typing import Optional
 from games.solitaire.cards import Card, full_deck
 
 NUM_TABLEAU_COLUMNS = 7
+INITIAL_TABLEAU_HIDDEN_CARDS = sum(range(NUM_TABLEAU_COLUMNS))
 DRAW_COUNT = 3
 FOUNDATION_TARGET_RANK = 13
 POSITION_REPEAT_LOSS_THRESHOLD = 10
@@ -186,6 +187,44 @@ class SolitaireState:
         self._public_position_key_cache = key
         return key
 
+    def position_keys(self) -> tuple[tuple, tuple]:
+        """Return exact and public position keys, filling both caches together."""
+
+        if self._position_key_cache is not None and self._public_position_key_cache is not None:
+            return self._position_key_cache, self._public_position_key_cache
+
+        stock_ids = tuple(card.id for card in self.stock)
+        waste_ids = tuple(card.id for card in self.waste)
+        foundation_key = tuple(
+            (suit, tuple(card.id for card in self.foundations[suit]))
+            for suit in sorted(self.foundations)
+        )
+        exact_tableau = tuple(
+            tuple((entry.card.id, entry.face_up) for entry in col) for col in self.tableau
+        )
+        public_tableau = tuple(
+            tuple((entry.card.id if entry.face_up else None, entry.face_up) for entry in col)
+            for col in self.tableau
+        )
+
+        exact_key = (
+            exact_tableau,
+            stock_ids,
+            waste_ids,
+            foundation_key,
+            self.stock_order_known,
+        )
+        public_key = (
+            stock_ids if self.stock_order_known else len(self.stock),
+            waste_ids,
+            foundation_key,
+            public_tableau,
+            self.stock_order_known,
+        )
+        self._position_key_cache = exact_key
+        self._public_position_key_cache = public_key
+        return exact_key, public_key
+
     def exact_state_key(self) -> tuple:
         """Exact hashable key for local transposition tables."""
 
@@ -206,8 +245,7 @@ class SolitaireState:
         self,
         repeat_loss_threshold: int = POSITION_REPEAT_LOSS_THRESHOLD,
     ) -> tuple[tuple, int, tuple, int]:
-        key = self.position_key()
-        public_key = self.public_position_key()
+        key, public_key = self.position_keys()
         count = self.seen_positions.get(key, 0)
         if count + 1 >= repeat_loss_threshold and self.lost_reason is None:
             self.lost_reason = "repeated_position"

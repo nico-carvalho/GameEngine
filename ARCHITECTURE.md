@@ -16,6 +16,11 @@ This is a compact map of the engine. Historical rationale is archived under
 | CLI | `cli/` | User-facing commands around the engine. |
 | Interface | `interface/` | Browser UI, WebSocket game sessions, renderer adapters. |
 
+Agent construction is routed through `agents.defaults`. Model lifecycle,
+compatibility, and experimental/diagnostic status are defined once in
+`agents.model_catalog` and projected into scoring and interface manifests.
+Every stochastic factory accepts a per-match seed.
+
 ## Match Flow
 
 ```text
@@ -70,7 +75,14 @@ policy_priors(state, player_id, actions)
 forced_action(state, player_id, legal_actions)
 search_actions(state, player_id, legal_actions)
 recommended_mcts_truncation()
+mcts_rollout_extension(state, base_depth)
+recommended_progressive_widening()
+recommended_maxn_beam_width()
 state_key(state)
+tree_reuse_key(state)
+transposition_action_to_canonical(state, action)
+transposition_action_from_canonical(state, action)
+search_action_equivalence_key(state, player_id, action)
 information_state_key(state, player_id)
 sample_determinization(state, player_id, rng)
 ```
@@ -88,12 +100,14 @@ Agents and search code should not call game-specific policy hooks directly.
 Use `engine.action_policy.select_actions`, which separates four meanings:
 
 - `rules`: exactly `game.legal_actions(state)`.
-- `filtered`: compatibility label that currently keeps the full legal set.
-- `guarded`: full legal actions plus optional `forced_action`.
+- `filtered`: full legal actions modulo exact future-equivalence classes.
+- `guarded`: the same exact equivalence reduction plus optional `forced_action`.
 - `pruned`: explicit search subset from `game.search_actions`, validated as a
   legal subset with fallback to full legal actions if empty.
 
 This keeps rules and tactical shortcuts distinct.
+Exact equivalence is not heuristic pruning: one representative is retained only
+when the game supplies an equal-future key. Human/rules mode remains untouched.
 `forced_action` is a root shortcut/guard, not a legal-action rule. It is useful
 for tactical agents and diagnostics, but pure training and promotion should use
 unforced search policies unless the guarded behavior is explicitly part of the
@@ -169,11 +183,8 @@ teacher search result
   -> score_rl_checkpoint hard gates + provenance check
 ```
 
-The pure `rl` agent loads a policy/value network and performs a small neural
-one-ply child-value selection. It does not call AlphaBeta, MCTS, heuristic
-agents, or forced-action guards.
-
-`rl_tactical_guarded` is diagnostic only.
+RL components remain available to training/checkpoint workflows, but RL and
+diagnostic hybrids are not part of the generic public model registry.
 
 RL provenance helpers live in `rl.provenance`. They own sidecar paths, dataset
 SHA-256 calculation, schema checks, promotion-safe validation, and sidecar

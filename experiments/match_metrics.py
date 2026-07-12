@@ -36,12 +36,28 @@ class MatchMetrics:
         return percentile(self.decision_times, 0.95)
 
     @property
+    def p50_decision_time(self) -> float:
+        return percentile(self.decision_times, 0.50)
+
+    @property
+    def max_decision_time(self) -> float:
+        return max(self.decision_times, default=0.0)
+
+    @property
     def avg_decision_ms(self) -> float:
         return self.avg_decision_time * 1000.0
 
     @property
     def p95_decision_ms(self) -> float:
         return self.p95_decision_time * 1000.0
+
+    @property
+    def p50_decision_ms(self) -> float:
+        return self.p50_decision_time * 1000.0
+
+    @property
+    def max_decision_ms(self) -> float:
+        return self.max_decision_time * 1000.0
 
     def record_match_result(self, result: Any, player_id: int) -> None:
         self.total_games += 1

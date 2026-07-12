@@ -32,8 +32,10 @@ from experiments.benchmark import Benchmark
 # Schotten Totten
 # ---------------------------------------------------------------------------
 
+
 def _st_game():
     from games.schotten_totten.game import SchottenTottenGame
+
     return SchottenTottenGame(seed=42)
 
 
@@ -47,14 +49,15 @@ def test_schotten_totten_determinization_preserves_public_info():
 
     assert state.current_player_id == d.current_player_id
     assert [len(h) for h in state.hands] == [len(h) for h in d.hands]
-    assert state.hands[pid] == d.hands[pid], \
-        "viewer's own hand must be preserved exactly"
+    assert state.hands[pid] == d.hands[pid], "viewer's own hand must be preserved exactly"
     for fa, fb in zip(state.frontiers, d.frontiers):
         assert fa.claimed_by == fb.claimed_by
-        assert [c.to_tuple() for c in fa.sides[0].cards] == \
-               [c.to_tuple() for c in fb.sides[0].cards]
-        assert [c.to_tuple() for c in fa.sides[1].cards] == \
-               [c.to_tuple() for c in fb.sides[1].cards]
+        assert [c.to_tuple() for c in fa.sides[0].cards] == [
+            c.to_tuple() for c in fb.sides[0].cards
+        ]
+        assert [c.to_tuple() for c in fa.sides[1].cards] == [
+            c.to_tuple() for c in fb.sides[1].cards
+        ]
 
 
 def test_schotten_totten_determinization_resamples_hidden_info():
@@ -71,8 +74,9 @@ def test_schotten_totten_determinization_resamples_hidden_info():
     # With 20 samples and a deck of ~48 unknown cards, we expect at
     # least 3 distinct opponent hands. Catching the "determinization
     # returned the same hand every time" regression.
-    assert len(seen_opp_hands) >= 3, \
+    assert len(seen_opp_hands) >= 3, (
         f"Determinization should diversify opponent hand, got {len(seen_opp_hands)}"
+    )
 
 
 def test_schotten_totten_determinization_card_conservation():
@@ -161,8 +165,10 @@ def test_schotten_totten_information_key_excludes_hidden_hand():
 # Odin
 # ---------------------------------------------------------------------------
 
+
 def _odin_game():
     from games.odin.game import OdinGame
+
     return OdinGame(num_players=2, seed=42)
 
 
@@ -208,6 +214,7 @@ def test_odin_belief_model_samples_public_safe_worlds():
 # DeterminizationWrapper
 # ---------------------------------------------------------------------------
 
+
 class _HandPeekAgent:
     """Diagnostic agent that records opponent hand on every call."""
 
@@ -223,10 +230,11 @@ class _HandPeekAgent:
         opp = 1 - pid
         if hasattr(state, "hands"):
             self.observed_opp_hands.append(
-                tuple(sorted(
-                    (c.value, c.color) if hasattr(c, "value") else c
-                    for c in state.hands[opp]
-                ))
+                tuple(
+                    sorted(
+                        (c.value, c.color) if hasattr(c, "value") else c for c in state.hands[opp]
+                    )
+                )
             )
         return game.legal_actions(state)[0]
 
@@ -299,8 +307,7 @@ def test_wrap_if_imperfect_only_wraps_imperfect_games():
     wrapped_kd = wrap_if_imperfect(base, kd_game)
 
     assert isinstance(wrapped_st, DeterminizationWrapper)
-    assert wrapped_kd is base, \
-        "Perfect-information games must not pay the PIMC cost."
+    assert isinstance(wrapped_kd, DeterminizationWrapper)
 
 
 def test_wrap_if_imperfect_does_not_wrap_belief_agent():
@@ -320,6 +327,7 @@ def test_wrap_if_imperfect_does_not_wrap_is_puct_agent():
 # ---------------------------------------------------------------------------
 # Heuristic rollout policy for Schotten Totten
 # ---------------------------------------------------------------------------
+
 
 def test_schotten_totten_rollout_policy_returns_legal_action():
     from games.schotten_totten.rollout import heuristic_rollout_policy
@@ -401,8 +409,10 @@ def test_schotten_totten_rollout_prefers_claims_when_available():
 # Graded virtual_claimables + new heuristic terms
 # ---------------------------------------------------------------------------
 
+
 def test_graded_virtual_claimables_in_range():
     from games.schotten_totten.evaluation import _virtual_claimables
+
     game = _st_game()
     state = game.initial_state()
     v = _virtual_claimables(state, 0, 1)
@@ -425,14 +435,22 @@ def test_new_heuristic_terms_are_present_and_valid_in_default_weights():
     import math
 
     from games.schotten_totten.evaluation import DEFAULT_WEIGHTS, evaluate
+
     game = _st_game()
     state = game.initial_state()
     score_default = evaluate(game, state, 0)
     expected_keys = {
-        "claimed_frontiers", "winning_paths", "imminent_threats",
-        "combination_potential", "board_pressure", "virtual_claimables",
-        "hand_quality", "threat_max", "dead_card_awareness",
-        "tempo", "color_diversity",
+        "claimed_frontiers",
+        "winning_paths",
+        "imminent_threats",
+        "combination_potential",
+        "board_pressure",
+        "virtual_claimables",
+        "hand_quality",
+        "threat_max",
+        "dead_card_awareness",
+        "tempo",
+        "color_diversity",
     }
     assert expected_keys.issubset(DEFAULT_WEIGHTS.keys()), (
         "DEFAULT_WEIGHTS is missing one or more heuristic terms: "
@@ -453,11 +471,15 @@ def test_new_heuristic_terms_produce_values_in_range():
         _tempo,
         _threat_max,
     )
+
     game = _st_game()
     state = game.initial_state()
     for fn in (
-        _hand_quality, _threat_max, _dead_card_awareness,
-        _tempo, _color_diversity,
+        _hand_quality,
+        _threat_max,
+        _dead_card_awareness,
+        _tempo,
+        _color_diversity,
     ):
         v = fn(state, 0, 1)
         assert -1.0 <= v <= 1.0, f"{fn.__name__} returned {v} out of [-1, 1]"
@@ -470,7 +492,11 @@ def test_game_declares_imperfect_information_consistently():
     from games.schotten_totten.game import SchottenTottenGame
 
     for game_cls in (SchottenTottenGame, OdinGame):
-        game = game_cls(num_players=2, seed=0) if game_cls is not SchottenTottenGame else game_cls(seed=0)
+        game = (
+            game_cls(num_players=2, seed=0)
+            if game_cls is not SchottenTottenGame
+            else game_cls(seed=0)
+        )
         assert GameType.IMPERFECT_INFORMATION in game.game_type
         # Should not raise the NotImplementedError from the default hook.
         rng = random.Random(0)
@@ -478,7 +504,11 @@ def test_game_declares_imperfect_information_consistently():
         assert d is not None
 
     kd = KingdominoGame(num_players=2, seed=0)
-    assert GameType.IMPERFECT_INFORMATION not in kd.game_type
+    assert GameType.IMPERFECT_INFORMATION in kd.game_type
+    original = kd.initial_state()
+    sampled = kd.sample_determinization(original, 0, random.Random(0))
+    assert kd.observation(sampled, 0) == kd.observation(original, 0)
+    assert len(sampled.tile_stack) == len(original.tile_stack)
     # Perfect-info default should just clone.
     d = kd.sample_determinization(kd.initial_state(), 0, random.Random(0))
     assert d is not None
