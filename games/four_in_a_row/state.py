@@ -42,9 +42,7 @@ class FourInARowState:
         connect: int = DEFAULT_CONNECT,
     ) -> FourInARowState:
         g = [[EMPTY for _ in range(cols)] for _ in range(rows)]
-        return cls(
-            grid=g, rows=rows, cols=cols, connect=connect, current=0
-        )
+        return cls(grid=g, rows=rows, cols=cols, connect=connect, current=0)
 
     @property
     def is_over(self) -> bool:
@@ -81,18 +79,6 @@ class FourInARowState:
         self._player_masks = masks
         self._heights = heights
         self._move_count = move_count
-
-    def _column_cache_is_consistent(self, col: int) -> bool:
-        """Cheap guard for legacy callers that mutate ``grid`` directly."""
-        height = self._heights[col]
-        if not 0 <= height <= self.rows:
-            return False
-        row = self.rows - 1 - height
-        if row >= 0 and self.grid[row][col] != EMPTY:
-            return False
-        if row + 1 < self.rows and self.grid[row + 1][col] == EMPTY:
-            return False
-        return True
 
     def player_mask(self, player_id: int) -> int:
         return self._player_masks[player_id]
@@ -140,10 +126,6 @@ class FourInARowState:
     def is_playable_empty(self, row: int, col: int) -> bool:
         """True when the next disc in *col* would occupy ``(row, col)``."""
         return self.drop_row(col) == row
-
-    def _drop_row(self, col: int) -> int:
-        """Compatibility wrapper for older callers."""
-        return self.drop_row(col)
 
     def _has_win_at(self, r: int, c: int) -> bool:
         player_cell = self.grid[r][c]

@@ -13,8 +13,8 @@ from rl.learn.common.metrics import (
     score_agent_against_baselines,
     with_learning_ladder_integrity,
 )
-from rl.learn.dqn.dqn import DQNAgent
 from rl.learn.dqn.double_dqn import DoubleDQNConfig, train_double_dqn
+from rl.learn.dqn.dqn import DQNAgent
 
 
 @dataclass(frozen=True)
@@ -32,6 +32,8 @@ def run(config: DoubleDQNExperimentConfig | None = None) -> dict[str, Any]:
         "experiment": "exp_021_double_dqn",
         "model_key": summary.model_key,
         "episodes": summary.episodes,
+        "completed": summary.completed,
+        "truncated": summary.truncated,
         "updates": summary.updates,
         "avg_value_player0": summary.avg_value_player0,
         "avg_loss": summary.avg_loss,

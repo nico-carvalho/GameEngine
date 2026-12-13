@@ -22,9 +22,9 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 DEFAULT_LOG_DIR = "logs"
 DEFAULT_LOG_FILE = "experiments.jsonl"
@@ -37,11 +37,11 @@ class ExperimentRecord:
         self,
         experiment_type: str,
         game: str,
-        config: Dict[str, Any],
-        results: Dict[str, Any],
+        config: dict[str, Any],
+        results: dict[str, Any],
         notes: str = "",
-        experiment_id: Optional[str] = None,
-        timestamp: Optional[str] = None,
+        experiment_id: str | None = None,
+        timestamp: str | None = None,
     ) -> None:
         self.experiment_id = experiment_id or str(uuid.uuid4())[:12]
         self.experiment_type = experiment_type
@@ -49,9 +49,9 @@ class ExperimentRecord:
         self.config = config
         self.results = results
         self.notes = notes
-        self.timestamp = timestamp or datetime.now(timezone.utc).isoformat()
+        self.timestamp = timestamp or datetime.now(UTC).isoformat()
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "experiment_id": self.experiment_id,
             "type": self.experiment_type,
@@ -63,7 +63,7 @@ class ExperimentRecord:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> ExperimentRecord:
+    def from_dict(cls, data: dict[str, Any]) -> ExperimentRecord:
         return cls(
             experiment_type=data["type"],
             game=data["game"],
@@ -101,8 +101,8 @@ class ExperimentLogger:
         self,
         experiment_type: str,
         game: str,
-        config: Dict[str, Any],
-        results: Dict[str, Any],
+        config: dict[str, Any],
+        results: dict[str, Any],
         notes: str = "",
     ) -> ExperimentRecord:
         """Log an experiment and return the record."""
@@ -119,10 +119,10 @@ class ExperimentLogger:
     def log_tournament(
         self,
         game: str,
-        agents: List[str],
+        agents: list[str],
         games_per_matchup: int,
-        win_rates: Dict[str, float],
-        elo_ratings: Optional[Dict[str, float]] = None,
+        win_rates: dict[str, float],
+        elo_ratings: dict[str, float] | None = None,
         notes: str = "",
     ) -> ExperimentRecord:
         """Convenience method for tournament logging."""
@@ -130,7 +130,7 @@ class ExperimentLogger:
             "agents": agents,
             "games_per_matchup": games_per_matchup,
         }
-        results: Dict[str, Any] = {"win_rates": win_rates}
+        results: dict[str, Any] = {"win_rates": win_rates}
         if elo_ratings:
             results["elo_ratings"] = elo_ratings
         return self.log("tournament", game, config, results, notes)
@@ -141,7 +141,7 @@ class ExperimentLogger:
         agent_type: str,
         generations: int,
         population_size: int,
-        best_config: Dict[str, float],
+        best_config: dict[str, float],
         best_fitness: float,
         notes: str = "",
     ) -> ExperimentRecord:
@@ -157,7 +157,7 @@ class ExperimentLogger:
         }
         return self.log("tuning", game, config, results, notes)
 
-    def load_all(self) -> List[ExperimentRecord]:
+    def load_all(self) -> list[ExperimentRecord]:
         """Load all experiment records from the log."""
         if not self.log_path.exists():
             return []
@@ -169,11 +169,11 @@ class ExperimentLogger:
                     records.append(ExperimentRecord.from_dict(json.loads(line)))
         return records
 
-    def load_by_type(self, experiment_type: str) -> List[ExperimentRecord]:
+    def load_by_type(self, experiment_type: str) -> list[ExperimentRecord]:
         """Load records of a specific type."""
         return [r for r in self.load_all() if r.experiment_type == experiment_type]
 
-    def load_by_game(self, game: str) -> List[ExperimentRecord]:
+    def load_by_game(self, game: str) -> list[ExperimentRecord]:
         """Load records for a specific game."""
         return [r for r in self.load_all() if r.game == game]
 

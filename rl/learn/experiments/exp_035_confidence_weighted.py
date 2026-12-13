@@ -7,11 +7,11 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from rl.learn.common.metrics import with_learning_ladder_integrity
 from rl.learn.imitation.policy_imitation import (
     ConfidenceWeightingConfig,
     write_confidence_weighted_dataset,
 )
-from rl.learn.common.metrics import with_learning_ladder_integrity
 
 
 @dataclass(frozen=True)

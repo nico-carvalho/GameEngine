@@ -8,6 +8,7 @@ container for that richer payload.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -20,6 +21,13 @@ class ActionScore:
     value: float | None = None
     visits: int = 0
     prior: float | None = None
+    # Bounds describe the searched tree; sampling/action restrictions are metadata.
+    bound: str = "estimate"
+    support_count: int = 0
+
+    def __post_init__(self) -> None:
+        if self.value is not None and not math.isfinite(self.value):
+            raise ValueError("Action score must be finite or None")
 
 
 @dataclass(frozen=True)
@@ -33,3 +41,7 @@ class SearchResult:
     simulation_count: int = 0
     root_value: float | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.root_value is not None and not math.isfinite(self.root_value):
+            raise ValueError("Root value must be finite or None")

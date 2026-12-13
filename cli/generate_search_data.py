@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from agents.base import Agent
 from agents.belief_alphabeta_agent import BeliefAlphaBetaAgent
 from agents.is_puct_agent import InformationSetPUCTAgent
 from agents.mcts_agent import MCTSAgent
@@ -48,10 +49,7 @@ def main() -> None:
     parser.add_argument(
         "--opening-suite",
         default=None,
-        help=(
-            "Optional fixed opening suite for 4IR data generation "
-            "(e.g. standard, tactical)."
-        ),
+        help=("Optional fixed opening suite for 4IR data generation (e.g. standard, tactical)."),
     )
     parser.add_argument(
         "--opening-limit",
@@ -100,15 +98,16 @@ def main() -> None:
     args = parser.parse_args()
 
     game = make_game(args.game, num_players=args.num_players, seed=args.seed)
-    output = Path(args.out) if args.out else Path("artifacts") / "search_data" / (
-        f"{args.game}_{args.teacher}.jsonl"
+    output = (
+        Path(args.out)
+        if args.out
+        else Path("artifacts") / "search_data" / (f"{args.game}_{args.teacher}.jsonl")
     )
     depth = args.teacher_depth
     if depth is None:
         depth = default_alphabeta_depth(game)
 
-    def agent_factory(player_id: int):
-        seed = None if args.seed is None else args.seed + player_id
+    def agent_factory(player_id: int, seed: int | None = None) -> Agent:
         label = f"{args.teacher}(P{player_id})"
         if args.teacher == "belief_alphabeta":
             return BeliefAlphaBetaAgent(
@@ -172,6 +171,7 @@ def main() -> None:
     print(f"Examples: {summary.examples}")
     print(f"Skipped examples: {summary.skipped_examples}")
     print(f"Output: {summary.output_path}")
+    print(f"Generation manifest: {summary.output_path}.generation.json")
 
 
 if __name__ == "__main__":

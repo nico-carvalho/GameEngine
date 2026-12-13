@@ -29,6 +29,8 @@ Server → Client:
 
 from __future__ import annotations
 
+from typing import Any
+
 # ---------------------------------------------------------------------------
 # Client → Server message types
 # ---------------------------------------------------------------------------
@@ -60,9 +62,10 @@ MSG_PONG = "pong"
 # Helpers
 # ---------------------------------------------------------------------------
 
-def error(message: str, **detail) -> dict:
+
+def error(message: str, **detail: Any) -> dict:
     """Build a standard error envelope."""
-    env = {"type": MSG_ERROR, "message": message}
+    env: dict[str, Any] = {"type": MSG_ERROR, "message": message}
     if detail:
         env["detail"] = detail
     return env

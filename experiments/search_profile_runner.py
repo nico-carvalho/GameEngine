@@ -9,25 +9,43 @@ import statistics
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, cast
 
 from agents.defaults import TOURNAMENT, make_random
 from agents.determinization import wrap_if_imperfect
-from engine.environment import MatchResult, MoveRecord
+from engine.environment import MatchObserver, MatchResult, MoveRecord
 from engine.errors import MaxTurnsExceeded
 from experiments.match_runner import run_match
 from experiments.search_benchmarking import (
     TOURNAMENT_SEARCH_PROFILE,
     SearchBenchmarkProfile,
     build_search_benchmark_agent,
+    collect_benchmark_provenance,
+    json_safe,
+    resolved_agent_settings,
     serializable_search_stats,
+    stable_case_seeds,
 )
 from games.registry import get_game_spec, make_game
 
 
-def _make_default_game(game_key: str, seed: int | None) -> Any:
+class _ProfileStats(Protocol):
+    """Dynamic CPython pstats fields not declared in the library stub."""
+
+    stats: dict[tuple[str, int, str], tuple[int, int, float, float, Any]]
+    total_tt: float
+    prim_calls: int
+    total_calls: int
+
+
+def validate_profile_settings(game_key: str, num_players: int | None, pimc_worlds: int) -> int:
     spec = get_game_spec(game_key)
-    return make_game(game_key, num_players=spec.default_players, seed=seed)
+    players = spec.default_players if num_players is None else num_players
+    if pimc_worlds < 1:
+        raise ValueError("pimc_worlds must be >= 1")
+    if not spec.min_players <= players <= spec.max_players:
+        raise ValueError(f"{game_key} supports {spec.min_players}-{spec.max_players} players")
+    return players
 
 
 @dataclass
@@ -71,6 +89,7 @@ class ProfileRun:
     top_cumulative: list[ProfileEntry] = field(default_factory=list)
     top_self: list[ProfileEntry] = field(default_factory=list)
     error: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 def percentile(values: list[float], q: float) -> float:
@@ -100,7 +119,7 @@ def _top_entries(
 ) -> list[ProfileEntry]:
     key_index = 3 if sort_by == "cumulative" else 2
     rows = sorted(
-        stats.stats.items(),
+        cast(_ProfileStats, stats).stats.items(),
         key=lambda item: item[1][key_index],
         reverse=True,
     )[:top]
@@ -153,41 +172,76 @@ def profile_random_vs_model(
     top: int,
     profile: SearchBenchmarkProfile = TOURNAMENT_SEARCH_PROFILE,
     max_model_moves: int | None = None,
+    pimc_worlds: int = TOURNAMENT.pimc_worlds,
+    num_players: int | None = None,
+    provenance: dict[str, Any] | None = None,
+    observer: MatchObserver | None = None,
 ) -> ProfileRun:
     """Profile a match, optionally stopping after a bounded number of model moves."""
 
+    players = validate_profile_settings(game_key, num_players, pimc_worlds)
+    if max_model_moves is not None and max_model_moves < 1:
+        raise ValueError("max_model_moves must be >= 1")
+    seeds = stable_case_seeds(seed, game_key, players)
     root = Path.cwd().resolve()
-    game = _make_default_game(game_key, seed)
-    random_agent = make_random(label="Random") if game.num_players > 1 else None
-    model_agent = make_profile_model(model_key, game, seed, profile)
-
+    provenance = provenance if provenance is not None else collect_benchmark_provenance()
+    game = make_game(game_key, num_players=players, seed=seeds["deal_seed"])
+    model_pid = 0 if players == 1 else 1
+    model_agent = make_profile_model(model_key, game, seeds["agent_seeds"][model_pid], profile)
+    agents = [
+        model_agent
+        if seat == model_pid
+        else make_random(label="Random", seed=seeds["agent_seeds"][seat])
+        for seat in range(players)
+    ]
+    effective = [resolved_agent_settings(agent, game, pimc_worlds=pimc_worlds) for agent in agents]
+    agents = [
+        wrap_if_imperfect(
+            agent, game, num_worlds=pimc_worlds, seed=seeds["determinization_seeds"][seat]
+        )
+        for seat, agent in enumerate(agents)
+    ]
     profiler = cProfile.Profile()
     result_holder: dict[str, Any] = {}
     wall_start = time.perf_counter()
     try:
         profiler.enable()
-        agents = [model_agent] if game.num_players == 1 else [random_agent, model_agent]
         if max_model_moves is None:
             result_holder["match"] = run_match(
                 game,
                 agents,
-                chance_seed=seed,
+                chance_seed=seeds["chance_seed"],
                 strict=True,
                 strict_reproducible=True,
-                pimc_worlds=TOURNAMENT.pimc_worlds,
+                pimc_worlds=pimc_worlds,
                 max_turns=game.max_game_length,
+                observer=observer,
             )
         else:
             result_holder["match"] = _run_bounded_profile_match(
                 game,
                 agents,
-                seed=seed,
+                seed=seeds["chance_seed"],
                 max_model_moves=max_model_moves,
+                pimc_worlds=pimc_worlds,
+                observer=observer,
             )
         profiler.disable()
         match = result_holder["match"]
-        status = "ok" if match.terminated_cleanly else "step_limit"
-        error = None
+        status = (
+            "ok"
+            if match.terminated_cleanly
+            else (
+                "step_limit"
+                if match.abort_reason == "profile_model_move_limit"
+                else (
+                    "max_turns_loss"
+                    if players == 1 and match.abort_reason == "MaxTurnsExceeded"
+                    else "error"
+                )
+            )
+        )
+        error = match.abort_reason if status == "error" else None
     except MaxTurnsExceeded as exc:
         profiler.disable()
         if game.num_players == 1:
@@ -211,8 +265,14 @@ def profile_random_vs_model(
     wall_time = time.perf_counter() - wall_start
     stats = pstats.Stats(profiler)
     total_time = max(
-        stats.total_tt,
-        *(row[3] for row in stats.stats.values()),
+        cast(_ProfileStats, stats).total_tt,
+        *(
+            row[3]
+            for row in cast(
+                dict[tuple[str, int, str], tuple[int, int, float, float, Any]],
+                cast(_ProfileStats, stats).stats,
+            ).values()
+        ),
         0.0,
     )
     run = ProfileRun(
@@ -223,8 +283,8 @@ def profile_random_vs_model(
         status=status,
         profile_time_sec=total_time,
         wall_time_sec=wall_time,
-        primitive_calls=stats.prim_calls,
-        total_calls=stats.total_calls,
+        primitive_calls=cast(_ProfileStats, stats).prim_calls,
+        total_calls=cast(_ProfileStats, stats).total_calls,
         top_cumulative=_top_entries(
             stats,
             root=root,
@@ -240,6 +300,25 @@ def profile_random_vs_model(
             top=top,
         ),
         error=error,
+        metadata={
+            "schema": "search-profile-v2",
+            "latency_instrumented": True,
+            "seat_balanced": False,
+            "model_seat": model_pid,
+            "requested": {
+                "num_players": num_players,
+                "pimc_worlds": pimc_worlds,
+                "profile": asdict(profile),
+                "max_model_moves": max_model_moves,
+            },
+            "effective": {
+                "num_players": players,
+                "max_turns": game.max_game_length,
+                "seeds": seeds,
+                "agents": effective,
+            },
+            "provenance": provenance,
+        },
     )
 
     match = result_holder.get("match")
@@ -247,8 +326,10 @@ def profile_random_vs_model(
         model_pid = 0 if game.num_players == 1 else 1
         model_times = [move.elapsed_sec for move in match.moves if move.player_id == model_pid]
         run.winner = match.winner
-        run.reward_random = None if game.num_players == 1 else match.rewards.get(0)
-        run.reward_model = match.rewards.get(model_pid)
+        run.reward_random = (
+            None if game.num_players == 1 or status == "step_limit" else match.rewards.get(0)
+        )
+        run.reward_model = None if status == "step_limit" else match.rewards.get(model_pid)
         run.turns = match.num_turns
         run.model_moves = len(model_times)
         run.model_avg_ms = statistics.mean(model_times) * 1000.0 if model_times else 0.0
@@ -256,6 +337,12 @@ def profile_random_vs_model(
         run.model_p95_ms = percentile(model_times, 0.95) * 1000.0
         run.model_max_ms = max(model_times) * 1000.0 if model_times else 0.0
 
+    run.metadata["termination_reason"] = (
+        (match.terminal_reason or "normal_completion")
+        if match is not None and match.terminated_cleanly
+        else (match.abort_reason if match is not None else error)
+    )
+    run.metadata["strength_result"] = status in {"ok", "max_turns_loss"}
     run.search_stats = serializable_search_stats(model_agent)
 
     return run
@@ -267,6 +354,8 @@ def _run_bounded_profile_match(
     *,
     seed: int,
     max_model_moves: int,
+    pimc_worlds: int = TOURNAMENT.pimc_worlds,
+    observer: MatchObserver | None = None,
 ) -> MatchResult:
     """Run enough real game flow to time a fixed number of model decisions."""
     if max_model_moves < 1:
@@ -276,8 +365,8 @@ def _run_bounded_profile_match(
         wrap_if_imperfect(
             agent,
             game,
-            num_worlds=TOURNAMENT.pimc_worlds,
-            seed=seed + player_id,
+            num_worlds=pimc_worlds,
+            seed=seed,
         )
         for player_id, agent in enumerate(agents)
     ]
@@ -290,9 +379,17 @@ def _run_bounded_profile_match(
     model_moves = 0
     started = time.perf_counter()
 
+    labels = {
+        pid: getattr(agent, "label", type(agent).__name__) for pid, agent in enumerate(safe_agents)
+    }
+    if observer is not None:
+        observer.on_match_start(game, game.clone_state(state), labels)
     while not game.is_terminal(state) and turn < game.max_game_length:
         if game.is_chance_node(state):
-            game.apply_action(state, game.sample_chance_action(state, chance_rng))
+            action = game.sample_chance_action(state, chance_rng)
+            if observer is not None:
+                observer.on_chance(game, game.clone_state(state), turn, action)
+            game.apply_action(state, action)
             turn += 1
             continue
         player_id = game.current_player(state)
@@ -302,6 +399,17 @@ def _run_bounded_profile_match(
         legal = game.legal_actions(state)
         if action not in legal:
             raise ValueError(f"profiled agent returned illegal action {action!r}")
+        if observer is not None:
+            observer.on_decision(
+                game,
+                game.clone_state(state),
+                turn,
+                player_id,
+                action,
+                list(legal),
+                elapsed,
+                safe_agents[player_id].last_search_stats(),
+            )
         game.apply_action(state, action)
         moves.append(MoveRecord(turn, player_id, action, elapsed))
         turn += 1
@@ -316,7 +424,7 @@ def _run_bounded_profile_match(
         if terminal
         else {player_id: 0.0 for player_id in range(game.num_players)}
     )
-    return MatchResult(
+    result = MatchResult(
         game_name=game.name,
         rewards=rewards,
         num_turns=turn,
@@ -327,10 +435,16 @@ def _run_bounded_profile_match(
             for player_id, agent in enumerate(safe_agents)
         },
         terminated_cleanly=terminal,
-        abort_reason=None if terminal else "profile_model_move_limit",
+        abort_reason=None
+        if terminal
+        else ("profile_model_move_limit" if model_moves >= max_model_moves else "MaxTurnsExceeded"),
         terminal_reason=game.terminal_reason(state) if terminal else None,
         state_metrics=game.state_metrics(state),
     )
+
+    if observer is not None:
+        observer.on_match_end(game, game.clone_state(state), result)
+    return result
 
 
 def print_profile_run(run: ProfileRun, top_display: int) -> None:
@@ -372,4 +486,4 @@ def print_profile_run(run: ProfileRun, top_display: int) -> None:
 def profile_run_to_jsonable(run: ProfileRun) -> dict[str, Any]:
     """Convert a profile run to JSON-serializable primitives."""
 
-    return asdict(run)
+    return cast(dict[str, Any], json_safe(asdict(run)))

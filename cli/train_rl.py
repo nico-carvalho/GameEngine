@@ -8,10 +8,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
-from typing import Dict
+import random
+from pathlib import Path
 
 from agents.random_agent import RandomAgent
 from cli.argparse_common import add_game_arg, add_seed_arg
+from engine.seeds import resolve_seed
 from games.registry import make_game
 from rl.four_in_a_row_cnn import FourInARowTrainingConfig, train_four_in_a_row
 from rl.replay_buffer import ReplayBuffer
@@ -73,7 +75,11 @@ def main() -> None:
             checkpoint_dir=args.checkpoint_dir,
             resume_from=(
                 args.resume_from
-                or (f"{args.checkpoint_dir}\\four_in_a_row\\latest.pt" if args.resume else None)
+                or (
+                    str(Path(args.checkpoint_dir) / "four_in_a_row" / "latest.pt")
+                    if args.resume
+                    else None
+                )
             ),
             seed=args.seed,
         )
@@ -81,9 +87,11 @@ def main() -> None:
         print(f"Iterations: {args.iterations}")
         print(f"Games per iteration: {args.games_per_iter}")
         print(f"Heuristic bootstrap iterations: {bootstrap_iterations}")
-        print(f"Checkpoint dir: {args.checkpoint_dir}\\four_in_a_row")
+        print(f"Checkpoint dir: {Path(args.checkpoint_dir) / 'four_in_a_row'}")
         if config.resume_from:
-            print(f"Resume from: {config.resume_from}")
+            print(
+                f"Warm start from {config.resume_from}. Replay and local bootstrap schedule restart."
+            )
         print()
 
         history = train_four_in_a_row(config)
@@ -97,17 +105,22 @@ def main() -> None:
                 f"Policy: {row['policy_loss']:.4f} | "
                 f"Value: {row['value_loss']:.4f}"
             )
-        print(f"\nTraining complete. Latest model: {args.checkpoint_dir}\\four_in_a_row\\latest.pt")
+        print(
+            f"\nTraining complete. Latest model: {Path(args.checkpoint_dir) / 'four_in_a_row' / 'latest.pt'}"
+        )
         return
 
+    args.seed = resolve_seed(args.seed)
+    print(f"Master seed: {args.seed}")
     game = make_game(args.game, seed=args.seed)
+    agent_seeds = random.Random(args.seed)
 
-    def agent_factory():
-        return RandomAgent()
+    def agent_factory() -> RandomAgent:
+        return RandomAgent(seed=agent_seeds.getrandbits(32))
 
-    def train_fn(buffer: ReplayBuffer) -> Dict[str, float]:
-        # Placeholder: in real training, this would update the policy network
-        return {"loss": 0.0, "buffer_size": len(buffer)}
+    def train_fn(buffer: ReplayBuffer) -> dict[str, float]:
+        # Collection demonstration: no model optimizer is configured.
+        return {"buffer_size": len(buffer)}
 
     training = TrainingLoop(
         game=game,
@@ -116,15 +129,16 @@ def main() -> None:
         iterations=args.iterations,
         games_per_iteration=args.games_per_iter,
         checkpoint_dir=args.checkpoint_dir,
+        seed=args.seed,
     )
 
-    print(f"\nRL Training: {game.name}")
+    print(f"\nSelf-play data collection demo: {game.name} (no model training)")
     print(f"Iterations: {args.iterations}")
     print(f"Games per iteration: {args.games_per_iter}")
     print()
 
     history = training.run(verbose=True)
-    print(f"\nTraining complete. {len(history)} iterations.")
+    print(f"\nData collection complete. {len(history)} iterations; no model was trained.")
 
 
 if __name__ == "__main__":

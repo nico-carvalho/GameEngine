@@ -189,6 +189,7 @@ class TestGenetic:
 
     def test_individual_mutate(self):
         import random
+
         ind = Individual(config={"a": 1.0, "b": 2.0})
         ind.mutate(1.0, 0.1, random.Random(42))
         # At least one value should have changed

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass, field
-from typing import Optional
 
 from games.solitaire.cards import Card, full_deck
 
@@ -20,7 +19,7 @@ class TableauCard:
     card: Card
     face_up: bool
 
-    def flipped_up(self) -> "TableauCard":
+    def flipped_up(self) -> TableauCard:
         if self.face_up:
             return self
         return TableauCard(self.card, True)
@@ -47,6 +46,7 @@ class SolitaireState:
     seen_positions: dict[tuple, int] = field(default_factory=dict)
     seen_public_positions: dict[tuple, int] = field(default_factory=dict)
     lost_reason: str | None = None
+    rules_variant: str = "classic_klondike"
     _position_key_cache: tuple | None = field(default=None, init=False, repr=False)
     _public_position_key_cache: tuple | None = field(default=None, init=False, repr=False)
     _canonical_public_key_cache: tuple | None = field(default=None, init=False, repr=False)
@@ -58,7 +58,9 @@ class SolitaireState:
     )
 
     @classmethod
-    def new_game(cls, seed: Optional[int] = None) -> "SolitaireState":
+    def new_game(
+        cls, seed: int | None = None, rules_variant: str = "classic_klondike"
+    ) -> SolitaireState:
         rng = random.Random(seed)
         deck = full_deck()
         rng.shuffle(deck)
@@ -76,11 +78,12 @@ class SolitaireState:
             waste=[],
             foundations={suit: [] for suit in ("clubs", "diamonds", "hearts", "spades")},
             turn=0,
+            rules_variant=rules_variant,
         )
         state.record_current_position()
         return state
 
-    def copy(self) -> "SolitaireState":
+    def copy(self) -> SolitaireState:
         return SolitaireState(
             tableau=[col[:] for col in self.tableau],
             stock=self.stock[:],
@@ -91,7 +94,34 @@ class SolitaireState:
             seen_positions=dict(self.seen_positions),
             seen_public_positions=dict(self.seen_public_positions),
             lost_reason=self.lost_reason,
+            rules_variant=self.rules_variant,
         )
+
+    def restore_sampled_repetition_history(self) -> None:
+        """Rebuild reachable exact positions from the public trace in this world."""
+        hidden = [[entry.card.id for entry in col if not entry.face_up] for col in self.tableau]
+        stock_ids = tuple(card.id for card in self.stock)
+        self.seen_positions = {}
+        for public_key, count in self.seen_public_positions.items():
+            stock, waste, foundations, tableau, known = public_key
+            # Recycled stock stays known. Before recycling it can only shrink.
+            if not known and (self.stock_order_known or stock > len(stock_ids)):
+                continue
+            # Exposed cards never turn face down again. Earlier, deeper hidden
+            # prefixes cannot recur and need no guessed identities.
+            if any(
+                sum(not up for _, up in col) != len(prefix)
+                for col, prefix in zip(tableau, hidden, strict=True)
+            ):
+                continue
+            exact_tableau = tuple(
+                tuple((card if up else prefix[i], up) for i, (card, up) in enumerate(col))
+                for col, prefix in zip(tableau, hidden, strict=True)
+            )
+            exact_stock = stock if known else stock_ids[:stock]
+            self.seen_positions[(exact_tableau, exact_stock, waste, foundations, known)] = count
+        self.seen_positions.setdefault(self.position_key(), 1)
+        self.invalidate_history_key_cache()
 
     def invalidate_key_caches(self) -> None:
         self._position_key_cache = None
@@ -301,3 +331,7 @@ class UndoToken:
     canonical_public_key_cache: tuple | None = None
     exact_state_key_cache: tuple | None = None
     progress_signatures_cache: frozenset[tuple] | None = None
+
+
+def _card_can_move_to_foundation(state: SolitaireState, card: Card) -> bool:
+    return card.rank == len(state.foundations[card.suit]) + 1

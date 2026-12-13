@@ -58,8 +58,8 @@ def main() -> None:
     )
     print("Gates:")
     for gate in result["gates"]:
-        value = gate["value"]
-        threshold = gate["threshold"]
+        value = gate.get("value")
+        threshold = gate.get("threshold")
         value_s = "n/a" if value is None else f"{value:.3f}"
         threshold_s = "n/a" if threshold is None else f"{threshold:.3f}"
         status = "PASS" if gate["passed"] else "FAIL"

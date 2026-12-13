@@ -104,6 +104,7 @@
             if (!data || !data.type) return "Pick a game to start";
             const map = {
                 four_in_a_row: "4 in a Row",
+                checkers: "Checkers (International)",
                 schotten_totten: "Schotten Totten",
                 kingdomino: "Kingdomino",
                 odin: "Odin",

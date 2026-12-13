@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from cli.argparse_common import add_logging_args, add_seed_arg, configure_from_args
@@ -15,6 +16,7 @@ from experiments.search_benchmarking import (
     MATRIX_PROFILES,
     PROFILE_MODEL_KEYS,
     TOURNAMENT_SEARCH_PROFILE,
+    collect_benchmark_provenance,
     search_model_keys,
 )
 from experiments.search_profile_runner import (
@@ -23,6 +25,7 @@ from experiments.search_profile_runner import (
     print_profile_run,
     profile_random_vs_model,
     profile_run_to_jsonable,
+    validate_profile_settings,
 )
 from games.registry import get_game_keys
 
@@ -68,6 +71,14 @@ def main() -> None:
         default=None,
         help="Stop each profile after this many model decisions.",
     )
+    parser.add_argument("--pimc-worlds", type=int, default=1)
+    parser.add_argument("--num-players", type=int, default=None)
+    parser.add_argument(
+        "--alphabeta-time-limit-sec",
+        type=float,
+        default=None,
+        help="Cooperative per-inner-search AlphaBeta limit; outer worlds multiply cost.",
+    )
     parser.add_argument("--output-json", type=Path, default=None)
     add_seed_arg(parser, default=42)
     add_logging_args(parser)
@@ -75,18 +86,48 @@ def main() -> None:
     configure_from_args(args)
 
     all_runs: list[ProfileRun] = []
-    profile = PROFILE_CHOICES[args.profile]
-    for game_index, game_key in enumerate(args.games):
-        for model_index, model_key in enumerate(args.models):
-            seed = int(args.seed) * 1000 + game_index * 100 + model_index
-            run = profile_random_vs_model(
-                game_key=game_key,
-                model_key=model_key,
-                seed=seed,
-                top=args.top,
-                profile=profile,
-                max_model_moves=args.max_model_moves,
-            )
+    try:
+        profile = replace(
+            PROFILE_CHOICES[args.profile], alphabeta_time_limit_sec=args.alphabeta_time_limit_sec
+        )
+        for game_key in args.games:
+            validate_profile_settings(game_key, args.num_players, args.pimc_worlds)
+        if args.max_model_moves is not None and args.max_model_moves < 1:
+            raise ValueError("max_model_moves must be >= 1")
+    except ValueError as exc:
+        parser.error(str(exc))
+    provenance = collect_benchmark_provenance()
+    for game_key in args.games:
+        for model_key in args.models:
+            seed = int(args.seed)
+            try:
+                run = profile_random_vs_model(
+                    game_key=game_key,
+                    model_key=model_key,
+                    seed=seed,
+                    top=args.top,
+                    profile=profile,
+                    max_model_moves=args.max_model_moves,
+                    pimc_worlds=args.pimc_worlds,
+                    num_players=args.num_players,
+                    provenance=provenance,
+                )
+            except Exception as exc:
+                run = ProfileRun(
+                    game_key,
+                    model_key,
+                    model_key,
+                    seed,
+                    "error",
+                    0.0,
+                    0.0,
+                    error=repr(exc),
+                    metadata={
+                        "schema": "search-profile-v2",
+                        "provenance": provenance,
+                        "termination_reason": "construction_error",
+                    },
+                )
             all_runs.append(run)
             print_profile_run(run, min(args.display_top, args.top))
 
@@ -97,6 +138,9 @@ def main() -> None:
             encoding="utf-8",
         )
         print(f"\nWrote JSON profile summary: {args.output_json}")
+
+    if any(run.status == "error" for run in all_runs):
+        raise SystemExit(1)
 
 
 __all__ = [

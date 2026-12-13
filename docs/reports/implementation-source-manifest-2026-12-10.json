@@ -1,0 +1,2027 @@
+{
+  "schema": "implementation-source-manifest.v1",
+  "date": "2026-12-10",
+  "head": "21c9a2313d9978d267b4969717ddb092dc634040",
+  "candidate_type": "working tree including explicitly inventoried untracked source; HEAD alone is incomplete",
+  "reviewed_380_file_manifest_sha256": "fc4fa806eeefde96fde7a10b4833f175bae1dbad00defe1199edd76821bb7b65",
+  "source_files": 403,
+  "source_manifest_sha256": "433311768004366964059cba9f1bf7a7d5112fb476c7689e19af8c97e1733389",
+  "excludes_self": "docs/reports/implementation-source-manifest-2026-12-10.json",
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "bytes": 4550,
+      "sha256": "feb967db0b1c1971120e03437a1bdf7823970aefc3d46ec4d0c12cc3c865a1dd"
+    },
+    {
+      "path": ".gitignore",
+      "bytes": 771,
+      "sha256": "4559051bdee463cef614722afe67e8eb6deb7d80d49d0ccb9f3ffa8852aabd54"
+    },
+    {
+      "path": "ARCHITECTURE.md",
+      "bytes": 15981,
+      "sha256": "d166e497cf39b4af2fe41a670c81fa49614c0a786a839dc571ff4451ca6fd5ee"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "bytes": 13927,
+      "sha256": "c6446281e68b5dc294f0a2ec9fede6c1c6ae748d8e23c168ba92afa3e68b2e67"
+    },
+    {
+      "path": "GAME_THEORY.md",
+      "bytes": 7129,
+      "sha256": "65ed291e80f45473aa787620afdcfc79863cdcf6fd6998110e9e1c180baf7664"
+    },
+    {
+      "path": "IMPROVE.md",
+      "bytes": 5562,
+      "sha256": "1d010101ac0b29b19671b022c683d8318533fbc6b9212d74fab986f4f6a277db"
+    },
+    {
+      "path": "INTERFACE.md",
+      "bytes": 7979,
+      "sha256": "3341d7a2c524cb1c66462d4b8267967a38b3860dde3c5a0a688a568371843735"
+    },
+    {
+      "path": "MINIMAX.md",
+      "bytes": 6605,
+      "sha256": "c0c19efdfaf9389329788a26914faf420b24fd10ddf58dd3048159220ce61b86"
+    },
+    {
+      "path": "README.md",
+      "bytes": 2684,
+      "sha256": "163cbcf69779c570db1dad2c32da5a78d724e88b37f2caef1384d880effffa70"
+    },
+    {
+      "path": "RL.md",
+      "bytes": 10723,
+      "sha256": "72b7cdd193aed4ea82e260170e8e3c32283cea1e24a6667b6f11f11a9cce503d"
+    },
+    {
+      "path": "STRATEGY.md",
+      "bytes": 8487,
+      "sha256": "8752872553f03cd6e0c96c5a1ddef7132c1f86ed291148a5d87328bb1cd1cb90"
+    },
+    {
+      "path": "agents/__init__.py",
+      "bytes": 1089,
+      "sha256": "8afd938fc479ffa5acbd497ce9447185d3c16690e1ed3513f7b00a2721716ec8"
+    },
+    {
+      "path": "agents/base.py",
+      "bytes": 4644,
+      "sha256": "394643a70bbe5879c20ac60f163f8be5a1b53dccc437d8ec12b474ad6e4365a8"
+    },
+    {
+      "path": "agents/belief_alphabeta_agent.py",
+      "bytes": 10398,
+      "sha256": "46842ca762dcbe25f38de4aa932503ab58875e2cc7c454219d979a9675070488"
+    },
+    {
+      "path": "agents/defaults.py",
+      "bytes": 21241,
+      "sha256": "a75b32eab5a2ca0a22eaed421394203ac5e036d1f273f6c5f3854fb3ebf6be4d"
+    },
+    {
+      "path": "agents/determinization.py",
+      "bytes": 11516,
+      "sha256": "b78b4d31b34709d45b8903ff2420c325df0e51627221bf2d389f789defaa33dd"
+    },
+    {
+      "path": "agents/heuristic_agent.py",
+      "bytes": 5793,
+      "sha256": "d19afb2da4defc7214c35c41d1c494030fade4d06c48714b86aefcb4e8833274"
+    },
+    {
+      "path": "agents/human_agent.py",
+      "bytes": 1403,
+      "sha256": "a609f6b97e9787229c6011ab0cf03e6400a622eedc34ba8b015bb325152f2d82"
+    },
+    {
+      "path": "agents/is_puct_agent.py",
+      "bytes": 23152,
+      "sha256": "17bda1b0b2d39e7a3aa99d2e27a6ed9f4ea2b5cdd53b6d7824aab86f0c422b1e"
+    },
+    {
+      "path": "agents/llm_agent.py",
+      "bytes": 2966,
+      "sha256": "9477f00b568e4e5246720407738bb4894b492444e4a6750fc2f9952045d64793"
+    },
+    {
+      "path": "agents/mcts_agent.py",
+      "bytes": 7746,
+      "sha256": "9733005fa59b7eef9c027af066a3626e379566d572de11b1f349ba16821972d9"
+    },
+    {
+      "path": "agents/model_catalog.py",
+      "bytes": 2396,
+      "sha256": "4bc33f12b238439cc01db863d958bbc62b7957fe52e3eee37cf9d32652aa0f33"
+    },
+    {
+      "path": "agents/random_agent.py",
+      "bytes": 926,
+      "sha256": "644712fcbe5ed67efe00c03da4aeb7b482b52d7e77b2b3dcc1d460ebdb893d9f"
+    },
+    {
+      "path": "agents/rl_agent.py",
+      "bytes": 7666,
+      "sha256": "c6951c4e3cf3f06a3635197b4ca9a903267637156ec3c5eda7bc51045a20c223"
+    },
+    {
+      "path": "agents/solitaire_heuristic_agent.py",
+      "bytes": 11103,
+      "sha256": "fb233162bf6558a130693f6e076a5ef9e4b2f5b6f853a8ce2afed81c3bc18675"
+    },
+    {
+      "path": "agents/tree_search_agent.py",
+      "bytes": 9366,
+      "sha256": "43e765c5390b3b98155f89a1d92ac7734d1ea5bf8e7b1f34907a7bc158f6e857"
+    },
+    {
+      "path": "algorithms/__init__.py",
+      "bytes": 48,
+      "sha256": "fac8aed83000bf8ffa0e107a6bfe5b39b0d2f4c024b16e47747bee5b7d5e337a"
+    },
+    {
+      "path": "algorithms/constants.py",
+      "bytes": 4852,
+      "sha256": "dd10baf1719894cd6c820ce2a68d23089842c093acf4ff31b07e9d8e5a9d320a"
+    },
+    {
+      "path": "algorithms/evolutionary/__init__.py",
+      "bytes": 137,
+      "sha256": "230328c4aba738ba75ed148cc571330f955be9ed654df8dd3be1b5cf5dc5c94e"
+    },
+    {
+      "path": "algorithms/evolutionary/genetic.py",
+      "bytes": 9330,
+      "sha256": "d79dd89102060b62a03ab1d93a3f97a6a0ed61eacff45269a3d4ca445604b116"
+    },
+    {
+      "path": "algorithms/mcts/__init__.py",
+      "bytes": 538,
+      "sha256": "f7a912f8ad4f655fbceca79c60032d0dfbd5864759b57fcd91e9b1b0c5c14649"
+    },
+    {
+      "path": "algorithms/mcts/chance.py",
+      "bytes": 3270,
+      "sha256": "554edd16f7f480ebe560486c65a690854fcd6daf3402c76cb84d58e222e4c151"
+    },
+    {
+      "path": "algorithms/mcts/node.py",
+      "bytes": 3449,
+      "sha256": "2f5cfdfb763ef311f2f2acf9d182182534eaa308da2316735575f30771799429"
+    },
+    {
+      "path": "algorithms/mcts/rollout.py",
+      "bytes": 8023,
+      "sha256": "803c9368f49c8d0df4a39671b74135d12def28075f64e558caf48e94f61433aa"
+    },
+    {
+      "path": "algorithms/mcts/search.py",
+      "bytes": 26150,
+      "sha256": "1244c9a9ee844741a91d96044148914451a2027fa2274d0acd424b157e88a346"
+    },
+    {
+      "path": "algorithms/minimax/__init__.py",
+      "bytes": 371,
+      "sha256": "d5ad65838369c9e61720b4623c67ae4b7edb821979671fc843f841a3303a9bd1"
+    },
+    {
+      "path": "algorithms/minimax/search.py",
+      "bytes": 46286,
+      "sha256": "0429e685d34a0958ffaba2a5c25e547bd25b509c85a02a30595c39d6749e8f11"
+    },
+    {
+      "path": "algorithms/search_guidance.py",
+      "bytes": 2031,
+      "sha256": "e6ad877b546c5883b603b173a2b50521862dbc8ab9041b97f1084b1ea464cc46"
+    },
+    {
+      "path": "algorithms/search_metadata.py",
+      "bytes": 2025,
+      "sha256": "8c65383cb9f26ea592e02a2cc6596eeabe6a8184673d3c900df1035d7e9eab0e"
+    },
+    {
+      "path": "algorithms/search_result.py",
+      "bytes": 1479,
+      "sha256": "c02b8e1662e41a91608627ada46a8abc82cb5f00aa93e48e707062574039dcf4"
+    },
+    {
+      "path": "cli/__init__.py",
+      "bytes": 41,
+      "sha256": "20ed9b87e78b5b851332a51566fd2f0e35b95654ecb379f8342eee274bd9a58b"
+    },
+    {
+      "path": "cli/analyze_strategy.py",
+      "bytes": 11209,
+      "sha256": "daa1ff8790462f74e11bb6b9c641a4def4efa5b64290fe99ac94721f4c245954"
+    },
+    {
+      "path": "cli/argparse_common.py",
+      "bytes": 6098,
+      "sha256": "3e423037775a7d2dbaac4944da4cb7a9fd4cab10c1d4c341722effe4246e5ad1"
+    },
+    {
+      "path": "cli/benchmark_agents.py",
+      "bytes": 2640,
+      "sha256": "d8122f391e5cb5a9f7cf711e7bef99cad656df8978ef7e9e4a5bc95f94f648b3"
+    },
+    {
+      "path": "cli/diagnose_solitaire.py",
+      "bytes": 1932,
+      "sha256": "bacfcb4e80bb0eaf1d9b9136a6d838b82e54c136d5fc7d58a77b58df0b5633fa"
+    },
+    {
+      "path": "cli/evaluate_rl.py",
+      "bytes": 1732,
+      "sha256": "b88435172a6ff62619d5455e534ce5d99f258e5d77602ab39fda9245f17f53f2"
+    },
+    {
+      "path": "cli/fair_benchmark_search.py",
+      "bytes": 8068,
+      "sha256": "7e0c7da1167caa5011a9221c275138b98e49f3a0859b2a495698efaaada7248f"
+    },
+    {
+      "path": "cli/generate_four_in_a_row_tactics.py",
+      "bytes": 1037,
+      "sha256": "167e21942ce951b750a4a23a8f167bf24b95c3bd30e5e854f92c2a242f859e41"
+    },
+    {
+      "path": "cli/generate_search_data.py",
+      "bytes": 6279,
+      "sha256": "9b51c36b9b8c45aca13f233f480daf25718329aea318fa17b95474a7599575bf"
+    },
+    {
+      "path": "cli/play_game.py",
+      "bytes": 3904,
+      "sha256": "fb5f05bc914ac75521c627ccb559bb997508afff6235319eaa1f832bfb3cb098"
+    },
+    {
+      "path": "cli/prepare_rl_dataset.py",
+      "bytes": 7424,
+      "sha256": "4f7b4ea3643936a2dcfe67a8677ce8d331d11d04ef4ed7a5159ceca6ae522f46"
+    },
+    {
+      "path": "cli/profile_agents_st.py",
+      "bytes": 6752,
+      "sha256": "fd4f3046ad20016a550bb594f39db0c11c2b4302f446f2dea4e8641b88e87539"
+    },
+    {
+      "path": "cli/profile_game.py",
+      "bytes": 6969,
+      "sha256": "d0b86d1b2cfe28a797c07cd676562a149a2f64101a4045a07cd79ac9f98031df"
+    },
+    {
+      "path": "cli/profile_search_agents.py",
+      "bytes": 5006,
+      "sha256": "98b4becd818fa01dc1a698cb00084d4b3f63efaa2d260128b8a859a842ec50bb"
+    },
+    {
+      "path": "cli/promote_heuristic_config.py",
+      "bytes": 2631,
+      "sha256": "ffafb3850c0bf0f231daa7d474086593b4e34cc9bb51da8a6753abd4534a924a"
+    },
+    {
+      "path": "cli/run_tournament.py",
+      "bytes": 6331,
+      "sha256": "8b5f9816db1d5640d506cd427c1494396b30c431cd54bf205e79f5dfdb02736a"
+    },
+    {
+      "path": "cli/score_agents.py",
+      "bytes": 5604,
+      "sha256": "b12f74f6ecf0d8912585e2fe78f5a8a8743f05a73fc20e9555408a9cbbaf9803"
+    },
+    {
+      "path": "cli/score_rl_checkpoint.py",
+      "bytes": 2943,
+      "sha256": "6858710811f1fc9e7c881feda6746eea03accd38850062b41c368d5c2808f75e"
+    },
+    {
+      "path": "cli/serve_ui.py",
+      "bytes": 2233,
+      "sha256": "ba7a22a53cef5ed53c21e582ff50770f8fa434f1a854b118ce6ed183b48174c9"
+    },
+    {
+      "path": "cli/show_configs.py",
+      "bytes": 1513,
+      "sha256": "9762242567a529fe082a64f616422b99d0403e38b75d4cda52a86c03bba06413"
+    },
+    {
+      "path": "cli/show_experiments.py",
+      "bytes": 984,
+      "sha256": "7101c0e6a4bca8e7a43015e804c12dc38290213272b20a0715e942a858d541be"
+    },
+    {
+      "path": "cli/show_leaderboard.py",
+      "bytes": 626,
+      "sha256": "1988cd6bfb1848921b0448c99e37c63428a6f8bf478be1864afe7251872625d1"
+    },
+    {
+      "path": "cli/train_rl.py",
+      "bytes": 5197,
+      "sha256": "a899a98497f3854115b322a587a5f70fe42c646c0820d0a80d7d16fd99a21e17"
+    },
+    {
+      "path": "cli/train_search_policy.py",
+      "bytes": 6586,
+      "sha256": "3eb4fe8f71a57a125fd36a2a4785a5e04dcc5e0fc40b11d8b2c4d29e9d945d45"
+    },
+    {
+      "path": "cli/tune_heuristic.py",
+      "bytes": 29161,
+      "sha256": "8a4bfba980b4509d8a6152a89e95df5478799ae3c12ba9d55e89074c5f8886a3"
+    },
+    {
+      "path": "configs/four_in_a_row/heuristic/latest.json",
+      "bytes": 1003,
+      "sha256": "cd2bd319f8a247f59014ea186f172c135cd36f0f3749366a73e7f7a22c854b87"
+    },
+    {
+      "path": "configs/four_in_a_row/heuristic/v001.json",
+      "bytes": 623,
+      "sha256": "b319611e2d55833204cdd2afa228c6ae90e8204e745b871b233c005d3fa9a467"
+    },
+    {
+      "path": "configs/four_in_a_row/heuristic/v002.json",
+      "bytes": 774,
+      "sha256": "52a7a735df2770d81e16a9b06190c02f50d9b50e3d0d7aaaffd459f0e2603a1c"
+    },
+    {
+      "path": "configs/four_in_a_row/heuristic/v003.json",
+      "bytes": 1012,
+      "sha256": "2005b4beead401974b49aa40d94d74e390c16faa31a00c941dd7ffc807cac624"
+    },
+    {
+      "path": "configs/four_in_a_row/heuristic/v004.json",
+      "bytes": 1003,
+      "sha256": "cd2bd319f8a247f59014ea186f172c135cd36f0f3749366a73e7f7a22c854b87"
+    },
+    {
+      "path": "configs/kingdomino/heuristic/latest.json",
+      "bytes": 635,
+      "sha256": "cad2d81b9ba01d45c03846a3f0bec77794fbd73046575643bfd8dd20adfa28cd"
+    },
+    {
+      "path": "configs/kingdomino/heuristic/v001.json",
+      "bytes": 504,
+      "sha256": "425fbed1d5e62f2ec7d30fd8c99419d27c7748c67265fcb9768bf5c089c110f2"
+    },
+    {
+      "path": "configs/kingdomino/heuristic/v002.json",
+      "bytes": 661,
+      "sha256": "ed6de8e7c985da9154d123e57918b5170a000489fa085def168bc1bf1b11ac26"
+    },
+    {
+      "path": "configs/kingdomino/heuristic/v003.json",
+      "bytes": 981,
+      "sha256": "4b271226a74f984634b01e4ffb75bab5eac5390cbe91834320ee53598b6777d0"
+    },
+    {
+      "path": "configs/odin/heuristic/latest.json",
+      "bytes": 697,
+      "sha256": "ab6fc48fcef4e2831bfcb42c9dee4c2b625ae53f96fc406f0ac2688b3bf9a308"
+    },
+    {
+      "path": "configs/odin/heuristic/v001.json",
+      "bytes": 484,
+      "sha256": "53868a8255babe697215941694747db32e2ddafcc5ac6d623121ac300347db4c"
+    },
+    {
+      "path": "configs/odin/heuristic/v002.json",
+      "bytes": 838,
+      "sha256": "8f1070618585e2e2244374bae1b4d702cb91043b7fbba5b2fd4a6a49cb90f983"
+    },
+    {
+      "path": "configs/odin/heuristic/v003.json",
+      "bytes": 692,
+      "sha256": "ccab2b2b035510e056f7fbde38aff3cf457d20ce93bc397b6eb2ca31c952e6a8"
+    },
+    {
+      "path": "configs/odin/heuristic/v004.json",
+      "bytes": 697,
+      "sha256": "ab6fc48fcef4e2831bfcb42c9dee4c2b625ae53f96fc406f0ac2688b3bf9a308"
+    },
+    {
+      "path": "configs/schotten_totten/heuristic/latest.json",
+      "bytes": 1006,
+      "sha256": "a0d4703a1360bdb3579b143c7bf08fccb0aedea0b5dc289efb060cf73408d8f2"
+    },
+    {
+      "path": "configs/schotten_totten/heuristic/v001.json",
+      "bytes": 752,
+      "sha256": "88f30daa4f510c7d94ac13495849f33e664d7935a46318ec98a4b6d9704b4d5f"
+    },
+    {
+      "path": "configs/schotten_totten/heuristic/v002.json",
+      "bytes": 613,
+      "sha256": "127b047a897d0a943490b61c64a40bb4f4136d10e352f88efaaf34cceb3f41e8"
+    },
+    {
+      "path": "configs/schotten_totten/heuristic/v003.json",
+      "bytes": 786,
+      "sha256": "596c8f0490836b5da87902f467712f72eb70627a0dccab005d8e2303da7516c7"
+    },
+    {
+      "path": "configs/schotten_totten/heuristic/v004.json",
+      "bytes": 613,
+      "sha256": "6c962afc9351a3af0926cbc1304d23609e13f444ef0ff969e574eae791cc7c59"
+    },
+    {
+      "path": "configs/schotten_totten/heuristic/v005.json",
+      "bytes": 786,
+      "sha256": "9b7854bf5c580cc71f91cc5f0792e35e66c3061f98dbe16de85b270992a0178f"
+    },
+    {
+      "path": "configs/schotten_totten/heuristic/v006.json",
+      "bytes": 1006,
+      "sha256": "a0d4703a1360bdb3579b143c7bf08fccb0aedea0b5dc289efb060cf73408d8f2"
+    },
+    {
+      "path": "docs/BENCHMARKS.md",
+      "bytes": 7639,
+      "sha256": "071fd27782fc4c77f24f2b6e65bba5a29a8d2e130a9039f7f3b212f587b44662"
+    },
+    {
+      "path": "docs/README.md",
+      "bytes": 2119,
+      "sha256": "011f27ed6505ed43020d7b4dc13e9ba8459f570034e2c8ef3d3995e07fa6f641"
+    },
+    {
+      "path": "docs/VALIDATION.md",
+      "bytes": 20411,
+      "sha256": "1a1845bbce828918bd01db27fcdc0af7497d58edcf4467739ad57e98b9a14287"
+    },
+    {
+      "path": "docs/archive/PROFILER.md",
+      "bytes": 83372,
+      "sha256": "b9dc0eb8314657ad1febcd643d3428023243ffd930b2351d6163fcb9bc7819d3"
+    },
+    {
+      "path": "docs/archive/README.md",
+      "bytes": 1313,
+      "sha256": "dbafd6a00016a8c736795e2216adf57f5ee689022c34cd857a96d6749b3a7f33"
+    },
+    {
+      "path": "docs/archive/REFACTOR.md",
+      "bytes": 29667,
+      "sha256": "4010878f689363d09b6b3c93dc26ac4d789c2c8e093309fe93844b0c8a917d13"
+    },
+    {
+      "path": "docs/archive/documentation-2026-09-28/CODEBASE_REVIEW.md",
+      "bytes": 63233,
+      "sha256": "47cf9324ed561cdf1ad44cd882d43153b79b7a604fe36004a1f1f1b39d5a50bc"
+    },
+    {
+      "path": "docs/archive/documentation-2026-09-28/IMPROVE.md",
+      "bytes": 9910,
+      "sha256": "dc0e66c1bc744879455dce9821f8edce44b7e2c28b6c9a11c676c7a2c00f7236"
+    },
+    {
+      "path": "docs/archive/documentation-2026-09-28/REMEDIATION_PLAN.md",
+      "bytes": 60318,
+      "sha256": "3d7fc4cef07f27c3510f541dc644589143c41367bc9374131e0d9594612f33c0"
+    },
+    {
+      "path": "docs/archive/documentation-2026-09-28/TRACK.md",
+      "bytes": 21261,
+      "sha256": "b3775c7bee72d3112c6390468b3db6e2d5c1f97b57c5cfebf85fecf38ea09bf4"
+    },
+    {
+      "path": "docs/reports/baseline-review-2026-09-29.md",
+      "bytes": 10770,
+      "sha256": "2245aa7f4ca9bb3f65655167a5b73c4d1cc0d45d72705e347d57513a24fb03d8"
+    },
+    {
+      "path": "docs/reports/candidate-baseline-2026-12-09.manifest.json",
+      "bytes": 60172,
+      "sha256": "fc4fa806eeefde96fde7a10b4833f175bae1dbad00defe1199edd76821bb7b65"
+    },
+    {
+      "path": "docs/reports/candidate-baseline-2026-12-09.md",
+      "bytes": 6668,
+      "sha256": "a6f3f2fad97ce5e918be42adf29c6f2286a95924a84c07237bd42db952e7d81a"
+    },
+    {
+      "path": "docs/reports/cleanup-commit-files-2026-10-01.txt",
+      "bytes": 11686,
+      "sha256": "0addcb9d65aa80c591a9ab7d8347d5bda0307be62082eb96dc17aa1c786d1b73"
+    },
+    {
+      "path": "docs/reports/codebase-cleanup-2026-10-01.md",
+      "bytes": 13502,
+      "sha256": "19ee53dc8f155e08426e3013daf6e65e4425f81126c55f459b13511549383a30"
+    },
+    {
+      "path": "docs/reports/implementation-progress-2026-12-09.md",
+      "bytes": 16528,
+      "sha256": "65407c47ca46e4ba8ac05c7b99bf6277b72033a870d1c768bde119d5dbf42389"
+    },
+    {
+      "path": "docs/reports/integration-2026-12-10.md",
+      "bytes": 11997,
+      "sha256": "228661538cc5d3b3c848a8a3b4ab410d6cfb2c386307659e421b6863961e2885"
+    },
+    {
+      "path": "docs/reports/odin-solution-experiments-2026-10-01.md",
+      "bytes": 10775,
+      "sha256": "5bd80a92dae0b01256ee1adff95c15c40489382355f05e28d45f39fc094db9f7"
+    },
+    {
+      "path": "docs/reports/packet-01-2026-12-09.md",
+      "bytes": 7434,
+      "sha256": "fd2f764a3289d187dc51b13cbe5c89dd368b9cf3a764567202a687778bf7a8be"
+    },
+    {
+      "path": "docs/reports/performance-followup-2026-09-30.md",
+      "bytes": 19371,
+      "sha256": "582c708c8913b8369d58e14834858b4d0f3a34824c90fce872ca91e2eb4d105b"
+    },
+    {
+      "path": "docs/reports/release-followup-2026-10-01.md",
+      "bytes": 9601,
+      "sha256": "f33d23d1587370e570b4e381d66f09dc7d5ea907bf7921efd820ae7a08a7c2d4"
+    },
+    {
+      "path": "engine/__init__.py",
+      "bytes": 333,
+      "sha256": "5102a57da7e6edab4b7adb48821235e8dfff38f25fa10e82e3608a4ab09c9c7a"
+    },
+    {
+      "path": "engine/action_policy.py",
+      "bytes": 4263,
+      "sha256": "db94e3c03b7c80ffedc00854928df145fdcc2efdab423f4670080b6e231a882e"
+    },
+    {
+      "path": "engine/belief.py",
+      "bytes": 2239,
+      "sha256": "10b2f8ac27ffd92ffe6c1de0150ccfe88eb23e3992a0f370b2fac0b2f593936f"
+    },
+    {
+      "path": "engine/config_defaults/four_in_a_row/heuristic/latest.json",
+      "bytes": 968,
+      "sha256": "f87c4bcc05925c5485872f2bd42ba89aa8583a52ee68210ea951978c6460905b"
+    },
+    {
+      "path": "engine/config_defaults/kingdomino/heuristic/latest.json",
+      "bytes": 635,
+      "sha256": "cad2d81b9ba01d45c03846a3f0bec77794fbd73046575643bfd8dd20adfa28cd"
+    },
+    {
+      "path": "engine/config_defaults/odin/heuristic/latest.json",
+      "bytes": 670,
+      "sha256": "e68fa2e51ec866159f99327e66da1d83d061a95ddd8878d0cbb88202fa0fb1ff"
+    },
+    {
+      "path": "engine/config_defaults/schotten_totten/heuristic/latest.json",
+      "bytes": 973,
+      "sha256": "8285fe1520e202df75c21ad8b7d10ab63ffd360fe93f915e407f66a2af2b1e31"
+    },
+    {
+      "path": "engine/config_defaults/solitaire/heuristic/latest.json",
+      "bytes": 1599,
+      "sha256": "a71f6243df4aab656c93fafb4a2613bb1f780215dcc40b8e03129a9023dd19a7"
+    },
+    {
+      "path": "engine/config_registry.py",
+      "bytes": 9096,
+      "sha256": "dae647ceb9dc16c6b412c74b1a9024178ac1c1a7431d92e2f7576658d6ec5dbb"
+    },
+    {
+      "path": "engine/environment.py",
+      "bytes": 13750,
+      "sha256": "b4cc56173a888fc41cd11fc38a84c5f7876bdf6868f4d2c495fc97064f1d486d"
+    },
+    {
+      "path": "engine/errors.py",
+      "bytes": 6159,
+      "sha256": "485c9f4c7e354463131cdbbb51e51c098e759ac703732202f25bfbd93dc808a3"
+    },
+    {
+      "path": "engine/game/__init__.py",
+      "bytes": 963,
+      "sha256": "f1ed4e60c39113ddc609d7bc031faff0cbae56a299945bbdc8b6cf2eacf523ef"
+    },
+    {
+      "path": "engine/game/base.py",
+      "bytes": 30556,
+      "sha256": "9efbfd491da81a2818d09fb13623d8e66e599073a9b3b14994259f52ff950261"
+    },
+    {
+      "path": "engine/game/bucket.py",
+      "bytes": 2591,
+      "sha256": "2bbd2db57edbd9798697c5f35ae8b2b5970da1860435b19d7c048bc5aabadfae"
+    },
+    {
+      "path": "engine/game/types.py",
+      "bytes": 1283,
+      "sha256": "83869c93f8b6bfd001f8b6c3b1667cc9ee8ea6f27527a0cd19f5a2e95966fc30"
+    },
+    {
+      "path": "engine/logging.py",
+      "bytes": 4096,
+      "sha256": "227b10a359ffc55e7bad6c5201501f6d2f62aedc602ab1b425c9e87e3274dcda"
+    },
+    {
+      "path": "engine/parallel.py",
+      "bytes": 7913,
+      "sha256": "05893499c3d201fa2d61e70ce1e226d9f0a917b9692c287a77ad23bc9dd38fc5"
+    },
+    {
+      "path": "engine/seeds.py",
+      "bytes": 1291,
+      "sha256": "97ccfc1f2690b0b65f4f30e4ad102cbee1dc21f48bdface7fd73e68edf754281"
+    },
+    {
+      "path": "experiments/__init__.py",
+      "bytes": 48,
+      "sha256": "a726ab6a9ee4ef14a5fc09125c3b6addd47e171b5be7b4a4ebb8598c8d5dfe75"
+    },
+    {
+      "path": "experiments/benchmark.py",
+      "bytes": 3831,
+      "sha256": "f2a8fdac4c7646b01a5f585f9574e544826ef40e5da9ebdec6a04ae897a63aec"
+    },
+    {
+      "path": "experiments/config.py",
+      "bytes": 4912,
+      "sha256": "c630a32dd6b41c12c810a10b46ad96a2552868b6fd81228d549b11cfb082bd2b"
+    },
+    {
+      "path": "experiments/evaluation_metrics.py",
+      "bytes": 2838,
+      "sha256": "0d382792692cc5ec754791159add535ede19a41afa57966651255fbfeebd76cc"
+    },
+    {
+      "path": "experiments/heuristic_promotion.py",
+      "bytes": 10476,
+      "sha256": "9b65f3345a5a96845be9aa475f99382b3d6bd6461d5d2c4ce87d1940e5996efa"
+    },
+    {
+      "path": "experiments/leaderboard.py",
+      "bytes": 8389,
+      "sha256": "aa7acc3a99ed19a457d88f2b25a041d544fdb901a185a43d50a2ade7a64f81a3"
+    },
+    {
+      "path": "experiments/logger.py",
+      "bytes": 6529,
+      "sha256": "496468b20ee8afa314c08bbb8300181fe6fddce053e2191df28c3f8ea53d4def"
+    },
+    {
+      "path": "experiments/match_metrics.py",
+      "bytes": 3128,
+      "sha256": "8e506d24ac983950a6c5cac639c4955b90a26bee4846b06532dd718a5c867f6b"
+    },
+    {
+      "path": "experiments/match_runner.py",
+      "bytes": 4095,
+      "sha256": "03c851d300fa885b3d9b11578829bd931f798f2cdd52e85b5d5dd475cf51e200"
+    },
+    {
+      "path": "experiments/scoring.py",
+      "bytes": 6423,
+      "sha256": "5cb0bfdfe293429c6c6fe35abbdd7a54a20074a6d644280e53a26ee663827de9"
+    },
+    {
+      "path": "experiments/scoring_agents.py",
+      "bytes": 1199,
+      "sha256": "e7b620fb1c76cde5cd5faf075c7144af83345fb82deff9804355e993cc8b4700"
+    },
+    {
+      "path": "experiments/scoring_aggregation.py",
+      "bytes": 4926,
+      "sha256": "5ca86e0d0e6454eddff7786921e43b3d5a70384a5ea33836a1cf82fa19ab6b7f"
+    },
+    {
+      "path": "experiments/scoring_runner.py",
+      "bytes": 16668,
+      "sha256": "5aa07b98258485f9952f4f51ba9f93ae792b0595cb1d6111e3f08fd9e0e89d48"
+    },
+    {
+      "path": "experiments/scoring_suites.py",
+      "bytes": 4049,
+      "sha256": "09e5931829f6187388af728ae560f547c06880da3b51672d0d4b2e670cc9613b"
+    },
+    {
+      "path": "experiments/scoring_types.py",
+      "bytes": 4200,
+      "sha256": "b83a124dc3385b17ad16c4e658e7ee771c5b3b2fd8fc64682e29873345270436"
+    },
+    {
+      "path": "experiments/search_benchmark_runner.py",
+      "bytes": 27351,
+      "sha256": "bc2c8353f65838db4367ffb9cc13c35c7fec7032d97be8406bb2fed92c119774"
+    },
+    {
+      "path": "experiments/search_benchmarking.py",
+      "bytes": 20199,
+      "sha256": "2939d2f7dcc8b0c7e63e15b1fdce942ae9c6039058d6818082c7c8638234b6b0"
+    },
+    {
+      "path": "experiments/search_profile_runner.py",
+      "bytes": 15953,
+      "sha256": "4337de3680b932f05748cef36024ace25e62d5e56cae6178fe3b3cbd9b26f4a8"
+    },
+    {
+      "path": "experiments/solitaire_diagnostics.py",
+      "bytes": 14433,
+      "sha256": "1153ddeedef15bbd026ea2cea555a40a15339e34fa9635d491a08a268605199e"
+    },
+    {
+      "path": "experiments/tournament.py",
+      "bytes": 10450,
+      "sha256": "78f9a2b36dbf795701fcacc65bfcc835618810405965178db4a765bc22a6299b"
+    },
+    {
+      "path": "games/__init__.py",
+      "bytes": 43,
+      "sha256": "88fda1626c559d27009fba1dfb6ef961c5a5c253c2b7d27f42402626ce8c0581"
+    },
+    {
+      "path": "games/checkers/__init__.py",
+      "bytes": 219,
+      "sha256": "8649c82973890facf78aa325dd6443ef0663a9501c4faa0f82b2dccb03d13715"
+    },
+    {
+      "path": "games/checkers/evaluation.py",
+      "bytes": 1545,
+      "sha256": "37a3b0f48594f010b422be461b4444053fd4ef72d5c61187aa348ec04b0a49ee"
+    },
+    {
+      "path": "games/checkers/game.py",
+      "bytes": 20632,
+      "sha256": "3c603ada1f25472733f64c29131952a509983938752c5c2dca85a169c08b23d5"
+    },
+    {
+      "path": "games/checkers/rollout.py",
+      "bytes": 1783,
+      "sha256": "b686219a6c70f0fe99c6e79ac1b551d52aea3ee45a5221894d236e541768ef95"
+    },
+    {
+      "path": "games/checkers/state.py",
+      "bytes": 3595,
+      "sha256": "511a813256f719933cb6a821bfe444bb5afff17e8f1ddbd8b5e05d465fdd4dd6"
+    },
+    {
+      "path": "games/four_in_a_row/__init__.py",
+      "bytes": 356,
+      "sha256": "163e4db5a10aaf9736efedb8806507b970ac3ad241a3e191cf6477b0c3686160"
+    },
+    {
+      "path": "games/four_in_a_row/evaluation.py",
+      "bytes": 4543,
+      "sha256": "b9ee312389eea25fba021f732740aee5bbf6030b623ccd1757848e7cfc93fcb8"
+    },
+    {
+      "path": "games/four_in_a_row/game.py",
+      "bytes": 13841,
+      "sha256": "745a4121615d0396dc326cc4de38a602882506b010aca4a1e5dd5227c38a3872"
+    },
+    {
+      "path": "games/four_in_a_row/openings.py",
+      "bytes": 2346,
+      "sha256": "d98e098b5b331aad88f9064a74d8c0d87aa0f323642a797eb1a5961687d510b4"
+    },
+    {
+      "path": "games/four_in_a_row/rollout.py",
+      "bytes": 2097,
+      "sha256": "e6e7bd2f1a634f11a411c41c8e988d05830d463a0fc6af691b60b5b8c7365be2"
+    },
+    {
+      "path": "games/four_in_a_row/state.py",
+      "bytes": 6304,
+      "sha256": "5e19843277699c68e4cafc75e963c485c5a35dbfc9188cbd6030f61111d51ea0"
+    },
+    {
+      "path": "games/kingdomino/__init__.py",
+      "bytes": 118,
+      "sha256": "ceb9e3a372d76a5f2ac495abedb4e57684ef11dc28c922db66da53b41705039c"
+    },
+    {
+      "path": "games/kingdomino/board.py",
+      "bytes": 15911,
+      "sha256": "c002c8a8033e9e32f1fca3eb97943e84528997bc600e2bf2611a615aeeaf6a90"
+    },
+    {
+      "path": "games/kingdomino/evaluation.py",
+      "bytes": 2640,
+      "sha256": "12e13adcbf531c38f4fc0177ed75533958a387437b2cd6967afe7c3d4dccd0f0"
+    },
+    {
+      "path": "games/kingdomino/game.py",
+      "bytes": 27015,
+      "sha256": "e2dfd096e9463f50657d7924a712e853d0bb55bd3278a41a58536f78e644d3bf"
+    },
+    {
+      "path": "games/kingdomino/rollout.py",
+      "bytes": 1576,
+      "sha256": "16c3d18e45f9f245202badd81a09bace204b0d65f634453d3670a023e1052723"
+    },
+    {
+      "path": "games/kingdomino/scoring.py",
+      "bytes": 3640,
+      "sha256": "a758face3502362334dfa944a5ea387b136701282217ec2043ff98feb9b0e011"
+    },
+    {
+      "path": "games/kingdomino/state.py",
+      "bytes": 14962,
+      "sha256": "c57bed9374946414a4fd4dee6ff19c763edbc0b9d85005c1d7bb9f64c5cae9be"
+    },
+    {
+      "path": "games/kingdomino/tiles.py",
+      "bytes": 6276,
+      "sha256": "54917ae9a92273ac20199a303ec2a56e310f6731ffad74cd5b5712114d4d3848"
+    },
+    {
+      "path": "games/odin/__init__.py",
+      "bytes": 99,
+      "sha256": "6fffe75682142b635018ade01c96743e115ad248cd35102cd9c9ed0bbce52b15"
+    },
+    {
+      "path": "games/odin/belief.py",
+      "bytes": 1246,
+      "sha256": "0cdea225695630b7310ba6362d00b6636d61c024b03042fc6ab92fb1413529f5"
+    },
+    {
+      "path": "games/odin/cards.py",
+      "bytes": 6092,
+      "sha256": "5a7d45dfd566bd9f0e50dade5319275c507cab4173aaf6174a94aa834c9d5bdc"
+    },
+    {
+      "path": "games/odin/evaluation.py",
+      "bytes": 5436,
+      "sha256": "e3fa70993650b45b05fd841686b1797321b7d7b09baee7f7433aaba6c5f66bfd"
+    },
+    {
+      "path": "games/odin/game.py",
+      "bytes": 23379,
+      "sha256": "7427ad08aa6f02354d03159b901432e19cef8f6c08368d2d1ef212c42eb80888"
+    },
+    {
+      "path": "games/odin/policy.py",
+      "bytes": 5277,
+      "sha256": "f786fa478962716c0d34d1cb94b4dd5d1c4d6fd1f4fef43509d978a0a1ab42fd"
+    },
+    {
+      "path": "games/odin/rollout.py",
+      "bytes": 4480,
+      "sha256": "a45898572b7616491b1890a945e3723447777b2329136ac87760aa478ac361cd"
+    },
+    {
+      "path": "games/odin/state.py",
+      "bytes": 20481,
+      "sha256": "9602c02d4fc48e12d56470e22d266adb994e2ecd2779d8823305af1473b49470"
+    },
+    {
+      "path": "games/registry.py",
+      "bytes": 8403,
+      "sha256": "20d39c9c85894ff3bf46e27e1704ceb76d8e6aa30047ff748d6033eab0ac8540"
+    },
+    {
+      "path": "games/schotten_totten/__init__.py",
+      "bytes": 136,
+      "sha256": "6111f92088801464c72d2a0ca28f5bb8f240501e8ae33bc267c5720bf996f917"
+    },
+    {
+      "path": "games/schotten_totten/belief.py",
+      "bytes": 1876,
+      "sha256": "d3eeb132e7a5d0cf6e06a78ee61453cd2aedebbf1423b3cca01b12c2da31d383"
+    },
+    {
+      "path": "games/schotten_totten/cards.py",
+      "bytes": 4936,
+      "sha256": "6db6e3e38fb7e9eeb889ef81e88f3f69d08ce1ea7626957b8609b92705308bde"
+    },
+    {
+      "path": "games/schotten_totten/evaluation.py",
+      "bytes": 18910,
+      "sha256": "2c16d3b09308efaa7e69933e7fa0633e8f655e743d43cbc985f74a2afe327e82"
+    },
+    {
+      "path": "games/schotten_totten/game.py",
+      "bytes": 24389,
+      "sha256": "645a4688219a77743fd7479ad0bae10648e0782ef05bbbcba9973f752adf1438"
+    },
+    {
+      "path": "games/schotten_totten/rollout.py",
+      "bytes": 6351,
+      "sha256": "0f5afc9b5ece0ba5d82d6c0305cff459b799d77475c6381b507b48470235bf27"
+    },
+    {
+      "path": "games/schotten_totten/state.py",
+      "bytes": 29768,
+      "sha256": "25b01cfa29e94db128009e717060c82e10273d03136e52533c71a02d0ff10c5b"
+    },
+    {
+      "path": "games/solitaire/__init__.py",
+      "bytes": 123,
+      "sha256": "6d28d74b95f9bae3f405b19c1d12fb9ed426b1c23109020baa639b192c178d31"
+    },
+    {
+      "path": "games/solitaire/cards.py",
+      "bytes": 2451,
+      "sha256": "4d4fd308556e5a66943ef5ea0e348c725aeee0680985ea3c075c8862f7c91981"
+    },
+    {
+      "path": "games/solitaire/evaluation.py",
+      "bytes": 5451,
+      "sha256": "4619c50844d8ee17b07f6dab3e610db146e5072c5c6527b5cc960586b8fb95bc"
+    },
+    {
+      "path": "games/solitaire/game.py",
+      "bytes": 69760,
+      "sha256": "4d7c34ef1360efb01d987d256eb4956477577601303ce86eb230659b8f9581a2"
+    },
+    {
+      "path": "games/solitaire/rollout.py",
+      "bytes": 508,
+      "sha256": "2bc6fb133f07e4c91b6ac7dd4460abb5607c674b934a4b32767777a0326750fb"
+    },
+    {
+      "path": "games/solitaire/state.py",
+      "bytes": 10839,
+      "sha256": "5cb82229eb815e91c52c2c494f1e1cfcc8789c4953b397755792f03dec16558c"
+    },
+    {
+      "path": "games/solitaire/strategy.py",
+      "bytes": 2713,
+      "sha256": "a3cfdaefad50e80d87eee948b94f0d96bce8b0a408b8d2f29ea2d9f481bdbb56"
+    },
+    {
+      "path": "interface/__init__.py",
+      "bytes": 588,
+      "sha256": "7b0dc9bce4da03241a5a751f787f89a80c4851e2b6c6c55adf2dda884f806222"
+    },
+    {
+      "path": "interface/adapters/__init__.py",
+      "bytes": 564,
+      "sha256": "e0f2ecf950d16937f30a2c154e398c7964048f3a932e46a3ae5675e692a2f7fb"
+    },
+    {
+      "path": "interface/adapters/checkers_view.py",
+      "bytes": 2050,
+      "sha256": "fa5fde15d2a4620fbe29470724de0e1430af918377b710435a24722e752a7c60"
+    },
+    {
+      "path": "interface/adapters/four_in_a_row_view.py",
+      "bytes": 2300,
+      "sha256": "36ab70aacc111e4bc9819d19652a67433d774224c407958b09f4d04c2a45ba42"
+    },
+    {
+      "path": "interface/adapters/kingdomino_view.py",
+      "bytes": 7769,
+      "sha256": "34692998818ad2d4035cc3b301d1a63313c60c63f5563cfcd6ab8c9c6dd68cce"
+    },
+    {
+      "path": "interface/adapters/odin_view.py",
+      "bytes": 6704,
+      "sha256": "b97b72d1e04a62a9d028e243924588591619e7db6cf101a3781adea54ec04f40"
+    },
+    {
+      "path": "interface/adapters/schotten_totten_view.py",
+      "bytes": 5399,
+      "sha256": "d60c8dd0f238b345b86aeafabee89db63f9dcc256d762a6ee626ba894d3543d9"
+    },
+    {
+      "path": "interface/adapters/solitaire_view.py",
+      "bytes": 5244,
+      "sha256": "bfc0a60d79d3caf2334f278325b0c1c3792910f232a0ace65a11b3b9ae12a8f2"
+    },
+    {
+      "path": "interface/game_manager.py",
+      "bytes": 2937,
+      "sha256": "1018d86ab9f59978cb45605ed1c9dc6c5918b9afe3f377bd62aebc742ac00268"
+    },
+    {
+      "path": "interface/game_session.py",
+      "bytes": 18644,
+      "sha256": "477fcf6e59675f472b51c92c338a1506fd924fa9b8ee8b238776332a80063302"
+    },
+    {
+      "path": "interface/protocol.py",
+      "bytes": 2764,
+      "sha256": "0557d30d5d735149d5076250bb4ba732e5f39accb4b157cb2638ec62756bcd9c"
+    },
+    {
+      "path": "interface/registry.py",
+      "bytes": 10145,
+      "sha256": "0cb61982197e728c2435b1a4add59815fa481997a1f49d68cf0a9fa1deb96a24"
+    },
+    {
+      "path": "interface/server.py",
+      "bytes": 17938,
+      "sha256": "a1ba112d9c56667dc9766c7448b9506122bb2615a9e36db1f2f6ca451192ec4a"
+    },
+    {
+      "path": "interface/static/analysis.js",
+      "bytes": 31200,
+      "sha256": "c4bf5d71ff34b27e19169e361a033de06252fc424bb99420582e25a8cf19ce3a"
+    },
+    {
+      "path": "interface/static/app.js",
+      "bytes": 3807,
+      "sha256": "f4a9ed9ff9cfa25cf116190956cb4255979d52b0b93e94fd8de30f6c11642728"
+    },
+    {
+      "path": "interface/static/components/action_bar.js",
+      "bytes": 2339,
+      "sha256": "5e896c6a53dfbc904c3fcc64516378d0dbf5cd11d008826760da25035e98bfa4"
+    },
+    {
+      "path": "interface/static/components/agent_panel.js",
+      "bytes": 6369,
+      "sha256": "b23c319124f7cbdc3dd07126c42336a8c67d20538495146c2e17e03b4e0fe346"
+    },
+    {
+      "path": "interface/static/components/game_shell.js",
+      "bytes": 6074,
+      "sha256": "0184bdb2dca26cecc5aacbc8e186544b13cd4de230b637c99f3c32e281e500e3"
+    },
+    {
+      "path": "interface/static/components/leaderboard.js",
+      "bytes": 2544,
+      "sha256": "79ac0e8cc98a579521b60d2c86550979e9e6d289442d99073d4db0ea697e9a2d"
+    },
+    {
+      "path": "interface/static/components/replay_bar.js",
+      "bytes": 2178,
+      "sha256": "e181e0815d2db8426e2601dbde865083240593a2651a336a23b7fad12bb7527e"
+    },
+    {
+      "path": "interface/static/components/ws_client.js",
+      "bytes": 4449,
+      "sha256": "e78e7d4fa8ad93815791ddc8f066cdb0a792ea986abb30bdbf46268a8032241b"
+    },
+    {
+      "path": "interface/static/renderers/checkers.js",
+      "bytes": 3299,
+      "sha256": "b37b4f73e36d88ef909754e7bc7e4bbbdd3d24d0e348a538ed041cf087e18213"
+    },
+    {
+      "path": "interface/static/renderers/four_in_a_row.js",
+      "bytes": 4688,
+      "sha256": "3eb24ac66b4d2713fa9fa0d01c386ed1527ecbd847b6b787c9ab93671d3e3926"
+    },
+    {
+      "path": "interface/static/renderers/kingdomino.js",
+      "bytes": 10301,
+      "sha256": "10f806dfa09331f66e8e7459df3b97078a17374f0707aa317dbc344fbe310333"
+    },
+    {
+      "path": "interface/static/renderers/odin.js",
+      "bytes": 9212,
+      "sha256": "83ebeb96f8d67a54f25526359217b7e143ad2736735244863bebc6fe2e3aa043"
+    },
+    {
+      "path": "interface/static/renderers/schotten_totten.js",
+      "bytes": 7222,
+      "sha256": "4baf14417c6df547b3f17fb76690f381ee869496ad12fcacc59f4d7e07875763"
+    },
+    {
+      "path": "interface/static/renderers/solitaire.js",
+      "bytes": 12267,
+      "sha256": "b4b45c06076c837648dcc45563c263f04d978ced15a3479ac3fae020d316aeb6"
+    },
+    {
+      "path": "interface/static/style/analysis.css",
+      "bytes": 3949,
+      "sha256": "a730ce330950cb25149833342c282b3400b69faee8231ccd71b3727adbb98345"
+    },
+    {
+      "path": "interface/static/style/common.css",
+      "bytes": 7158,
+      "sha256": "3c46c1d077ee3cb412aa39f3ef4470d562f06e958b55f74e2d4449567f7f6adf"
+    },
+    {
+      "path": "interface/static/style/games/checkers.css",
+      "bytes": 1583,
+      "sha256": "fbbba8a536ee8719b074f67b0c26dea6db1832ecc8e802a6018cd060ec0d488f"
+    },
+    {
+      "path": "interface/static/style/games/four_in_a_row.css",
+      "bytes": 2262,
+      "sha256": "ae7f34e029ce3efdd0978920347af964b0a7c4b4708e8f074d4077be7bea5ad3"
+    },
+    {
+      "path": "interface/static/style/games/kingdomino.css",
+      "bytes": 4282,
+      "sha256": "bacaa0e4e983f7a322119be14de8a059c731f3a92ff5f2491dfab02bab7ad84c"
+    },
+    {
+      "path": "interface/static/style/games/odin.css",
+      "bytes": 3318,
+      "sha256": "0c98ee3523ebac5cbdc325477efff53b230107cef93af735ffa0d1535f498f7c"
+    },
+    {
+      "path": "interface/static/style/games/schotten_totten.css",
+      "bytes": 3250,
+      "sha256": "c00108cb23b52dfbeb8cbed4928bf4b70bd6a3db16186db9da07992fbe65916c"
+    },
+    {
+      "path": "interface/static/style/games/solitaire.css",
+      "bytes": 3269,
+      "sha256": "0d981f601aa37b821e0091219703c48627f5f1bd4c4416c8072dab8962fec4de"
+    },
+    {
+      "path": "interface/templates/analysis.html",
+      "bytes": 5149,
+      "sha256": "083d18b88843648aaeeaae2c60b1060b3bfff52aff29a9573cc3085c84e77b85"
+    },
+    {
+      "path": "interface/templates/index.html",
+      "bytes": 3926,
+      "sha256": "629cc861c2d8320488aedab3011fa7c74327df16f0713ece3ebdcc7b3beb8944"
+    },
+    {
+      "path": "interface/view_adapter.py",
+      "bytes": 5022,
+      "sha256": "a4867e74723115229bd877c115913e6d6bc4920f134f1cb053f34c79c63abfaf"
+    },
+    {
+      "path": "llm/__init__.py",
+      "bytes": 39,
+      "sha256": "29c19cc5e13babb7c5f93fb5c04e0546f70186ce9c4be357198c678895759a69"
+    },
+    {
+      "path": "llm/llm_interface.py",
+      "bytes": 2670,
+      "sha256": "5231813d964b9fc309b377c750ada7af21879bdd35d7f042649986d266cd003a"
+    },
+    {
+      "path": "llm/prompt_templates.py",
+      "bytes": 1307,
+      "sha256": "3e0299af559eb3b300a9a2e780c051cedbe0758ac206db88b64dc9f7e3b6f26b"
+    },
+    {
+      "path": "llm/state_serialization.py",
+      "bytes": 933,
+      "sha256": "0db57bc47ebe57be6dca7c6058b3ec642f4345f5119baef77b07812103a5ed73"
+    },
+    {
+      "path": "package-lock.json",
+      "bytes": 19593,
+      "sha256": "2f9248bdabbbde5e613682c08324387e20ef73dca547aed572f8a112f560f30e"
+    },
+    {
+      "path": "package.json",
+      "bytes": 585,
+      "sha256": "350a06a801cd7a1807fe01824b9665a61a232b41ccba12c34efcb193a10ac531"
+    },
+    {
+      "path": "pyproject.toml",
+      "bytes": 3742,
+      "sha256": "081f89fad52b75596adb158db42b6eb9a867590fabfd2d916f25167edcc7ebb7"
+    },
+    {
+      "path": "requirements.txt",
+      "bytes": 676,
+      "sha256": "59ec921a855ec36fb8285bce65f420c668d1bb6249e533cdc56cb1b3471adf3b"
+    },
+    {
+      "path": "rl/RL_COURSE.md",
+      "bytes": 4800,
+      "sha256": "e3944fc0adda4230422c5c770e24f608b9ff4d00e5db59b65331c1b3331f7fca"
+    },
+    {
+      "path": "rl/__init__.py",
+      "bytes": 52,
+      "sha256": "5dbcc0fbcf41ed88d2216e8838baf005d091280b3f1a97fb84e2de5639bf6a9c"
+    },
+    {
+      "path": "rl/course/01_rl_foundations.md",
+      "bytes": 1518,
+      "sha256": "2e1ccfc1dd561b480128e2a3d6ce7f0efc76d11f4fa4f04c334eb3d7c9f40b14"
+    },
+    {
+      "path": "rl/course/02_reward_hacking.md",
+      "bytes": 1535,
+      "sha256": "48769e4740b8aa8a78057ac6b64d15cddcd1f31fb0dc1398455fdbc17fd3fbae"
+    },
+    {
+      "path": "rl/course/03_value_methods.md",
+      "bytes": 1641,
+      "sha256": "e8f16730f87a2876f8aef567b771252e466e85111a49878020e9413b5a6b403a"
+    },
+    {
+      "path": "rl/course/04_deep_rl.md",
+      "bytes": 1435,
+      "sha256": "ce3866ab8e76fd96f94f734e632a56f7c4e965228806a951d9155cfebdbcefd2"
+    },
+    {
+      "path": "rl/course/05_search_supervision.md",
+      "bytes": 2716,
+      "sha256": "a0b23b1587be22fd85f8a9c9827d9fe94b51a43f0c79e1763a2f75b8ec0762ee"
+    },
+    {
+      "path": "rl/course/06_mcts_alphazero.md",
+      "bytes": 1829,
+      "sha256": "46b992440f7ec519a5aa0d61b9d66894cb44c2819582fd1e8b515c146a54587f"
+    },
+    {
+      "path": "rl/course/07_cross_game_metrics.md",
+      "bytes": 1702,
+      "sha256": "aec6322abde1bd7ce4f8b2c4f0973213ad00419dd0c12e4531fd08ed8b337acb"
+    },
+    {
+      "path": "rl/course/EXERCISES.md",
+      "bytes": 4461,
+      "sha256": "9d731bd456dc9b989d45bfd25387262f553872861af642a44922dbade17a1773"
+    },
+    {
+      "path": "rl/course/GLOSSARY.md",
+      "bytes": 1583,
+      "sha256": "e69e96589a53486fa8204045ff2d9ca58648c4881a3c2e631441a2f44475e61e"
+    },
+    {
+      "path": "rl/data/four_in_a_row_final_v1.jsonl",
+      "bytes": 36861,
+      "sha256": "800ab7ffe80c926a295297ad7e1562d34bfe5fd5a16b71f40a263a0151c7d39b"
+    },
+    {
+      "path": "rl/dataset_split.py",
+      "bytes": 2585,
+      "sha256": "3ee30d03499bb903254bbd2779a94d4949b14c98cc25f440f31de0963426a3a7"
+    },
+    {
+      "path": "rl/final_holdout.py",
+      "bytes": 658,
+      "sha256": "a25c7e13f58560b7a8eed70cabe60f9ad653230dddb5ca122413294d960d34f2"
+    },
+    {
+      "path": "rl/four_in_a_row_cnn.py",
+      "bytes": 33681,
+      "sha256": "981ac981d0cb027688ad2165ae97659f02c6a1719c41892007854b4aea538302"
+    },
+    {
+      "path": "rl/four_in_a_row_data.py",
+      "bytes": 13105,
+      "sha256": "1335f6cdc8718a92fbca8b30a76aba2699b1dd36b2bcd191a5289c1882f449bb"
+    },
+    {
+      "path": "rl/four_in_a_row_eval.py",
+      "bytes": 9643,
+      "sha256": "999e18f630862bbfb2ef5bfbe901131184f5f7773a80997b4f2b22903619a880"
+    },
+    {
+      "path": "rl/four_in_a_row_models.py",
+      "bytes": 4446,
+      "sha256": "b5e27b80779ac0ef421818039cf58f97bdfa623000d51251ca00a50a92f2deb8"
+    },
+    {
+      "path": "rl/four_in_a_row_score.py",
+      "bytes": 10252,
+      "sha256": "2833488ca47e70ca9b2e9ce078a1351d1d483d5b4730be35565795267591e99a"
+    },
+    {
+      "path": "rl/learn/__init__.py",
+      "bytes": 609,
+      "sha256": "42196949794efd44322a51abcf75a9890c1250c69b69e2e3edb604d6a2a26be5"
+    },
+    {
+      "path": "rl/learn/alphazero/__init__.py",
+      "bytes": 788,
+      "sha256": "665fd6aa3ad32a1a7b371a23190389d8fb995cd48bf06da1bf5738f6f0cd88c9"
+    },
+    {
+      "path": "rl/learn/alphazero/arena.py",
+      "bytes": 1374,
+      "sha256": "ce3b1498659707cdfd90acf7366eb17095a33a0a17de0ae785926f9a7660dbbc"
+    },
+    {
+      "path": "rl/learn/alphazero/mcts.py",
+      "bytes": 4398,
+      "sha256": "113586f066997bd5b10713625725eb0a0f0f555749485603a4b790b820317a3a"
+    },
+    {
+      "path": "rl/learn/alphazero/self_play.py",
+      "bytes": 3768,
+      "sha256": "d00b9f03d5e67a74efb12f6fc93329f498ecd19802d3cefe163afb543ba6decd"
+    },
+    {
+      "path": "rl/learn/alphazero/train.py",
+      "bytes": 1851,
+      "sha256": "944780f1a7500b014538d5a5df40b5b24891f0664efea1af50ec9b5dacbc7a3f"
+    },
+    {
+      "path": "rl/learn/common/__init__.py",
+      "bytes": 984,
+      "sha256": "c2cb7138717632f1bdafe3ae8fcbbcdd0558abd983e0b6eb3dcbb06f5d68af29"
+    },
+    {
+      "path": "rl/learn/common/baselines.py",
+      "bytes": 1564,
+      "sha256": "acfea037cc8e35cc7ae26d3b2f7a37fd4ecf95e2b03129f149d852a1d229e64a"
+    },
+    {
+      "path": "rl/learn/common/encoding.py",
+      "bytes": 5316,
+      "sha256": "609626b560dda74d5e9c08e2eaf075a9e187db152e30ca16747646573e89d6fa"
+    },
+    {
+      "path": "rl/learn/common/env.py",
+      "bytes": 3612,
+      "sha256": "43eda8a9197658e8323d688dad5f6af4848ec6be923b142ad10ffb940220c9a9"
+    },
+    {
+      "path": "rl/learn/common/game_metrics.py",
+      "bytes": 10865,
+      "sha256": "901f3af119c926433b7b392ca98f3103a3b449f312b7caa5eb1c4f8a246bec77"
+    },
+    {
+      "path": "rl/learn/common/metrics.py",
+      "bytes": 7968,
+      "sha256": "ceca2ffba51eaa608c98e654cdc19e0bf024a78966980d521fbe3844d72da36e"
+    },
+    {
+      "path": "rl/learn/common/registry.py",
+      "bytes": 5202,
+      "sha256": "52c65d57e8fb5264396947b9d16603807f3678c3f069fcba5b4901ba18dde368"
+    },
+    {
+      "path": "rl/learn/common/replay.py",
+      "bytes": 2651,
+      "sha256": "0aa7f866267eb8788aeec7a633715d7367222b594e4b0539eab6b91dbcd973ec"
+    },
+    {
+      "path": "rl/learn/common/schedules.py",
+      "bytes": 931,
+      "sha256": "5eb8076c67b8e23dc684f92600573f67979186b198fbf6172e70a5d0171787f0"
+    },
+    {
+      "path": "rl/learn/dqn/__init__.py",
+      "bytes": 416,
+      "sha256": "3f9c6fe52490e5a393a90abe5505bb3e9d94b15bab2ab24c4458bbde08e92569"
+    },
+    {
+      "path": "rl/learn/dqn/double_dqn.py",
+      "bytes": 429,
+      "sha256": "5120bee4ca421fcb1b39d0abb924409fae62abbbfda6383efdd2469ed13b045d"
+    },
+    {
+      "path": "rl/learn/dqn/dqn.py",
+      "bytes": 7555,
+      "sha256": "726495befa45ee720e5ecfbc6bfd639945ed9fa09a7705e23882110646300bc4"
+    },
+    {
+      "path": "rl/learn/dqn/models.py",
+      "bytes": 1904,
+      "sha256": "2c981a6ef5f51cfbe397950302bb13f350050f31f23ed30bb40c5e4060740e11"
+    },
+    {
+      "path": "rl/learn/experiments/__init__.py",
+      "bytes": 68,
+      "sha256": "e5cf82802175b829e7b1dab4a541ec6767f04a972b0bebf31dbf1fb0477a8a6d"
+    },
+    {
+      "path": "rl/learn/experiments/exp_000_game_probe.py",
+      "bytes": 5717,
+      "sha256": "bdc5ef5b1e83fa5fa7d71d1686aada21215a84010045fe0bb06adff9b47ad2c1"
+    },
+    {
+      "path": "rl/learn/experiments/exp_001_random.py",
+      "bytes": 3258,
+      "sha256": "856630b2faeb07301ac1a36de35b835efd8689062d32f2fc0809bc88901e0a38"
+    },
+    {
+      "path": "rl/learn/experiments/exp_002_metric_matrix.py",
+      "bytes": 5268,
+      "sha256": "861962ddeed333225920f12edb59ffcf15b50db77eef345537c603174dda6d8e"
+    },
+    {
+      "path": "rl/learn/experiments/exp_003_dataset_audit.py",
+      "bytes": 7463,
+      "sha256": "a7d75ad1bc47b3ffadfac601d305a5584c5726e1150e1d607d36add8de8a2327"
+    },
+    {
+      "path": "rl/learn/experiments/exp_004_score_explainer.py",
+      "bytes": 7933,
+      "sha256": "f091c050608a88dcc1cb1baa203a165493ecdf42c504aadbf214b524e37a56dc"
+    },
+    {
+      "path": "rl/learn/experiments/exp_010_tabular_q.py",
+      "bytes": 3618,
+      "sha256": "55c87639933a064c9b879d7ec917ebb1d56594a88bd289bb0b6909f4fecc7283"
+    },
+    {
+      "path": "rl/learn/experiments/exp_011_tabular_sarsa.py",
+      "bytes": 4097,
+      "sha256": "6e23f473e7439fac661b77532539b7211971c0ecb6f324c2af37bde76f0da0ca"
+    },
+    {
+      "path": "rl/learn/experiments/exp_015_linear_q.py",
+      "bytes": 3591,
+      "sha256": "84080da82e3207cdde0dead23afbacafae6d26e3038cd95d08ff231426ae1280"
+    },
+    {
+      "path": "rl/learn/experiments/exp_020_dqn.py",
+      "bytes": 3441,
+      "sha256": "3d383e6399b7b6def4701722611017bb523cc6c4afabe8dd1948583286effe76"
+    },
+    {
+      "path": "rl/learn/experiments/exp_021_double_dqn.py",
+      "bytes": 3579,
+      "sha256": "643acdd18b640704868fe5b9fe1d6541b182b98aefb58d359b48a1a9432f272b"
+    },
+    {
+      "path": "rl/learn/experiments/exp_030_search_imitation.py",
+      "bytes": 3410,
+      "sha256": "b8d821bae644adf821eca7cb92cf5ca20eeba7ee1ced8501ad0a7738b4325608"
+    },
+    {
+      "path": "rl/learn/experiments/exp_035_confidence_weighted.py",
+      "bytes": 2333,
+      "sha256": "21191bf1a821d775cbaf3a4d4f643fe1985420a93ae0910ce1bf65a9aec9ea9f"
+    },
+    {
+      "path": "rl/learn/experiments/exp_039_mcts.py",
+      "bytes": 3471,
+      "sha256": "25d0ec3e98822d4f9d76b2fce1fbcde0a402e763d028a37c1c50ffdc49f88b70"
+    },
+    {
+      "path": "rl/learn/experiments/exp_040_neural_mcts.py",
+      "bytes": 4622,
+      "sha256": "716bcab84ec197fd714d69ba3343984a88fc41d4e7564ab83ed36206e36dbe15"
+    },
+    {
+      "path": "rl/learn/experiments/exp_050_az_selfplay.py",
+      "bytes": 1457,
+      "sha256": "16bdac9445bb577e11852988410c45efb5f371e48ce78d42dab10251f87262be"
+    },
+    {
+      "path": "rl/learn/imitation/__init__.py",
+      "bytes": 592,
+      "sha256": "f251951c66d5d91c74b3608f165f7ab610b8325d2903d7a71ae25493fed67405"
+    },
+    {
+      "path": "rl/learn/imitation/policy_imitation.py",
+      "bytes": 5714,
+      "sha256": "33245839144453ccef863b036b16bf5679e9f8f73d9d8a4d18961604ac9843a5"
+    },
+    {
+      "path": "rl/learn/imitation/value_imitation.py",
+      "bytes": 1665,
+      "sha256": "17b0a119b5733d2e31ca241ed9f27a64051c7e21f6be7c0f00f719e0832c1802"
+    },
+    {
+      "path": "rl/learn/linear/__init__.py",
+      "bytes": 363,
+      "sha256": "fcefe26f0cd9d6f8571b427736e6557c3155f5358c22ef2c5cca3c757a1ffff8"
+    },
+    {
+      "path": "rl/learn/linear/features.py",
+      "bytes": 551,
+      "sha256": "0478c4e38ac14b9b00b31fb39bda764150db4617a4866b9768c28987b4ead70b"
+    },
+    {
+      "path": "rl/learn/linear/q_linear.py",
+      "bytes": 5133,
+      "sha256": "fec874accc3c1c3fe3d70e21ba1302767bcedf24a2140cac91eebe64713ad27d"
+    },
+    {
+      "path": "rl/learn/tabular/__init__.py",
+      "bytes": 385,
+      "sha256": "35921d11bc41e35e2e3aa7e34135560d9c262a6ae64aaacad3f98302bc9367b5"
+    },
+    {
+      "path": "rl/learn/tabular/policies.py",
+      "bytes": 1509,
+      "sha256": "16de8ef7dddf7c1e098c995124df43c02880b463dcfdd658818d6b8ef64b4374"
+    },
+    {
+      "path": "rl/learn/tabular/q_learning.py",
+      "bytes": 4270,
+      "sha256": "a00ace3ab12a2302ef448725f82791f1c76ff770d813ee8b009872d488acfac5"
+    },
+    {
+      "path": "rl/learn/tabular/sarsa.py",
+      "bytes": 3665,
+      "sha256": "a4b0780f9cf6c012b668b61163d299483488eaee90f2d998f6b5d95d9a407173"
+    },
+    {
+      "path": "rl/policy_network.py",
+      "bytes": 3632,
+      "sha256": "71195601139a23675c31495ad721840e9ad03e04e08297e1df6b919d69158eb8"
+    },
+    {
+      "path": "rl/provenance.py",
+      "bytes": 6617,
+      "sha256": "83993b0303a5645373c382f5de33be23fcf8be279d8e6a9496ecb01e40cdcf85"
+    },
+    {
+      "path": "rl/replay_buffer.py",
+      "bytes": 1093,
+      "sha256": "6641420debd70f9c8f684cfe8c06087628669d72c7ea9e47c221416dcfdddf83"
+    },
+    {
+      "path": "rl/schotten_totten_mlp.py",
+      "bytes": 8555,
+      "sha256": "640cc50ab2598a381f50cd6e9a858dced34d3ced40301081f50355b4096313aa"
+    },
+    {
+      "path": "rl/search_data.py",
+      "bytes": 27013,
+      "sha256": "d037179e84fd0d8e1df07056ab2126daa6d2d4b83eee4c22c207bc097bdd8f1e"
+    },
+    {
+      "path": "rl/self_play.py",
+      "bytes": 4348,
+      "sha256": "3457284f60e9b5504b5214813b3522e046ba217944c75759d1a548faae004271"
+    },
+    {
+      "path": "rl/target_validation.py",
+      "bytes": 2745,
+      "sha256": "f47ca51a9574c0f2f87381fb5ef3366e4742f0051bd0e4bc8bcca25927f06209"
+    },
+    {
+      "path": "rl/test_rl.py",
+      "bytes": 14101,
+      "sha256": "e49d4f3f000fac597d5ca89339561cd18594b041b74364a9e7d22167cc2951cc"
+    },
+    {
+      "path": "rl/training_loop.py",
+      "bytes": 3512,
+      "sha256": "001ac04f37a65704f2cbc8237247f5fd96f8d641cd2b5252754ef4101c7afa73"
+    },
+    {
+      "path": "strategy/__init__.py",
+      "bytes": 346,
+      "sha256": "e5b5e397e90c9c62fbe3a7f066ffb8de8561693a3af379e4ab4344ad3be842a7"
+    },
+    {
+      "path": "strategy/adapters/__init__.py",
+      "bytes": 231,
+      "sha256": "3cd9869d332805c737a4794eafb5783f12698eed9aa8cf2a65c5b50a6c5bccb4"
+    },
+    {
+      "path": "strategy/adapters/base.py",
+      "bytes": 2642,
+      "sha256": "7c7e6683a56e6307480ffc8eb9a3d6a0b41c97d14e8853af1d892e2fafe1d71e"
+    },
+    {
+      "path": "strategy/adapters/checkers.py",
+      "bytes": 3166,
+      "sha256": "daf278e6d9f6d02117948918d3aef433ef8491ef2fec8d6162e0b5833ddf4be3"
+    },
+    {
+      "path": "strategy/adapters/four_in_a_row.py",
+      "bytes": 2543,
+      "sha256": "1ca2ce44c3949f57fcf5798707966c0cc25ee07bcec3311d258bcc767bc708d8"
+    },
+    {
+      "path": "strategy/adapters/kingdomino.py",
+      "bytes": 3137,
+      "sha256": "d6e6b9d3d8e9fd38ed479aca75399efdf120250682ef93abf36eb691c50fe251"
+    },
+    {
+      "path": "strategy/adapters/odin.py",
+      "bytes": 2987,
+      "sha256": "c2d982fa56216c931bedcdd1790b3d542bf1be8871b4ded0f79f22433eeba204"
+    },
+    {
+      "path": "strategy/adapters/registry.py",
+      "bytes": 1285,
+      "sha256": "4a51756e6226da119ab112220d534e0e950798372d79152541575e63758bd6ed"
+    },
+    {
+      "path": "strategy/adapters/schotten_totten.py",
+      "bytes": 3752,
+      "sha256": "475add04f2d77b2776087a684e0fec4741818390849320d0877bec325ef85a3f"
+    },
+    {
+      "path": "strategy/analysis.py",
+      "bytes": 64041,
+      "sha256": "503fb2fa2ea73d136587b63ffee9c4cbf702eb25464660396acb4226dde2173f"
+    },
+    {
+      "path": "strategy/observer.py",
+      "bytes": 4801,
+      "sha256": "f084cdc2b0b7460cc1c7ea48bf1af9096949ad95097284dc9d6a015aa6764ae0"
+    },
+    {
+      "path": "strategy/presets.py",
+      "bytes": 3068,
+      "sha256": "f47bd0ea4477df8a7607ec8b0d845308ce310b61cbfa53bf7599bc1991eaa0f9"
+    },
+    {
+      "path": "strategy/replay.py",
+      "bytes": 4090,
+      "sha256": "60b756688a72f6376973c988416eb0b911162f4284ddc92e06e575b194b3263a"
+    },
+    {
+      "path": "strategy/runner.py",
+      "bytes": 34389,
+      "sha256": "fc0cbacf6db9e82c0869b974efc5b697ab8120a31d5cad98b1a105cc3429bac0"
+    },
+    {
+      "path": "strategy/service.py",
+      "bytes": 14659,
+      "sha256": "6a3c1187a8bcc3e760d3759437e2f91741fd12c11b4a587ffc058797ac6fc717"
+    },
+    {
+      "path": "strategy/sharding.py",
+      "bytes": 15335,
+      "sha256": "afb3d87f0ff31791be63eed58f52c548af0dffb0cfad34eae2547575a481df91"
+    },
+    {
+      "path": "strategy/statistics.py",
+      "bytes": 13091,
+      "sha256": "8459965b92d9d3027a3c2dc36ee0f94a170f7e03f332a4a81e8ad212012d9c55"
+    },
+    {
+      "path": "strategy/store.py",
+      "bytes": 14298,
+      "sha256": "7945d92c29e1d01b3fadb7325e1686e5c30aad48d67d303c519280566b053855"
+    },
+    {
+      "path": "strategy/types.py",
+      "bytes": 7103,
+      "sha256": "fb4a428dda3726d95a9ac45d2d69d194d7c5cf27c2a903b4608175cc22cbedb6"
+    },
+    {
+      "path": "tests/__init__.py",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tests/checkers_codec_stress.py",
+      "bytes": 1613,
+      "sha256": "094d14507e7e7209957b08f6d993ee11b588b04f62d7442f61e6f39687963373"
+    },
+    {
+      "path": "tests/fixtures/checkers_diagonal.json",
+      "bytes": 208,
+      "sha256": "7f8872c43bf2d053c288aeb993eecede762c39a587b04649ba4f36a8e1dfbaf8"
+    },
+    {
+      "path": "tests/fixtures/schotten_progression.json",
+      "bytes": 3179,
+      "sha256": "c589fc55ebe02d01d51729fb16ea1e03ee329002c896af4d9af1fba7824b5f12"
+    },
+    {
+      "path": "tests/fixtures/solitaire_legacy_winning.json",
+      "bytes": 2079,
+      "sha256": "de913b3631e50c3cdf7d283899ba543d1698b0e6c1a7859318000ea24c25d11b"
+    },
+    {
+      "path": "tests/js/helpers/dom.js",
+      "bytes": 2525,
+      "sha256": "ab72fa881c67444ac1f82bf372abc3f7cc34255dfed9102dee59abb4901d083e"
+    },
+    {
+      "path": "tests/js/test_agent_panel.js",
+      "bytes": 2505,
+      "sha256": "32b713725e98abe7e2000d45fbf192bb3af0aabb42549e84558c8a99c0fadc55"
+    },
+    {
+      "path": "tests/js/test_app_shell.js",
+      "bytes": 4146,
+      "sha256": "987c454188ffbbb42294424685fd8362598cd196f4e04ad3c1257c2d9c166738"
+    },
+    {
+      "path": "tests/js/test_checkers_renderer.js",
+      "bytes": 2478,
+      "sha256": "df9f9f2c04d9c8b77cf566c7f03ccd8c12c8159c8f1e9ffc482933a09a4560c4"
+    },
+    {
+      "path": "tests/js/test_four_in_a_row_renderer.js",
+      "bytes": 3526,
+      "sha256": "ce628e2e8525bed2f120ac2751512b34a21811bb560b1c5f322e95a5210173e3"
+    },
+    {
+      "path": "tests/js/test_kingdomino_renderer.js",
+      "bytes": 5478,
+      "sha256": "906a0dfb8b34ba0ca45cf3bbadbf043b2c28dd737c17b64243537d28f6695c11"
+    },
+    {
+      "path": "tests/js/test_odin_renderer.js",
+      "bytes": 6018,
+      "sha256": "f1160b9411d02834f4909be3782335f6fdddd7f9be9f43a673eedf878c8981f4"
+    },
+    {
+      "path": "tests/js/test_schotten_totten_renderer.js",
+      "bytes": 4841,
+      "sha256": "b14a36e8a941e558b83b96c72b6f6682f5007b15e50645f70ebfd9db7d1f79e9"
+    },
+    {
+      "path": "tests/js/test_solitaire_renderer.js",
+      "bytes": 8299,
+      "sha256": "b477b673c39c09da48d62516e7cd13997c95138348b99921bce1be28f4ad0d8f"
+    },
+    {
+      "path": "tests/js/test_strategy_atlas.js",
+      "bytes": 18387,
+      "sha256": "1bea84440b7c5c42cd718a69339ac2230c0785922929da97d7d6a316298c51ab"
+    },
+    {
+      "path": "tests/test_agents.py",
+      "bytes": 12773,
+      "sha256": "b67fabd45b66562c458b93f80bfdf9d7d95af1fa71b178dec0e5966fdb063df6"
+    },
+    {
+      "path": "tests/test_algorithms.py",
+      "bytes": 7221,
+      "sha256": "5849f36bde79abf10d1f9fa7f87059ef9f9a449580affc32d94dc155731a41aa"
+    },
+    {
+      "path": "tests/test_chance_bucketing.py",
+      "bytes": 5764,
+      "sha256": "6858194da5c88aabe79047d6947694ce54281ce02e72f0f1a6bf1f8c7999e2fc"
+    },
+    {
+      "path": "tests/test_checkers.py",
+      "bytes": 6180,
+      "sha256": "5b10daf3531dff16ee20655d783892cee2664c59e6d14e95546c9a359da27f7d"
+    },
+    {
+      "path": "tests/test_checkers_draw_clock.py",
+      "bytes": 3192,
+      "sha256": "4b4d8985971297cb77c253fdfd7902cc8b358dd025ca5b1271f73899baa1ac13"
+    },
+    {
+      "path": "tests/test_cleanup.py",
+      "bytes": 10841,
+      "sha256": "8a5e94789643aa8f6d9f297db3d19628b8d75bf2f029fa2cf90352ba8513831e"
+    },
+    {
+      "path": "tests/test_cli_privacy.py",
+      "bytes": 3098,
+      "sha256": "725fedc44fb22b7863cdaf5a2e165091d34da0887c15d298658a4cfaf33e2b7d"
+    },
+    {
+      "path": "tests/test_cli_serve_ui.py",
+      "bytes": 391,
+      "sha256": "ffce0e3473dea38e30bec37d9fd569b14ccbf9b25e71adae67fbbf1efe34f48a"
+    },
+    {
+      "path": "tests/test_cross_game.py",
+      "bytes": 13476,
+      "sha256": "a35ca4ee3634f075e03ee079332530e3d2b08a7bf59e18b5f68ae8fe6cdbe2ca"
+    },
+    {
+      "path": "tests/test_determinization_reporting.py",
+      "bytes": 3612,
+      "sha256": "73799e4cea72d1b27448091953521f843ea3dac8ec39cdf9d1444b7d8c3918de"
+    },
+    {
+      "path": "tests/test_engine.py",
+      "bytes": 2521,
+      "sha256": "8a8016b26aef256de0b95588769392cd5998c1a5a9d9c612b3b8fdc179a4ee8f"
+    },
+    {
+      "path": "tests/test_errors.py",
+      "bytes": 4601,
+      "sha256": "2553ce60ade114a1fd9f2b079d7358c4772e9f892b5e6f8023572d84ace153b3"
+    },
+    {
+      "path": "tests/test_evaluation_contract.py",
+      "bytes": 4573,
+      "sha256": "71bab86a57d3034e60bd492860357d0043abc1c96f474a12b4c238955533f262"
+    },
+    {
+      "path": "tests/test_experiment_config.py",
+      "bytes": 1479,
+      "sha256": "49eb8dd98032778e7cf69fa4d4b89669eb8e925d2e8452531d6885eb9fab13de"
+    },
+    {
+      "path": "tests/test_fair_benchmark_search.py",
+      "bytes": 6160,
+      "sha256": "fa6db608d3a97c261cf4414a8e304548e2eadce8f4b29e3bf06632f14de606d6"
+    },
+    {
+      "path": "tests/test_followup_acceptance.py",
+      "bytes": 11492,
+      "sha256": "f2e6df21ff4ae0623f3c1203187b3b1f8b2173a4de9bb28b20854e7101fdcde1"
+    },
+    {
+      "path": "tests/test_four_in_a_row.py",
+      "bytes": 7737,
+      "sha256": "31c8c2cb2a75e9495e401ccc59d4374a352eb740fd4e9bfdd809622a5ccb6b42"
+    },
+    {
+      "path": "tests/test_four_in_a_row_deep.py",
+      "bytes": 4702,
+      "sha256": "9fd9b60270f8659d2e656a0ee66ef3ef51adb86f18917ceaeeb243648bf776f6"
+    },
+    {
+      "path": "tests/test_four_in_a_row_rl.py",
+      "bytes": 11185,
+      "sha256": "ce31a3f44221b1c652270c12e44f4d5e9019f92243da6ce308aad4e797e0921c"
+    },
+    {
+      "path": "tests/test_four_in_a_row_rollout_policy.py",
+      "bytes": 1347,
+      "sha256": "ddb075712e8a1fd64a9e3c99633a02c2dab7766adf0c257fecb8b1b4199fc76b"
+    },
+    {
+      "path": "tests/test_generic_search_baseline.py",
+      "bytes": 8577,
+      "sha256": "23ee98ca9813caa47b11fa1f69f7fcacbdb39b057b4457690796c24c7a54f6e0"
+    },
+    {
+      "path": "tests/test_infrastructure.py",
+      "bytes": 7875,
+      "sha256": "ea6bf1efab71ae5931a355e86ed0204fc939bc5d7aeab675c1836b37bda80924"
+    },
+    {
+      "path": "tests/test_interface_live_updates.py",
+      "bytes": 5060,
+      "sha256": "9f40d5246edfa6e3e142356b43617bec2d21707e84f255bf2bc4d3472cd1daa1"
+    },
+    {
+      "path": "tests/test_kingdomino.py",
+      "bytes": 7947,
+      "sha256": "0542a81f3871faa20d2da3210c2e4a8e15e5617f63ca25b5bad5bdab7aac02ee"
+    },
+    {
+      "path": "tests/test_kingdomino_corrections.py",
+      "bytes": 4649,
+      "sha256": "a6824672c1a9e229c2a20df073ac6045fd34fa01ab0cdedcef6372d119e312c1"
+    },
+    {
+      "path": "tests/test_kingdomino_deep.py",
+      "bytes": 22215,
+      "sha256": "dae0ca1e2054394cd0ce312b872e1b0f545119e9540d61425b5c96c61f61b1bb"
+    },
+    {
+      "path": "tests/test_learning_contract.py",
+      "bytes": 4288,
+      "sha256": "8da7ec089a74e2a2af94ba61e03d1c29fbd1e28b0cf134e4cc0ca8cb7a5e1772"
+    },
+    {
+      "path": "tests/test_logging_shim.py",
+      "bytes": 1690,
+      "sha256": "546d049a00e91abb044d252ebdc7cd01cfb44bc3ce8e46b7d402fea307802d57"
+    },
+    {
+      "path": "tests/test_match_runner.py",
+      "bytes": 2239,
+      "sha256": "5e63df4ba198fa65324c87b1c4d0100f4d7f1b6cc6e8b1ff989bf21989123029"
+    },
+    {
+      "path": "tests/test_mcts_forced_action.py",
+      "bytes": 1892,
+      "sha256": "841fe8f5c8db0fd7d593f36f4612090d20d2cee634922a24364887b69800de38"
+    },
+    {
+      "path": "tests/test_no_cheating.py",
+      "bytes": 18298,
+      "sha256": "5fae4fed9904f922af0d0e477575dea7f88f547242097d328e7f3b4404df9c49"
+    },
+    {
+      "path": "tests/test_observability.py",
+      "bytes": 3006,
+      "sha256": "f8a0061d49515b493669bc09abd6031b985b318b42e5b9777f66988c05066464"
+    },
+    {
+      "path": "tests/test_odin.py",
+      "bytes": 11501,
+      "sha256": "934b9d71f844024bbf28f621569908a49ecfa787b42d368840beddbd8ebaae6a"
+    },
+    {
+      "path": "tests/test_odin_deep.py",
+      "bytes": 19535,
+      "sha256": "3117b75c7cf77bfbcf373b6000fbefcf8e4e9c14c4edc38ab71c7c19261c5bfc"
+    },
+    {
+      "path": "tests/test_odin_public_knowledge.py",
+      "bytes": 3255,
+      "sha256": "2bac7ccd330de912f6e37a8b4a344406d117e68a9241f361fb0899b1aa9335ff"
+    },
+    {
+      "path": "tests/test_odin_rollout_policy.py",
+      "bytes": 6449,
+      "sha256": "9f5d58904dca663b10e795812ecaac1ad4750f116dca756b5835a72ac1a6ed3c"
+    },
+    {
+      "path": "tests/test_outcome_contract.py",
+      "bytes": 4874,
+      "sha256": "805ceeb4df5e4157203a5c7aeb194311434cb1eb49e788fc714960909b290aaa"
+    },
+    {
+      "path": "tests/test_profile_search_agents.py",
+      "bytes": 9311,
+      "sha256": "81f4baeca140d3b7c4567c443423dc428d2b7101608922165a8c4e4fa3046b80"
+    },
+    {
+      "path": "tests/test_remediation_data.py",
+      "bytes": 5302,
+      "sha256": "74d8dcf4bb38eb828c3143e63f848a6cff2d3da5f4699ed2e3774bcea6517f60"
+    },
+    {
+      "path": "tests/test_remediation_rules.py",
+      "bytes": 7700,
+      "sha256": "24146fd146ebec03ed140065004b2ea264ba30e5591ea9d9dec5337873ae6ffd"
+    },
+    {
+      "path": "tests/test_remediation_search.py",
+      "bytes": 7052,
+      "sha256": "1b8fa86bb6a8cea22a85da16e20b94bac1956c2b875ad3fcea3a683b21a73f09"
+    },
+    {
+      "path": "tests/test_remediation_statistics.py",
+      "bytes": 11818,
+      "sha256": "186d98a6991633f4d2e64347e55516bc3586f5343830280a6fd5a0adf52b37ee"
+    },
+    {
+      "path": "tests/test_remediation_ui.py",
+      "bytes": 14399,
+      "sha256": "7ac7fa5a82bb839129ff9d93b9a0a5233f91af5940b997325a18a2ac79a09e4c"
+    },
+    {
+      "path": "tests/test_rl_course.py",
+      "bytes": 11352,
+      "sha256": "a39d81d488b19446084e334a09fa593e9b42b403f05db6cee00cec4a53150696"
+    },
+    {
+      "path": "tests/test_schotten_deep.py",
+      "bytes": 12319,
+      "sha256": "d66a18808b3e37adfb2f1a619b0b488e0c2d64d98f05625c1eeb09ad3b3c04e1"
+    },
+    {
+      "path": "tests/test_schotten_progression.py",
+      "bytes": 4165,
+      "sha256": "23e12d348df5085800d7d431ce7ac28447286d5608d02cee78a635c21e9949ce"
+    },
+    {
+      "path": "tests/test_schotten_totten.py",
+      "bytes": 11383,
+      "sha256": "2e189b0e2b0c7167631dcc7af3961585f0d0ff60054a6d2105fa00560a694665"
+    },
+    {
+      "path": "tests/test_scoring.py",
+      "bytes": 11482,
+      "sha256": "d7df668800e0d82bb722b975f2435626bde531e3055e601bd7c36b3b93b6375f"
+    },
+    {
+      "path": "tests/test_search_boundaries.py",
+      "bytes": 3681,
+      "sha256": "63dd16026e7f8ad4019f80d5cd4a54b527bdcd8678af61049293cb34329287e9"
+    },
+    {
+      "path": "tests/test_search_data.py",
+      "bytes": 6718,
+      "sha256": "d2035f635424d8f475b17ddcb2d2ec9ea84d4ac34b322eda3002aed9789f71c6"
+    },
+    {
+      "path": "tests/test_search_semantics.py",
+      "bytes": 5287,
+      "sha256": "fcb6cea1e55e636e3a28b163eb56246ecd28b58319620b38be42887dcf05ecb7"
+    },
+    {
+      "path": "tests/test_solitaire.py",
+      "bytes": 53646,
+      "sha256": "aadb3dccd61deeeeac891d22bcec0fc35763f752cc6d15da2c051b1cb2bb4249"
+    },
+    {
+      "path": "tests/test_solitaire_variants.py",
+      "bytes": 5105,
+      "sha256": "a37081f39c08a5c2d15a2e0f846b714c3223bb12ce1222b95ca83688dbbc7e01"
+    },
+    {
+      "path": "tests/test_solo_promotion.py",
+      "bytes": 2890,
+      "sha256": "da58992c01fa45c4a9184f546bfd0717194f9e7a1b8f0500887c3d6d7d275fb2"
+    },
+    {
+      "path": "tests/test_strategy.py",
+      "bytes": 26466,
+      "sha256": "1738c8e429799498c3ccff8f0ed8feb9f52b28772438312ebcc3de7b8217f7ce"
+    },
+    {
+      "path": "tests/test_view_adapters.py",
+      "bytes": 13940,
+      "sha256": "2e17c0073a2e9665a8c3ad277c8eed287f6908eb4d72a0fba049d75f2e62ab1d"
+    },
+    {
+      "path": "tests/wheel_smoke.py",
+      "bytes": 3723,
+      "sha256": "79a012e6c59021d22cb71acba1c034c464c5a05136dd0eecbad4f739f862c512"
+    },
+    {
+      "path": "tools/check_js.cjs",
+      "bytes": 864,
+      "sha256": "ef11649081654da974ca307f56a7357ddc21bb93cb45b5771b583d5ce6dbaa5d"
+    },
+    {
+      "path": "tools/prepare_source_export.py",
+      "bytes": 2808,
+      "sha256": "468686790228caa24cf3ac8a2e2ecb3ec12d48a7ebf4f6da50e0871746e00937"
+    },
+    {
+      "path": "visualization/__init__.py",
+      "bytes": 42,
+      "sha256": "5f73f272b7921d610113cbf0efa3e0a0163e1db1b0f770ddacbeb901dc86856e"
+    },
+    {
+      "path": "visualization/cli_renderer.py",
+      "bytes": 2655,
+      "sha256": "ddce0808dee592cbce530ba157304b540d09d39355b650fc23714849d956a1ea"
+    },
+    {
+      "path": "visualization/match_viewer.py",
+      "bytes": 1427,
+      "sha256": "a6af8b915da165dd99d608c1ca35f2fb7b98dbe547e6eb543a2179e8426de2fc"
+    }
+  ]
+}

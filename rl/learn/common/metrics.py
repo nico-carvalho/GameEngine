@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
-from typing import Any, Callable, Sequence
+from typing import Any
 
 from agents.base import Agent
 from experiments.match_runner import run_match
 from games.four_in_a_row.game import FourInARowGame
-
 
 AgentFactory = Callable[..., Agent]
 GameFactory = Callable[[], FourInARowGame]
@@ -231,7 +231,7 @@ def policy_topk_accuracy(
     if not predicted_logits:
         return 0.0
     correct = 0
-    for logits, target in zip(predicted_logits, target_policies):
+    for logits, target in zip(predicted_logits, target_policies, strict=False):
         if len(logits) != len(target):
             raise ValueError("Each predicted/target policy pair must have equal length")
         if not logits:
@@ -248,4 +248,4 @@ def value_mae(predicted: Sequence[float], target: Sequence[float]) -> float:
         raise ValueError("predicted and target must have equal length")
     if not predicted:
         return 0.0
-    return sum(abs(a - b) for a, b in zip(predicted, target)) / len(predicted)
+    return sum(abs(a - b) for a, b in zip(predicted, target, strict=False)) / len(predicted)

@@ -8,7 +8,8 @@ all tiles placed.
 
 from __future__ import annotations
 
-from typing import Dict, List, Set, Tuple
+from collections.abc import Mapping
+from typing import Any, TypedDict
 
 from games.kingdomino.board import Board
 from games.kingdomino.tiles import Terrain
@@ -16,10 +17,10 @@ from games.kingdomino.tiles import Terrain
 BONUS_EMPIRE = 10
 BONUS_HARMONIE = 5
 
-DomainInfo = Tuple[int, int, int, int]  # (terrain_value, size, crowns, score)
+DomainInfo = tuple[int, int, int, int]  # (terrain_value, size, crowns, score)
 
 
-def find_domains(board: Board) -> List[DomainInfo]:
+def find_domains(board: Board) -> list[DomainInfo]:
     """BFS flood-fill to find connected terrain domains.
 
     Returns list of (terrain_value, size, crowns, score).
@@ -28,10 +29,10 @@ def find_domains(board: Board) -> List[DomainInfo]:
     """
     cached = board._domains_cache
     if cached is not None:
-        return cached
+        return list(cached)
 
-    visited: Set[Tuple[int, int]] = set()
-    domains: List[DomainInfo] = []
+    visited: set[tuple[int, int]] = set()
+    domains: list[DomainInfo] = []
     castle = Terrain.CASTLE
 
     for pos, placed in board.grid.items():
@@ -66,11 +67,19 @@ def find_domains(board: Board) -> List[DomainInfo]:
         if cells:
             domains.append((int(terrain), cells, crowns, cells * crowns))
 
-    board._domains_cache = domains
+    board._domains_cache = tuple(domains)
     return domains
 
 
-def calculate_score(board: Board) -> Dict[str, int]:
+class ScoreBreakdown(TypedDict):
+    domains: list[tuple[int, int, int, int]]
+    domain_total: int
+    empire_du_milieu: int
+    harmonie: int
+    total: int
+
+
+def calculate_score(board: Board) -> ScoreBreakdown:
     """Full score with bonuses."""
     domain_list = find_domains(board)
     domain_total = sum(d[3] for d in domain_list)
@@ -88,3 +97,26 @@ def calculate_score(board: Board) -> Dict[str, int]:
 def score_fast(board: Board) -> int:
     """Domain total only (no bonuses) - fast path for AI."""
     return sum(d[3] for d in find_domains(board))
+
+
+def kingdomino_ranking_key(score: Mapping[str, Any]) -> tuple[int, int, int]:
+    """Return the official end-game ranking key.
+
+    Players rank first by total score, then by the size of their largest
+    connected territory, and finally by their total number of crowns.
+    """
+    domains = score.get("domains", ())
+    return (
+        int(score.get("total", 0)),
+        max((int(domain[1]) for domain in domains), default=0),
+        sum(int(domain[2]) for domain in domains),
+    )
+
+
+def kingdomino_winners(scores: Mapping[int, Mapping[str, Any]]) -> tuple[int, ...]:
+    """Return every player tied after all official Kingdomino tie-breakers."""
+    if not scores:
+        return ()
+    ranking = {player: kingdomino_ranking_key(score) for player, score in scores.items()}
+    best = max(ranking.values())
+    return tuple(player for player, key in sorted(ranking.items()) if key == best)

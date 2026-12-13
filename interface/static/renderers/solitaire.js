@@ -178,7 +178,7 @@
         _renderMeta(data) {
             const reason = data.lost_reason ? ` - ${data.lost_reason}` : "";
             this.metaEl.textContent =
-                `Foundations ${data.foundation_count}/52 - hidden ${data.face_down_count}${reason}`;
+                `${data.rules_variant || "unknown rules"} - Foundations ${data.foundation_count}/52 - hidden ${data.face_down_count}${reason}`;
         }
 
         _renderCard(card, opts = {}) {
@@ -301,6 +301,7 @@
 
     globalThis.GAME_RENDERERS = globalThis.GAME_RENDERERS || {};
     globalThis.GAME_RENDERERS.solitaire = SolitaireRenderer;
+    globalThis.GAME_RENDERERS.solitaire_legacy = SolitaireRenderer;
     globalThis.SolitaireRenderer = SolitaireRenderer;
     if (typeof module !== "undefined" && module.exports) {
         module.exports = { SolitaireRenderer };

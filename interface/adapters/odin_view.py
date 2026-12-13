@@ -13,7 +13,7 @@ actions plus ``PASS``.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any
 
 from engine.game import Game
 from games.odin.cards import COLOR_NAMES, Card
@@ -21,7 +21,7 @@ from games.odin.state import OdinState, Phase
 from interface.view_adapter import GameViewAdapter
 
 
-def _card_json(card: Card) -> Dict[str, Any]:
+def _card_json(card: Card) -> dict[str, Any]:
     value, color = card
     return {
         "value": value,
@@ -30,7 +30,7 @@ def _card_json(card: Card) -> Dict[str, Any]:
     }
 
 
-def _cards_json(cards: List[Card]) -> List[Dict[str, Any]]:
+def _cards_json(cards: list[Card]) -> list[dict[str, Any]]:
     return [_card_json(c) for c in cards]
 
 
@@ -44,15 +44,16 @@ class OdinView(GameViewAdapter):
         game: Game,
         state: OdinState,
         viewer_pid: int,
-    ) -> Dict[str, Any]:
-        viewer_pid = max(0, min(viewer_pid, state.num_players - 1))
+    ) -> dict[str, Any]:
+        viewer_pid = max(-1, min(viewer_pid, state.num_players - 1))
 
         hands = []
         for pid in range(state.num_players):
             hand = state.hands[pid]
-            entry: Dict[str, Any] = {
+            entry: dict[str, Any] = {
                 "player_id": pid,
                 "hand_size": len(hand),
+                "known_cards": _cards_json(sorted(state.known_hands[pid])),
                 "score": state.scores[pid],
                 "is_current": pid == state.current_player,
                 "is_viewer": pid == viewer_pid,
@@ -62,7 +63,7 @@ class OdinView(GameViewAdapter):
                 entry["cards"] = _cards_json(hand)
             hands.append(entry)
 
-        pending: List[Dict[str, Any]] = []
+        pending: list[dict[str, Any]] = []
         if state.phase == Phase.KEEP and state.current_player == viewer_pid:
             pending = _cards_json(state.pending_old_cards)
 
@@ -88,9 +89,7 @@ class OdinView(GameViewAdapter):
             "is_game_over": state.phase == Phase.GAME_OVER,
         }
 
-    def action_schema(
-        self, game: Game, state: OdinState
-    ) -> Dict[str, Any]:
+    def action_schema(self, game: Game, state: OdinState) -> dict[str, Any]:
         if state.phase == Phase.DEALING:
             return {"type": "chance"}
         if state.phase == Phase.KEEP:
@@ -109,9 +108,7 @@ class OdinView(GameViewAdapter):
             or all(a[0] == "PASS" for a in game.legal_actions(state)),
         }
 
-    def encode_action(
-        self, state: OdinState, raw_action: Dict[str, Any]
-    ) -> Any:
+    def encode_action(self, state: OdinState, raw_action: dict[str, Any]) -> Any:
         kind = raw_action.get("kind")
         if kind == "PASS":
             return ("PASS",)
@@ -126,10 +123,8 @@ class OdinView(GameViewAdapter):
             return ("KEEP", _parse_card(card))
         raise ValueError(f"Unknown Odin action kind: {kind!r}")
 
-    def legal_actions_payload(
-        self, game: Game, state: OdinState
-    ) -> List[Dict[str, Any]]:
-        payload: List[Dict[str, Any]] = []
+    def legal_actions_payload(self, game: Game, state: OdinState) -> list[dict[str, Any]]:
+        payload: list[dict[str, Any]] = []
         for a in game.legal_actions(state):
             if a[0] == "PASS":
                 payload.append({"raw": {"kind": "PASS"}, "label": "Pass"})
@@ -141,9 +136,8 @@ class OdinView(GameViewAdapter):
                             "kind": "PLAY",
                             "cards": _cards_json(list(cards)),
                         },
-                        "label": "Play " + ", ".join(
-                            f"{c[0]}{COLOR_NAMES[c[1]][0].upper()}" for c in cards
-                        ),
+                        "label": "Play "
+                        + ", ".join(f"{c[0]}{COLOR_NAMES[c[1]][0].upper()}" for c in cards),
                     }
                 )
             elif a[0] == "KEEP":
@@ -164,9 +158,7 @@ class OdinView(GameViewAdapter):
             return "Pass"
         if kind == "PLAY":
             cards = action[1]
-            label = " ".join(
-                f"{c[0]}{COLOR_NAMES[c[1]][0].upper()}" for c in cards
-            )
+            label = " ".join(f"{c[0]}{COLOR_NAMES[c[1]][0].upper()}" for c in cards)
             return f"Play [{label}]"
         if kind == "KEEP":
             c = action[1]

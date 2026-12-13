@@ -1,7 +1,6 @@
 """Belief-sampled alpha-beta agent.
 
-This is the first imperfect-information search upgrade from PLAN.md:
-sample K worlds from the game's belief model, score every root action in
+Sample K worlds from the game's belief model, score every root action in
 each world with alpha-beta, then choose the action with the best
 risk-adjusted aggregate value.
 """
@@ -137,6 +136,13 @@ class BeliefAlphaBetaAgent(Agent):
                 use_transposition_table=self.use_transposition_table,
             )
             node_count += result.node_count
+            if result.metadata.get("root_scores_complete") is False or any(
+                action not in result.action_scores
+                or result.action_scores[action].value is None
+                or result.action_scores[action].bound != "exact"
+                for action in legal
+            ):
+                continue
             samples_used += 1
             inner_search_mode = str(result.metadata.get("search_mode", inner_search_mode))
 
@@ -170,7 +176,7 @@ class BeliefAlphaBetaAgent(Agent):
             action_scores[action] = ActionScore(
                 action=action,
                 value=risk_adjusted,
-                visits=samples_used,
+                support_count=samples_used,
             )
             if risk_adjusted > best_score:
                 best_score = risk_adjusted
@@ -186,6 +192,8 @@ class BeliefAlphaBetaAgent(Agent):
             root_value=best_score if best_score != float("-inf") else None,
             metadata=search_metadata(
                 algo="belief_alphabeta",
+                policy_semantics="action_values",
+                teacher_version=2,
                 selector_mode="belief_alphabeta",
                 forced_action=False,
                 single_legal_action=False,
@@ -195,6 +203,7 @@ class BeliefAlphaBetaAgent(Agent):
                 effective_num_worlds=effective_num_worlds,
                 risk_lambda=self.risk_lambda,
                 samples_used=samples_used,
+                root_scores_complete=samples_used > 0 and len(means) == len(legal),
                 inner_search_mode=inner_search_mode,
                 maxn_beam_width=game.recommended_maxn_beam_width(),
                 action_means=means,

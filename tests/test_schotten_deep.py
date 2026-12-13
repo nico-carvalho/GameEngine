@@ -42,6 +42,7 @@ def _resolve_game_chance(game, state, r):
 
 # -- Undo fuzz testing ---
 
+
 class TestUndoFuzz:
     """Apply N random moves then undo them all. State must match original."""
 
@@ -72,11 +73,11 @@ class TestUndoFuzz:
         assert not state._draw_pending
 
         for pid in (0, 1):
-            assert len(state.hands[pid]) == len(original.hands[pid]), \
+            assert len(state.hands[pid]) == len(original.hands[pid]), (
                 f"P{pid} hand size differs: {len(state.hands[pid])} vs {len(original.hands[pid])}"
-            for i, (a, b) in enumerate(zip(state.hands[pid], original.hands[pid])):
-                assert a.value == b.value and a.color == b.color, \
-                    f"P{pid} hand card {i} differs"
+            )
+            for i, (a, b) in enumerate(zip(state.hands[pid], original.hands[pid], strict=False)):
+                assert a.value == b.value and a.color == b.color, f"P{pid} hand card {i} differs"
 
         assert len(state.deck.cards) == len(original.deck.cards), "Deck size differs"
 
@@ -84,10 +85,10 @@ class TestUndoFuzz:
             for pid in (0, 1):
                 orig_cards = original.frontiers[fi].sides[pid].cards
                 curr_cards = state.frontiers[fi].sides[pid].cards
-                assert len(curr_cards) == len(orig_cards), \
-                    f"F{fi} side {pid} card count differs"
-            assert state.frontiers[fi].claimed_by == original.frontiers[fi].claimed_by, \
+                assert len(curr_cards) == len(orig_cards), f"F{fi} side {pid} card count differs"
+            assert state.frontiers[fi].claimed_by == original.frontiers[fi].claimed_by, (
                 f"F{fi} claimed_by differs"
+            )
 
     def test_fuzz_undo_5_steps(self):
         self._fuzz_undo(seed=10, steps=5)
@@ -107,6 +108,7 @@ class TestUndoFuzz:
 
 
 # -- Claim and win detection ---
+
 
 class TestWinDetection:
     def test_game_terminates(self):
@@ -172,6 +174,7 @@ class TestWinDetection:
 
 
 # -- Heuristic sanity ---
+
 
 class TestHeuristicSanity:
     def test_initial_near_zero(self):
@@ -247,13 +250,15 @@ class TestHeuristicSanity:
                 _resolve_game_chance(game, state, r)
                 if not game.is_terminal(state):
                     h_after = game.heuristic(state, pid)
-                    assert h_after >= h_before - 0.3, \
+                    assert h_after >= h_before - 0.3, (
                         f"Claiming hurt score too much: {h_before:.3f} -> {h_after:.3f}"
+                    )
                 break
             game.apply_action(state, r.choice(actions))
 
 
 # -- Agent integration ---
+
 
 class TestAgentIntegration:
     def _check_agent(self, agent):
@@ -265,28 +270,34 @@ class TestAgentIntegration:
 
     def test_random(self):
         from agents.random_agent import RandomAgent
+
         self._check_agent(RandomAgent(seed=1))
 
     def test_heuristic(self):
         from agents.heuristic_agent import HeuristicAgent
+
         self._check_agent(HeuristicAgent())
 
     def test_alphabeta(self):
         from agents.tree_search_agent import AlphaBetaAgent
+
         self._check_agent(AlphaBetaAgent(depth=2))
 
     def test_mcts(self):
         from agents.mcts_agent import MCTSAgent
+
         self._check_agent(MCTSAgent(iterations=30, seed=1))
 
 
 # -- Environment integration ---
+
 
 class TestEnvironmentIntegration:
     def test_heuristic_vs_random(self):
         from agents.heuristic_agent import HeuristicAgent
         from agents.random_agent import RandomAgent
         from engine.environment import Environment
+
         game = SchottenTottenGame(seed=42)
         agents = [HeuristicAgent(), RandomAgent(seed=1)]
         env = Environment(game, agents, max_turns=5000, chance_seed=42)
@@ -299,6 +310,7 @@ class TestEnvironmentIntegration:
         """Same seed should produce identical results."""
         from agents.random_agent import RandomAgent
         from engine.environment import Environment
+
         results = []
         for _ in range(2):
             game = SchottenTottenGame(seed=77)
@@ -310,6 +322,7 @@ class TestEnvironmentIntegration:
 
 
 # -- Card mechanics ---
+
 
 class TestCardMechanics:
     def test_combination_ranking(self):

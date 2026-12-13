@@ -31,6 +31,8 @@ def run(config: DQNExperimentConfig | None = None) -> dict[str, Any]:
         "experiment": "exp_020_dqn",
         "model_key": summary.model_key,
         "episodes": summary.episodes,
+        "completed": summary.completed,
+        "truncated": summary.truncated,
         "updates": summary.updates,
         "avg_value_player0": summary.avg_value_player0,
         "avg_loss": summary.avg_loss,

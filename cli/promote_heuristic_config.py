@@ -9,6 +9,7 @@ from pathlib import Path
 from cli.argparse_common import add_game_arg, add_seed_arg
 from engine.config_registry import ConfigRegistry
 from experiments.heuristic_promotion import promote_heuristic_config_if_better
+from experiments.match_metrics import latency_label
 from experiments.scoring import SCORING_SUITES
 from experiments.search_benchmarking import MATRIX_PROFILES
 
@@ -67,8 +68,8 @@ def main() -> None:
     print(
         f"Reward={scorecard['avg_reward']:.3f} "
         f"clean={scorecard['clean_game_rate']:.1%} "
-        f"avg={scorecard['avg_decision_ms']:.1f}ms "
-        f"p95={scorecard['p95_decision_ms']:.1f}ms"
+        f"avg={latency_label(scorecard['avg_decision_ms'])} "
+        f"p95={latency_label(scorecard['p95_decision_ms'])}"
     )
     if args.output_json is not None:
         print(f"Output: {args.output_json}")

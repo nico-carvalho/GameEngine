@@ -45,9 +45,7 @@ EPSILON = 0.15  # probability of picking uniformly at random among top-3 PLAYs
 OpenSide = tuple[int, tuple[Any, ...], float, int, int, float, float]
 
 
-def heuristic_rollout_policy(
-    game: Any, state: SchottenTottenState, rng: random.Random
-) -> Any:
+def heuristic_rollout_policy(game: Any, state: SchottenTottenState, rng: random.Random) -> Any:
     """Pick a rollout action for Schotten Totten.
 
     Strategy:
@@ -66,7 +64,7 @@ def heuristic_rollout_policy(
     rollout step. ``legal_moves`` *always* allocates the 54-card
     ``public_unrevealed_pool`` (~45 fresh ``ClanCard`` objects) to
     resolve CLAIM legality, even on the majority of rollout steps where
-    no side is actually full. Profiling (see ``PROFILER.md`` session 3,
+    no side is actually full. Profiling (see ``docs/archive/PROFILER.md`` session 3,
     regression 2) showed this was the dominant MCTS cost: 57 % of the
     wall time was in ``legal_moves`` → ``public_unrevealed_pool`` +
     ``_opponent_cannot_win``. By gating the pool allocation behind the
@@ -95,15 +93,17 @@ def heuristic_rollout_policy(
         if side._full:
             continue
         old_key = side.get_key()
-        open_sides.append((
-            fi,
-            old_key,
-            _card_synergy(old_key),
-            len(side.cards),
-            len(frontier.sides[opp].cards),
-            my_pressure[fi],
-            opp_pressure[fi],
-        ))
+        open_sides.append(
+            (
+                fi,
+                old_key,
+                _card_synergy(old_key),
+                len(side.cards),
+                len(frontier.sides[opp].cards),
+                my_pressure[fi],
+                opp_pressure[fi],
+            )
+        )
 
     top1_score = top2_score = top3_score = float("-inf")
     top1_ci = top1_fi = top2_ci = top2_fi = top3_ci = top3_fi = -1

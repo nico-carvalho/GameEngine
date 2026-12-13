@@ -30,8 +30,7 @@
         });
         const replayBar = new ReplayBar(historyPanel, {
             onUndo: () => {
-                if (!currentSessionId) return;
-                ws.send({type: "undo", session_id: currentSessionId});
+                submit("undo");
             },
         });
         const leaderboard = new Leaderboard(leaderboardPanel);
@@ -56,13 +55,23 @@
         const ws = new GameWSClient(wsUrl);
 
         let currentSessionId = null;
+        let ownerToken = null;
 
+        let revision = null;
+        let pending = false;
+        function submit(type, action) {
+            if (!currentSessionId || pending || !Number.isInteger(revision)) return;
+            pending = true;
+            ws.send({type, session_id: currentSessionId, revision, action});
+        }
         function sendAction(raw) {
-            if (!currentSessionId) return;
-            ws.send({type: "action", session_id: currentSessionId, action: raw});
+            submit("action", raw);
         }
 
-        ws.on("__open__", () => setConnectionStatus("connected", "Connected"));
+        ws.on("__open__", () => {
+            setConnectionStatus("connected", "Connected");
+            if (currentSessionId) ws.send({type: "subscribe", session_id: currentSessionId, owner_token: ownerToken});
+        });
         ws.on("__close__", () => setConnectionStatus("disconnected", "Disconnected"));
         ws.on("__error__", () => setConnectionStatus("error", "Connection error"));
 
@@ -71,21 +80,32 @@
         });
 
         ws.on("game_created", (msg) => {
+            revision = null;
             currentSessionId = msg.session_id;
+            ownerToken = msg.owner_token;
             replayBar.show();
             shell.reset();
         });
 
         ws.on("state_update", (msg) => {
+            if (msg.session_id !== currentSessionId) return;
+            if (revision !== null && msg.revision < revision) return;
+            revision = msg.revision;
+            pending = false;
             shell.handleStateUpdate(msg);
-            leaderboard.refresh();
+        });
+
+        ws.on("game_over", (msg) => {
+            if (msg.session_id === currentSessionId) leaderboard.refresh();
         });
 
         ws.on("agent_thinking", (msg) => {
+            if (msg.session_id !== currentSessionId) return;
             shell.showThinking(msg.player_id, msg.label || "agent");
         });
 
         ws.on("error", (msg) => {
+            pending = false;
             if (msg && msg.message) {
                 console.error("Server error:", msg);
                 alert(`Error: ${msg.message}`);
@@ -95,7 +115,10 @@
         newGameBtn.addEventListener("click", () => {
             document.getElementById("game-over").classList.add("hidden");
             shell.reset();
+            if (currentSessionId) ws.send({type: "detach"});
             currentSessionId = null;
+            ownerToken = null;
+            replayBar.hide();
         });
 
         ws.connect();

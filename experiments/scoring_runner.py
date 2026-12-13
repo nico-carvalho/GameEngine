@@ -7,8 +7,11 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from agents.base import Agent
+from engine.environment import winner_from_rewards
 from engine.errors import GameEngineError, IllegalActionError, MaxTurnsExceeded
 from engine.game import Game
+from engine.seeds import derive_seed
+from experiments.match_metrics import seat_outcome
 from experiments.match_runner import run_match
 from experiments.scoring_aggregation import ScoreAccumulator, scorecard_gates
 from experiments.scoring_types import (
@@ -19,7 +22,11 @@ from experiments.scoring_types import (
     ScoringCase,
     ScoringSuite,
 )
-from experiments.search_benchmarking import serializable_search_stats
+from experiments.search_benchmarking import (
+    collect_benchmark_provenance,
+    resolved_agent_settings,
+    serializable_search_stats,
+)
 from games.registry import make_game
 
 
@@ -45,6 +52,7 @@ def score_agent_factories(
 
     if not opponent_factories and num_players != 1:
         raise ValueError("opponent_factories must not be empty")
+    provenance = collect_benchmark_provenance()
     overall = ScoreAccumulator()
     opponent_rows: list[OpponentScore] = []
 
@@ -61,7 +69,7 @@ def score_agent_factories(
             opponent_key=opponent_key,
             opponent_factory=opponent_factory,
             cases=cases,
-            seed=seed + opponent_index * 10_000,
+            seed=derive_seed(seed, f"score:v2:opponent:{opponent_index}"),
             num_players=num_players,
             max_turns=max_turns,
             pimc_worlds=pimc_worlds,
@@ -81,8 +89,8 @@ def score_agent_factories(
     gates = scorecard_gates(
         clean_game_rate=overall.clean_game_rate,
         avg_reward=avg_reward,
-        avg_decision_ms=avg_ms,
-        p95_decision_ms=overall.p95_decision_ms,
+        avg_decision_ms=avg_ms if overall.decision_times else None,
+        p95_decision_ms=overall.p95_decision_ms if overall.decision_times else None,
         suite=suite,
         max_avg_decision_ms=effective_avg_cap,
         max_p95_decision_ms=effective_p95_cap,
@@ -107,6 +115,8 @@ def score_agent_factories(
             if ignored_opponent_keys is not None
             else list(opponent_factories.keys())
         )
+    attempted = [game for row in opponent_rows for game in row.games]
+    identity_game = make_game(game_key)
     return Scorecard(
         game=game_key,
         candidate=candidate_label,
@@ -128,6 +138,21 @@ def score_agent_factories(
         gates=gates,
         opponents=opponent_rows,
         metadata={
+            "schema": "scorecard-metadata-v2",
+            "game_identity": {
+                "rules_version": getattr(identity_game, "rules_version", 1),
+                "rules_variant": getattr(identity_game, "rules_variant", None),
+            },
+            "metrics_version": 3,
+            "attempted": len(attempted),
+            "completed": sum(bool(game.completed) for game in attempted),
+            "failed_or_capped": sum(not game.score_eligible for game in attempted),
+            "decision_count": len(overall.decision_times),
+            "latency_available": bool(overall.decision_times),
+            "cutoff_policy": "loss_for_descriptive_score; ineligible_for_promotion",
+            "provenance": provenance,
+            "latency_instrumented": False,
+            "seed_schedule": "v2: opponent/deal; paired chance; distinct rotation, agent and seat worlds",
             "cases": len(cases),
             "case_keys": [case.key for case in cases],
             "abort_reasons": dict(sorted(overall.abort_reasons.items())),
@@ -161,9 +186,10 @@ def score_one_opponent(
     aggregate = ScoreAccumulator()
     games_detail: list[ScoredGame] = []
     last_search_stats: dict[str, Any] = {}
+    effective: dict[str, Any] = {}
 
     for case in cases:
-        match_seed = seed + case.index
+        match_seed = derive_seed(seed, f"deal:{case.index}")
         for candidate_seat in range(num_players):
             game = make_game(game_key, num_players=num_players, seed=match_seed)
             initial_state = case.build_initial_state(game)
@@ -174,6 +200,15 @@ def score_one_opponent(
                 opponent_factory=opponent_factory,
                 seed=match_seed,
             )
+            if not effective:
+                effective = {
+                    "candidate": resolved_agent_settings(candidate, game, pimc_worlds=pimc_worlds),
+                    "opponents": [
+                        resolved_agent_settings(agent, game, pimc_worlds=pimc_worlds)
+                        for seat, agent in enumerate(agents)
+                        if seat != candidate_seat
+                    ],
+                }
             scored = run_scored_match(
                 game=game,
                 agents=agents,
@@ -214,6 +249,7 @@ def score_one_opponent(
         abort_reasons=dict(sorted(aggregate.abort_reasons.items())),
         last_search_stats=last_search_stats,
         games=games_detail,
+        effective_configuration=effective,
     )
     return row, aggregate
 
@@ -232,10 +268,12 @@ def build_seated_agents(
     candidate: Agent | None = None
     for seat in range(game.num_players):
         if seat == candidate_seat:
-            candidate = candidate_factory(game, seed + 10_000 + seat)
+            candidate = candidate_factory(game, derive_seed(seed, f"candidate:{seat}"))
             agents.append(candidate)
         else:
-            agents.append(opponent_factory(game, seed + 20_000 + seat))
+            agents.append(
+                opponent_factory(game, derive_seed(seed, f"opponent:{candidate_seat}:{seat}"))
+            )
     assert candidate is not None
     return agents, candidate
 
@@ -255,15 +293,26 @@ def run_scored_match(
         result = run_match(
             game,
             agents,
-            chance_seed=chance_seed,
+            chance_seed=derive_seed(chance_seed, "score:v2:chance"),
+            determinization_seed=derive_seed(chance_seed, f"score:v2:world:{candidate_seat}"),
             strict=True,
             strict_reproducible=True,
             pimc_worlds=pimc_worlds,
             max_turns=max_turns,
             initial_state=initial_state,
         )
-    except GameEngineError as exc:
-        rewards = rewards_for_framework_error(exc, candidate_seat, game.num_players)
+    except Exception as exc:
+        partial = getattr(exc, "partial_result", None)
+        times = (
+            [move.elapsed_sec for move in partial.moves if move.player_id == candidate_seat]
+            if partial is not None
+            else []
+        )
+        rewards = (
+            dict(partial.rewards)
+            if partial
+            else rewards_for_framework_error(exc, candidate_seat, game.num_players)
+        )
         reward = rewards.get(candidate_seat, 0.0)
         return _ScoredGameWithMetadata(
             seed=chance_seed,
@@ -271,15 +320,28 @@ def run_scored_match(
             opening=case.opening,
             opening_moves=list(case.opening_moves),
             winner=winner_from_rewards(rewards),
-            turns=exc.max_turns if isinstance(exc, MaxTurnsExceeded) else 0,
+            turns=partial.num_turns if partial is not None else 0,
             rewards=rewards,
             candidate_reward=reward,
             candidate_rank=candidate_rank_from_rewards(rewards, candidate_seat),
-            candidate_top_reward=candidate_has_top_reward(rewards, candidate_seat),
+            candidate_top_reward=isinstance(exc, IllegalActionError)
+            and candidate_has_top_reward(rewards, candidate_seat),
+            failed_seat=partial.failed_seat if partial else None,
             clean=False,
             abort_reason=type(exc).__name__,
             error=framework_error_message(exc, game.num_players),
-            metadata={"decision_times_sec": []},
+            terminal_reason=partial.terminal_reason if partial else None,
+            state_metrics=partial.state_metrics if partial else {},
+            decision_count=len(times),
+            avg_decision_ms=sum(times) * 1000 / len(times) if times else None,
+            completed=False,
+            score_eligible=False,
+            termination_kind="external_cutoff"
+            if isinstance(exc, MaxTurnsExceeded)
+            else "forfeit"
+            if isinstance(exc, IllegalActionError)
+            else "runner_failure",
+            metadata={"decision_times_sec": times},
         )
 
     decision_times = [move.elapsed_sec for move in result.moves if move.player_id == candidate_seat]
@@ -298,6 +360,23 @@ def run_scored_match(
         candidate_top_reward=candidate_has_top_reward(rewards, candidate_seat),
         clean=result.terminated_cleanly,
         abort_reason=result.abort_reason,
+        terminal_reason=result.terminal_reason,
+        state_metrics=result.state_metrics,
+        decision_count=len(decision_times),
+        avg_decision_ms=sum(decision_times) * 1000 / len(decision_times)
+        if decision_times
+        else None,
+        completed=result.score_eligible,
+        score_eligible=result.score_eligible,
+        termination_kind=(
+            "internal_cutoff"
+            if result.capped
+            else "repetition"
+            if result.terminal_reason == "repeated_position"
+            else "rules_completion"
+            if result.terminated_cleanly
+            else "runner_failure"
+        ),
         metadata={"decision_times_sec": decision_times},
     )
 
@@ -313,13 +392,9 @@ class _ScoredGameWithMetadata(ScoredGame):
 
 
 def candidate_outcome(scored: ScoredGame, candidate_seat: int) -> str:
-    if len(scored.rewards) == 1:
-        return "win" if scored.rewards.get(candidate_seat, 0.0) > 0.0 else "loss"
-    if scored.winner == candidate_seat:
-        return "win"
-    if scored.winner is None:
-        return "draw"
-    return "loss"
+    if scored.score_eligible is False and scored.termination_kind != "forfeit":
+        return "loss"
+    return seat_outcome(scored.rewards, candidate_seat)
 
 
 def reward_for_framework_error(exc: GameEngineError, candidate_seat: int) -> float:
@@ -328,34 +403,21 @@ def reward_for_framework_error(exc: GameEngineError, candidate_seat: int) -> flo
     return 0.0
 
 
-def framework_error_message(exc: GameEngineError, num_players: int) -> str:
+def framework_error_message(exc: Exception, num_players: int) -> str:
     if isinstance(exc, MaxTurnsExceeded) and num_players == 1:
         return f"Turn cap reached after {exc.max_turns} moves; scored as a single-player loss."
     return str(exc)
 
 
 def rewards_for_framework_error(
-    exc: GameEngineError,
+    exc: Exception,
     candidate_seat: int,
     num_players: int,
 ) -> dict[int, float]:
-    rewards = {pid: 0.0 for pid in range(num_players)}
-    if isinstance(exc, IllegalActionError) and exc.player_id != candidate_seat:
-        rewards[candidate_seat] = 1.0
-        return rewards
-    for pid in rewards:
-        rewards[pid] = 0.0 if pid == candidate_seat else 1.0
-    return rewards
-
-
-def winner_from_rewards(rewards: Mapping[int, float]) -> int | None:
-    if not rewards:
-        return None
-    max_reward = max(rewards.values())
-    if len(rewards) == 1 and max_reward <= 0.0:
-        return None
-    winners = [pid for pid, reward in rewards.items() if reward == max_reward]
-    return winners[0] if len(winners) == 1 else None
+    if not isinstance(exc, IllegalActionError):
+        return dict.fromkeys(range(num_players), 0.0)
+    loser = exc.player_id
+    return {pid: float(pid != loser) for pid in range(num_players)}
 
 
 def candidate_rank_from_rewards(

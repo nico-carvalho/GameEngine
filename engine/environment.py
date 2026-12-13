@@ -30,8 +30,9 @@ from __future__ import annotations
 
 import random
 import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Protocol
 
 from engine.errors import (
     IllegalActionError,
@@ -42,9 +43,35 @@ from engine.game import Game, GameType
 from engine.logging import get_logger
 
 if TYPE_CHECKING:
-    from agents.base import Agent
+    from agents.base import Agent, SearchStats
 
 log = get_logger(__name__)
+
+
+class MatchObserver(Protocol):
+    """Read-only lifecycle hook for analytics and diagnostics.
+
+    Environment always passes cloned states so observers cannot alter the
+    authoritative match. Implementations should treat callbacks as append-only.
+    """
+
+    def on_match_start(self, game: Game, state: Any, agent_labels: dict[int, str]) -> None: ...
+
+    def on_decision(
+        self,
+        game: Game,
+        state: Any,
+        turn: int,
+        player_id: int,
+        action: Any,
+        legal_actions: list[Any],
+        elapsed_sec: float,
+        search_stats: SearchStats | None,
+    ) -> None: ...
+
+    def on_chance(self, game: Game, state: Any, turn: int, action: Any) -> None: ...
+
+    def on_match_end(self, game: Game, state: Any, result: MatchResult) -> None: ...
 
 
 @dataclass
@@ -57,37 +84,54 @@ class MoveRecord:
     elapsed_sec: float
 
 
+def winner_from_rewards(rewards: Mapping[int, float] | None) -> int | None:
+    """Return a unique winner, excluding ties and non-winning solo results."""
+    if not rewards:
+        return None
+    best = max(rewards.values())
+    if len(rewards) == 1 and best <= 0.0:
+        return None
+    winners = [pid for pid, reward in rewards.items() if reward == best]
+    return winners[0] if len(winners) == 1 else None
+
+
 @dataclass
 class MatchResult:
     """Result of a completed game."""
 
     game_name: str
-    rewards: Dict[int, float]
+    rewards: dict[int, float]
     num_turns: int
-    moves: List[MoveRecord] = field(default_factory=list)
+    moves: list[MoveRecord] = field(default_factory=list)
     total_time_sec: float = 0.0
-    agent_labels: Dict[int, str] = field(default_factory=dict)
+    agent_labels: dict[int, str] = field(default_factory=dict)
     #: ``True`` if the loop reached ``game.is_terminal(state)`` normally;
     #: ``False`` if it exited via an illegal action / turn cap (only
     #: possible in lenient mode — strict mode raises instead).
     terminated_cleanly: bool = True
     #: If the match aborted (``terminated_cleanly=False``), why.
-    abort_reason: Optional[str] = None
+    abort_reason: str | None = None
     #: Compact game-provided terminal reason, when the final state is terminal.
-    terminal_reason: Optional[str] = None
+    terminal_reason: str | None = None
     #: Compact game-provided metrics for the final state.
-    state_metrics: Dict[str, Any] = field(default_factory=dict)
+    state_metrics: dict[str, Any] = field(default_factory=dict)
+
+    failed_seat: int | None = None
 
     @property
-    def winner(self) -> Optional[int]:
-        """Player with highest reward, or None for exact ties."""
-        if not self.rewards:
-            return None
-        max_r = max(self.rewards.values())
-        if len(self.rewards) == 1 and max_r <= 0.0:
-            return None
-        winners = [p for p, r in self.rewards.items() if r == max_r]
-        return winners[0] if len(winners) == 1 else None
+    def capped(self) -> bool:
+        return self.abort_reason in {
+            "MaxTurnsExceeded",
+            "max_turns_exceeded",
+        } or self.terminal_reason in {"max_turns_exceeded", "max_game_length"}
+
+    @property
+    def score_eligible(self) -> bool:
+        return self.terminated_cleanly and not self.capped
+
+    @property
+    def winner(self) -> int | None:
+        return winner_from_rewards(self.rewards)
 
 
 class Environment:
@@ -119,15 +163,16 @@ class Environment:
     def __init__(
         self,
         game: Game,
-        agents: "Sequence[Agent[Any, Any]]",
+        agents: Sequence[Agent[Any, Any]],
         verbose: bool = False,
-        render_fn: Optional[Callable] = None,
+        render_fn: Callable | None = None,
         max_turns: int = 10_000,
-        chance_seed: Optional[int] = None,
+        chance_seed: int | None = None,
         strict: bool = True,
         strict_reproducible: bool = False,
         initial_state: Any | None = None,
         log_aborts: bool = True,
+        observer: MatchObserver | None = None,
     ) -> None:
         if len(agents) != game.num_players:
             raise ValueError(f"Expected {game.num_players} agents, got {len(agents)}")
@@ -151,6 +196,7 @@ class Environment:
         self._chance_rng = random.Random(chance_seed)
         self.initial_state = initial_state
         self.log_aborts = log_aborts
+        self.observer = observer
 
     def run(self) -> MatchResult:
         """Execute a full game and return the result."""
@@ -162,16 +208,43 @@ class Environment:
             if self.initial_state is not None
             else self.game.initial_state()
         )
-        moves: List[MoveRecord] = []
+        moves: list[MoveRecord] = []
         turn = 0
         t0 = time.perf_counter()
-        aborted: Optional[str] = None
+        aborted: str | None = None
 
         agent_labels = {i: getattr(a, "label", type(a).__name__) for i, a in enumerate(self.agents)}
+        if self.observer is not None:
+            self.observer.on_match_start(
+                self.game, self.game.clone_state(state), dict(agent_labels)
+            )
+
+        def attach_failure(error: Exception, pid: int, action: Any, elapsed: float) -> None:
+            """Keep completed work and the failed decision without changing strict errors."""
+            result = MatchResult(
+                game_name=self.game.name,
+                rewards={
+                    i: float(i != pid) if isinstance(error, IllegalActionError) else 0.0
+                    for i in range(self.game.num_players)
+                },
+                num_turns=turn,
+                moves=[*moves, MoveRecord(turn, pid, action, elapsed)],
+                total_time_sec=time.perf_counter() - t0,
+                agent_labels=agent_labels,
+                terminated_cleanly=False,
+                abort_reason=type(error).__name__,
+                failed_seat=pid,
+                state_metrics=self.game.state_metrics(state),
+            )
+            error.__dict__["partial_result"] = result
+            if self.observer is not None:
+                self.observer.on_match_end(self.game, self.game.clone_state(state), result)
 
         while not self.game.is_terminal(state) and turn < self.max_turns:
             if self.game.is_chance_node(state):
                 action = self._sample_chance(state)
+                if self.observer is not None:
+                    self.observer.on_chance(self.game, self.game.clone_state(state), turn, action)
                 self.game.apply_action(state, action)
                 turn += 1
                 continue
@@ -183,18 +256,24 @@ class Environment:
                 self._display(state)
 
             t_move = time.perf_counter()
-            action = agent.select_action(self.game, state)
+            try:
+                action = agent.select_action(self.game, state)
+            except Exception as search_error:
+                attach_failure(search_error, player_id, None, time.perf_counter() - t_move)
+                raise
             elapsed = time.perf_counter() - t_move
 
             if action is None:
                 legal = self.game.legal_actions(state)
                 if self.strict:
-                    raise IllegalActionError(
+                    error = IllegalActionError(
                         player_id=player_id,
                         action=None,
                         legal=legal,
                         game_name=self.game.name,
                     )
+                    attach_failure(error, player_id, action, elapsed)
+                    raise error
                 aborted = f"agent_{player_id}_returned_none"
                 if self.log_aborts:
                     log.warning(
@@ -208,19 +287,33 @@ class Environment:
             if action not in legal:
                 msg = (
                     f"Player {player_id} ({agent_labels.get(player_id, '?')}) "
-                    f"returned illegal action {self.game.render_action(action)!r}"
+                    f"returned illegal action {action!r}"
                 )
                 if self.strict:
-                    raise IllegalActionError(
+                    error = IllegalActionError(
                         player_id=player_id,
                         action=action,
                         legal=legal,
                         game_name=self.game.name,
                     )
+                    attach_failure(error, player_id, action, elapsed)
+                    raise error
                 if self.log_aborts:
                     log.warning("%s; aborting match (strict=False).", msg)
                 aborted = f"illegal_action_player_{player_id}"
                 break
+
+            if self.observer is not None:
+                self.observer.on_decision(
+                    self.game,
+                    self.game.clone_state(state),
+                    turn,
+                    player_id,
+                    action,
+                    list(legal),
+                    elapsed,
+                    agent.last_search_stats(),
+                )
 
             self.game.apply_action(state, action)
             moves.append(MoveRecord(turn, player_id, action, elapsed))
@@ -233,9 +326,7 @@ class Environment:
             not self.game.is_terminal(state) and turn >= self.max_turns and aborted is None
         )
         if hit_turn_cap:
-            if self.strict:
-                raise MaxTurnsExceeded(self.game.name, self.max_turns)
-            if self.log_aborts:
+            if self.log_aborts and not self.strict:
                 log.warning(
                     "Match in %r hit max_turns=%d without reaching terminal "
                     "(strict=False); returning zero rewards.",
@@ -261,7 +352,7 @@ class Environment:
                     rewards.get(player_id, 0.0),
                 )
 
-        return MatchResult(
+        result = MatchResult(
             game_name=self.game.name,
             rewards=rewards,
             num_turns=turn,
@@ -273,6 +364,13 @@ class Environment:
             terminal_reason=terminal_reason,
             state_metrics=state_metrics,
         )
+        if self.observer is not None:
+            self.observer.on_match_end(self.game, self.game.clone_state(state), result)
+        if hit_turn_cap and self.strict:
+            cap_error = MaxTurnsExceeded(self.game.name, self.max_turns)
+            cap_error.partial_result = result
+            raise cap_error
+        return result
 
     def _sample_chance(self, state: Any) -> Any:
         """Sample one action from the chance outcomes distribution."""

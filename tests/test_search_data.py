@@ -35,14 +35,14 @@ def test_schotten_totten_search_data_is_public_and_legal():
     assert summary.examples == len(examples)
     assert examples
     for example in examples:
-        assert len(example.observation) == 1055
+        assert len(example.observation) == 1082
         assert len(example.legal_mask) == game.num_distinct_actions
         assert len(example.policy_target) == game.num_distinct_actions
         assert sum(example.policy_target) == pytest.approx(1.0)
         assert -1.0 <= example.value_target <= 1.0
         assert example.selected_action is not None
         assert example.legal_mask[example.selected_action] == 1
-        for mask, target in zip(example.legal_mask, example.policy_target):
+        for mask, target in zip(example.legal_mask, example.policy_target, strict=False):
             assert target == 0.0 or mask == 1
 
 
@@ -60,7 +60,7 @@ def test_imperfect_search_data_requires_belief_aware_teacher():
         )
 
 
-def test_non_belief_teacher_escape_hatch_is_marked_in_examples():
+def test_non_belief_teacher_escape_hatch_is_marked_in_examples(tmp_path):
     game = SchottenTottenGame(seed=3)
 
     def plain_teacher(_player_id: int):
@@ -74,19 +74,36 @@ def test_non_belief_teacher_escape_hatch_is_marked_in_examples():
             seed=4,
             require_belief_for_imperfect=False,
         ),
+        output_path=tmp_path / "diagnostic.jsonl",
     )
 
     assert examples
+    assert all(ex.metadata["teacher_non_belief_allowed"] is True for ex in examples)
     assert all(
-        ex.metadata["teacher_non_belief_allowed"] is True
+        ex.metadata["teacher_label_integrity"] == "diagnostic_pimc_k1_non_belief_allowed"
         for ex in examples
     )
-    assert all(
-        ex.metadata["teacher_label_integrity"]
-        == "diagnostic_pimc_k1_non_belief_allowed"
-        for ex in examples
+    assert {ex.metadata["target_source"] for ex in examples} <= {"selected_action", "world_votes"}
+    assert any(ex.metadata["target_source"] == "world_votes" for ex in examples)
+    repeated, _ = generate_search_data(
+        game,
+        plain_teacher,
+        config=SearchDataConfig(games=1, seed=4, require_belief_for_imperfect=False),
     )
-    assert all(ex.metadata["target_source"] == "selected_action" for ex in examples)
+    assert [(ex.observation, ex.selected_action) for ex in repeated] == [
+        (ex.observation, ex.selected_action) for ex in examples
+    ]
+    import hashlib
+    import json
+
+    manifest = json.loads((tmp_path / "diagnostic.jsonl.generation.json").read_text())
+    assert (
+        manifest["dataset_sha256"]
+        == hashlib.sha256((tmp_path / "diagnostic.jsonl").read_bytes()).hexdigest()
+    )
+    streams = manifest["episodes"][0]["seed_streams"]
+    assert len(set([streams["chance"], *streams["agents"], *streams["wrappers"]])) == 5
+    assert examples[0].metadata["seed_streams"] == streams
 
 
 def test_search_data_jsonl_round_trip():

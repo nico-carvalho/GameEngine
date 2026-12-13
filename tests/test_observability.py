@@ -55,7 +55,7 @@ def test_random_agent_has_no_search_stats_by_default() -> None:
 
 
 def test_mcts_tree_reuse_refused_on_imperfect_info_by_default() -> None:
-    """C4 (REFACTOR.md): without ``allow_imperfect_reuse`` we fall back
+    """C4 (docs/archive/REFACTOR.md): without ``allow_imperfect_reuse`` we fall back
     to a fresh tree every call on Schotten Totten (IMPERFECT_INFORMATION).
     """
     from agents.mcts_agent import MCTSAgent
@@ -67,9 +67,7 @@ def test_mcts_tree_reuse_refused_on_imperfect_info_by_default() -> None:
     agent = MCTSAgent(iterations=5, reuse_tree=True)
     assert agent._check_tree_reuse_allowed(game) is False
 
-    agent_opt_in = MCTSAgent(
-        iterations=5, reuse_tree=True, allow_imperfect_reuse=True
-    )
+    agent_opt_in = MCTSAgent(iterations=5, reuse_tree=True, allow_imperfect_reuse=True)
     assert agent_opt_in._check_tree_reuse_allowed(game) is True
 
 

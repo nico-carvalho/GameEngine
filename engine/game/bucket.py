@@ -9,13 +9,14 @@ overrides each re-implemented the same enumerate-and-count pattern.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Hashable, Iterable, List, Tuple
+from collections.abc import Callable, Hashable, Iterable
+from typing import Any
 
 
 def bucket_outcomes(
-    raw: Iterable[Tuple[Any, float]],
+    raw: Iterable[tuple[Any, float]],
     key: Callable[[Any], Hashable],
-) -> List[Tuple[Any, float]]:
+) -> list[tuple[Any, float]]:
     """Merge chance outcomes sharing an equivalence key; sum probabilities.
 
     Args:
@@ -42,12 +43,12 @@ def bucket_outcomes(
         [(1, 0.333), (2, 0.167)]
 
     Raises:
-        AssertionError: (C1 in REFACTOR.md) if the probabilities do not
+        AssertionError: (C1 in docs/archive/REFACTOR.md) if the probabilities do not
             sum to 1.0 within 1e-6 tolerance. Stripped under ``python -OO``
             so there's no cost in production.
     """
-    reps: Dict[Hashable, Any] = {}
-    total: Dict[Hashable, float] = {}
+    reps: dict[Hashable, Any] = {}
+    total: dict[Hashable, float] = {}
     running_sum = 0.0
     for action, prob in raw:
         k = key(action)
@@ -57,8 +58,7 @@ def bucket_outcomes(
         total[k] += prob
         running_sum += prob
     assert abs(running_sum - 1.0) < 1e-6 or running_sum == 0.0, (
-        f"bucket_outcomes: input probabilities sum to {running_sum!r}, "
-        f"expected 1.0 (±1e-6)."
+        f"bucket_outcomes: input probabilities sum to {running_sum!r}, expected 1.0 (±1e-6)."
     )
     return [(reps[k], total[k]) for k in reps]
 

@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, dev]
   pull_request:
-    branches: [main, master]
+    branches: [main, master, dev]
 
 # Cancel obsolete runs on force-pushes to a PR branch; CI time is a shared
 # resource so we don't want N queued runs for the same tip commit.
@@ -19,16 +19,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Matrix spans the supported Python range (README declares 3.9+).
+        # Matrix spans the supported Python range (Python 3.11+).
         # ubuntu-latest is the primary target; macos/windows runners catch
         # path-separator and process-spawn bugs (the parallel runner uses
         # ``multiprocessing.get_context('spawn')`` on Windows).
-        python-version: ["3.9", "3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13"]
         os: [ubuntu-latest]
         include:
-          - python-version: "3.11"
+          - python-version: "3.12"
             os: macos-latest
-          - python-version: "3.11"
+          - python-version: "3.12"
             os: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,29 +44,21 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
-      - name: Lint correctness (ruff)
-        run: ruff check . --select E9,F63,F7,F82
-
-      - name: Lint debt report (ruff)
-        continue-on-error: true
+      - name: Lint (ruff)
         run: ruff check .
 
       - name: Format check (ruff)
-        continue-on-error: true
         run: ruff format --check .
 
       - name: Type check (mypy)
-        # mypy failures don't fail CI yet — we have outstanding work to
-        # propagate Game[State, Action] generics (REFACTOR.md §5 T4–T6).
-        # Remove ``continue-on-error`` once that work lands.
-        continue-on-error: true
-        run: mypy engine agents algorithms games
+        # Match the installed dependency stubs to the matrix interpreter.
+        run: mypy engine agents algorithms games cli experiments strategy interface rl llm visualization --python-version ${{ matrix.python-version }}
 
       - name: Run tests with coverage
-        run: pytest --cov=engine --cov=agents --cov=algorithms --cov=games --cov-fail-under=85 --cov-report=term-missing -q
+        run: pytest --cov=engine --cov=agents --cov=algorithms --cov=games --cov-fail-under=85 --cov-report=term-missing --cov-report=html -q
 
-      - name: Upload coverage HTML (ubuntu / py3.11 only)
-        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.11'
+      - name: Upload coverage HTML (ubuntu / py3.12 only)
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         uses: actions/upload-artifact@v4
         with:
           name: coverage-html
@@ -74,19 +66,25 @@ jobs:
           if-no-files-found: ignore
 
   smoke:
-    name: "CLI smoke (ubuntu / py3.11)"
+    name: "CLI smoke (ubuntu / py3.12)"
     runs-on: ubuntu-latest
     needs: test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: pip
       - name: Install
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Check JavaScript syntax
+        run: npm run check:js
       - name: Run renderer tests
         run: npm ci && npm test
       - name: Run one smoke game per registered game
@@ -98,3 +96,32 @@ jobs:
           python -m cli.play_game --game kingdomino --players random random --seed 1
           python -m cli.play_game --game odin --players random random --seed 1
           python -m cli.play_game --game solitaire --players random --seed 1
+          python -m cli.play_game --game checkers --players random random --seed 1
+
+
+  optional-rl:
+    name: "Actual learning paths (CPU / py3.12)"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m pytest tests/test_four_in_a_row_rl.py tests/test_search_data.py tests/test_remediation_data.py tests/test_followup_acceptance.py -q
+
+  installed-wheel:
+    name: "Installed UI and defaults (py3.12)"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip wheel . --no-deps --wheel-dir dist
+      - run: |
+          python -m venv /tmp/game-engine-wheel
+          /tmp/game-engine-wheel/bin/python -m pip install dist/*.whl fastapi httpx2 uvicorn
+          cd /tmp
+          /tmp/game-engine-wheel/bin/python "$GITHUB_WORKSPACE/tests/wheel_smoke.py"

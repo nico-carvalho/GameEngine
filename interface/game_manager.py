@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from interface.game_session import GameSession, build_session
 
@@ -24,8 +24,9 @@ class GameManager:
     run AI agents off the asyncio loop.
     """
 
-    def __init__(self, max_workers: int = 4) -> None:
-        self._sessions: Dict[str, GameSession] = {}
+    def __init__(self, max_workers: int = 4, reconnect_grace: float = 120) -> None:
+        self.reconnect_grace = reconnect_grace
+        self._sessions: dict[str, GameSession] = {}
         self.executor = ThreadPoolExecutor(
             max_workers=max_workers,
             thread_name_prefix="game-session",
@@ -38,9 +39,9 @@ class GameManager:
     def create_session(
         self,
         game_key: str,
-        seat_agents: List[str],
-        seed: Optional[int] = None,
-        game_options: Optional[Dict[str, Any]] = None,
+        seat_agents: list[str],
+        seed: int | None = None,
+        game_options: dict[str, Any] | None = None,
     ) -> GameSession:
         """Create and register a new session."""
         session = build_session(
@@ -58,9 +59,16 @@ class GameManager:
         return self._sessions[session_id]
 
     def remove(self, session_id: str) -> None:
-        self._sessions.pop(session_id, None)
+        session = self._sessions.pop(session_id, None)
+        if session is not None:
+            if session.expiry:
+                session.expiry.cancel()
+            session.closed = True
+            session.revision += 1
+            if session.advancement_task is not None:
+                session.advancement_task.cancel()
 
-    def active_sessions(self) -> List[GameSession]:
+    def active_sessions(self) -> list[GameSession]:
         return list(self._sessions.values())
 
     def gc_older_than(self, max_age_sec: float) -> int:
@@ -69,10 +77,10 @@ class GameManager:
         stale = [
             sid
             for sid, s in self._sessions.items()
-            if now - s.created_at > max_age_sec
+            if not s.listeners and not s.expiry and now - s.created_at > max_age_sec
         ]
         for sid in stale:
-            self._sessions.pop(sid, None)
+            self.remove(sid)
         return len(stale)
 
     # ------------------------------------------------------------------
@@ -80,5 +88,6 @@ class GameManager:
     # ------------------------------------------------------------------
 
     def shutdown(self) -> None:
-        self._sessions.clear()
+        for session_id in list(self._sessions):
+            self.remove(session_id)
         self.executor.shutdown(wait=False, cancel_futures=True)

@@ -54,7 +54,9 @@ class DQNTrainingSummary:
     model_key: str
     episodes: int
     updates: int
-    avg_value_player0: float
+    completed: int
+    truncated: int
+    avg_value_player0: float | None
     avg_loss: float
     model: Any
     metadata: dict[str, Any] = field(default_factory=dict)
@@ -146,14 +148,16 @@ def train_dqn(config: DQNConfig | None = None) -> DQNTrainingSummary:
                     target.load_state_dict(online.state_dict())
             global_step += 1
             if result.done:
+                values_p0.append(env.terminal_value(env.state, 0))
                 break
-        values_p0.append(env.terminal_value(env.state, 0))
 
     return DQNTrainingSummary(
         model_key=cfg.model_key,
         episodes=cfg.episodes,
+        completed=len(values_p0),
+        truncated=cfg.episodes - len(values_p0),
         updates=updates,
-        avg_value_player0=sum(values_p0) / len(values_p0) if values_p0 else 0.0,
+        avg_value_player0=sum(values_p0) / len(values_p0) if values_p0 else None,
         avg_loss=sum(losses) / len(losses) if losses else 0.0,
         model=online,
         metadata={

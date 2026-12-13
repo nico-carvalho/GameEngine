@@ -4,7 +4,7 @@ from algorithms.minimax.search import alphabeta_root_scores
 from engine.action_policy import ActionPolicyMode, select_actions
 from games.kingdomino.board import Board
 from games.kingdomino.game import KingdominoGame
-from games.kingdomino.scoring import find_domains
+from games.kingdomino.scoring import find_domains, kingdomino_winners
 from games.kingdomino.state import KingdominoState, Phase
 from games.kingdomino.tiles import (
     Terrain,
@@ -114,6 +114,8 @@ class TestGame:
     def _advance_to_placement(game, state):
         while state.phase == Phase.DRAFT:
             game.apply_action(state, game.legal_actions(state)[0])
+        while state.phase == Phase.DRAWING_TILES:
+            game.apply_action(state, game.chance_outcomes(state)[0][0])
         assert state.phase == Phase.PLACEMENT
 
     def test_game_interface(self):
@@ -132,6 +134,7 @@ class TestGame:
         game = KingdominoGame(num_players=2, seed=42)
         state = game.initial_state()
         import random
+
         r = random.Random(42)
         turns = 0
         while not game.is_terminal(state) and turns < 5000:
@@ -151,6 +154,39 @@ class TestGame:
         rewards = game.rewards(state)
         assert 0 in rewards
 
+    def test_terminal_rewards_use_official_tie_breakers_and_binary_win_share(self):
+        game = KingdominoGame(num_players=3)
+
+        class TerminalState:
+            is_over = True
+
+            def get_scores(self):
+                return {
+                    0: {"total": 20, "domains": [(1, 4, 2, 8)]},
+                    1: {"total": 20, "domains": [(1, 5, 1, 5)]},
+                    2: {"total": 19, "domains": [(1, 9, 4, 36)]},
+                }
+
+        state = TerminalState()
+        assert kingdomino_winners(state.get_scores()) == (1,)
+        assert game.rewards(state) == {0: 0.0, 1: 1.0, 2: 0.0}
+
+    def test_exact_post_tiebreak_draw_uses_half_win_share(self):
+        game = KingdominoGame(num_players=2)
+
+        class TerminalState:
+            is_over = True
+
+            def get_scores(self):
+                return {
+                    0: {"total": 20, "domains": [(1, 5, 2, 10)]},
+                    1: {"total": 20, "domains": [(2, 5, 2, 10)]},
+                }
+
+        state = TerminalState()
+        assert kingdomino_winners(state.get_scores()) == (0, 1)
+        assert game.rewards(state) == {0: 0.5, 1: 0.5}
+
     def test_exact_equivalence_reduces_symmetric_initial_placements(self):
         game = KingdominoGame(num_players=2, seed=42)
         state = game.initial_state()
@@ -162,9 +198,7 @@ class TestGame:
         assert selection.filter_applied
         assert 0 < len(selection.actions) < len(full)
         representative_keys = {
-            game.search_action_equivalence_key(
-                state, game.current_player(state), action
-            )
+            game.search_action_equivalence_key(state, game.current_player(state), action)
             for action in selection.actions
         }
         assert len(representative_keys) == len(selection.actions)

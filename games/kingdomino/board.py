@@ -8,7 +8,6 @@ The board must fit within a 5x5 (standard) or 7x7 (grand) bounding box.
 from __future__ import annotations
 
 import random
-from typing import Dict, List, Optional, Set, Tuple
 
 from games.kingdomino.tiles import (
     ROTATION_DATA,
@@ -18,16 +17,15 @@ from games.kingdomino.tiles import (
     TileHalf,
 )
 
-PlacementSkeleton = Tuple[int, int, int, int, int, int, int]
-_PLACEMENT_SKELETON_CACHE: Dict[
-    Tuple[int, int, int, int, int], Tuple[PlacementSkeleton, ...]
-] = {}
+PlacementSkeleton = tuple[int, int, int, int, int, int, int]
+_PLACEMENT_SKELETON_CACHE: dict[tuple[int, int, int, int, int], tuple[PlacementSkeleton, ...]] = {}
 _CASTLE_IDX = int(Terrain.CASTLE)
 _ROLLOUT_TOP_K = 3
 
 
 class PlacedHalf:
     """A tile half placed on the board grid."""
+
     __slots__ = ("half", "tile_id")
 
     def __init__(self, half: TileHalf, tile_id: int) -> None:
@@ -43,20 +41,20 @@ class Board:
 
     def __init__(self, size: int = 5) -> None:
         self.size = size
-        self.grid: Dict[Tuple[int, int], PlacedHalf] = {}
+        self.grid: dict[tuple[int, int], PlacedHalf] = {}
         self.min_x = 0
         self.max_x = 0
         self.min_y = 0
         self.max_y = 0
-        self.discarded_tiles: List[int] = []
-        self._domains_cache: Optional[list] = None
-        self._terrain_adjacent_cache: Optional[Tuple[Set[Tuple[int, int]], ...]] = None
-        self._origin_candidates_cache: Optional[
-            Dict[Tuple[int, int, int, int], Set[Tuple[int, int]]]
-        ] = None
-        self._half_quality_cache: Dict[Tuple[int, int, int, int], float] = {}
-        self._placement_quality_cache: Dict[Tuple[int, ...], float] = {}
-        self._symmetry_indices_cache: Optional[Tuple[int, ...]] = None
+        self.discarded_tiles: list[int] = []
+        self._domains_cache: tuple[tuple[int, int, int, int], ...] | None = None
+        self._terrain_adjacent_cache: tuple[set[tuple[int, int]], ...] | None = None
+        self._origin_candidates_cache: (
+            dict[tuple[int, int, int, int], set[tuple[int, int]]] | None
+        ) = None
+        self._half_quality_cache: dict[tuple[int, int, int, int], float] = {}
+        self._placement_quality_cache: dict[tuple[int, ...], float] = {}
+        self._symmetry_indices_cache: tuple[int, ...] | None = None
 
         # Place castle
         castle = TileHalf(Terrain.CASTLE, 0)
@@ -108,14 +106,12 @@ class Board:
     def discard_tile(self, tile: Tile) -> None:
         self.discarded_tiles.append(tile.tile_id)
 
-    def valid_placements(self, tile: Tile) -> List[Tuple[int, int, int]]:
+    def valid_placements(self, tile: Tile) -> list[tuple[int, int, int]]:
         """Return list of (x, y, rotation) for all valid placements."""
-        results: List[Tuple[int, int, int]] = []
+        results: list[tuple[int, int, int]] = []
         skeletons = _placement_skeletons(tile)
         for r, dx, dy, h0_terrain, h1_terrain, _, _ in skeletons:
-            for cx, cy in self._candidate_origins_for_skeleton(
-                dx, dy, h0_terrain, h1_terrain
-            ):
+            for cx, cy in self._candidate_origins_for_skeleton(dx, dy, h0_terrain, h1_terrain):
                 if self._can_place_skeleton(cx, cy, dx, dy, h0_terrain, h1_terrain):
                     results.append((cx, cy, r))
         return results
@@ -123,17 +119,10 @@ class Board:
     def has_valid_placement(self, tile: Tile) -> bool:
         skeletons = _placement_skeletons(tile)
         for _, dx, dy, h0_terrain, h1_terrain, _, _ in skeletons:
-            for cx, cy in self._candidate_origins_for_skeleton(
-                dx, dy, h0_terrain, h1_terrain
-            ):
+            for cx, cy in self._candidate_origins_for_skeleton(dx, dy, h0_terrain, h1_terrain):
                 if self._can_place_skeleton(cx, cy, dx, dy, h0_terrain, h1_terrain):
                     return True
         return False
-
-    def _can_place_fast(self, tile: Tile, x: int, y: int) -> bool:
-        """Inlined can_place for hot loops (skips ROTATION_DATA lookup)."""
-        _, dx, dy, h0_terrain, h1_terrain, _, _ = _placement_skeletons(tile)[tile.rotation]
-        return self._can_place_skeleton(x, y, dx, dy, h0_terrain, h1_terrain)
 
     def _can_place_skeleton(
         self,
@@ -162,16 +151,13 @@ class Board:
         if adjacent is None:
             adjacent = self._build_terrain_adjacent_cells()
             self._terrain_adjacent_cache = adjacent
-        return (
-            (x, y) in adjacent[h0_terrain]
-            or (x2, y2) in adjacent[h1_terrain]
-        )
+        return (x, y) in adjacent[h0_terrain] or (x2, y2) in adjacent[h1_terrain]
 
     def placement_quality(self, tile: Tile, x: int, y: int, rotation: int) -> float:
         """Cheap placement score for move ordering and rollout policy."""
-        _, dx, dy, h0_terrain, h1_terrain, h0_crowns, h1_crowns = (
-            _placement_skeletons(tile)[rotation % 4]
-        )
+        _, dx, dy, h0_terrain, h1_terrain, h0_crowns, h1_crowns = _placement_skeletons(tile)[
+            rotation % 4
+        ]
         return self._placement_quality_skeleton(
             x, y, dx, dy, h0_terrain, h1_terrain, h0_crowns, h1_crowns
         )
@@ -181,15 +167,13 @@ class Board:
         tile: Tile,
         rng: random.Random,
         epsilon: float = 0.12,
-    ) -> Tuple[int, int, int] | None:
+    ) -> tuple[int, int, int] | None:
         """Return a good legal placement without allocating all placements."""
 
-        top: List[Tuple[float, int, int, int]] = []
+        top: list[tuple[float, int, int, int]] = []
         skeletons = _placement_skeletons(tile)
         for r, dx, dy, h0_terrain, h1_terrain, h0_crowns, h1_crowns in skeletons:
-            for cx, cy in self._candidate_origins_for_skeleton(
-                dx, dy, h0_terrain, h1_terrain
-            ):
+            for cx, cy in self._candidate_origins_for_skeleton(dx, dy, h0_terrain, h1_terrain):
                 if not self._can_place_skeleton(cx, cy, dx, dy, h0_terrain, h1_terrain):
                     continue
                 score = self._placement_quality_skeleton(
@@ -255,7 +239,7 @@ class Board:
             if nb is None:
                 continue
             nb_terrain = int(nb.half.terrain)
-            if terrain == _CASTLE_IDX or nb_terrain == _CASTLE_IDX or nb_terrain == terrain:
+            if terrain == _CASTLE_IDX or nb_terrain in (_CASTLE_IDX, terrain):
                 matches += 1
                 neighbor_crowns += nb.half.crowns
         quality = matches * (0.35 + 0.18 * crowns) + 0.25 * neighbor_crowns
@@ -268,7 +252,7 @@ class Board:
         dy: int,
         h0_terrain: int,
         h1_terrain: int,
-    ) -> Set[Tuple[int, int]]:
+    ) -> set[tuple[int, int]]:
         """Origin cells that can satisfy the terrain adjacency rule.
 
         A legal placement must have either the origin half or offset half next
@@ -289,7 +273,7 @@ class Board:
         self._origin_candidates_cache[key] = origins
         return origins
 
-    def _terrain_adjacent_cells(self) -> Tuple[Set[Tuple[int, int]], ...]:
+    def _terrain_adjacent_cells(self) -> tuple[set[tuple[int, int]], ...]:
         """Empty cells adjacent to each terrain type.
 
         Placement checks need to know whether either half touches matching
@@ -302,9 +286,9 @@ class Board:
             self._terrain_adjacent_cache = adjacent
         return adjacent
 
-    def _build_terrain_adjacent_cells(self) -> Tuple[Set[Tuple[int, int]], ...]:
+    def _build_terrain_adjacent_cells(self) -> tuple[set[tuple[int, int]], ...]:
         grid = self.grid
-        adjacent = tuple(set() for _ in range(len(Terrain)))
+        adjacent: tuple[set[tuple[int, int]], ...] = tuple(set() for _ in range(len(Terrain)))
         for (gx, gy), placed in grid.items():
             terrain_idx = int(placed.half.terrain)
             for nx, ny in ((gx, gy - 1), (gx, gy + 1), (gx - 1, gy), (gx + 1, gy)):
@@ -318,15 +302,14 @@ class Board:
                     adjacent[_CASTLE_IDX].add((nx, ny))
         return adjacent
 
-    def symmetry_indices(self) -> Tuple[int, ...]:
+    def symmetry_indices(self) -> tuple[int, ...]:
         """Dihedral transforms that leave this labelled board unchanged."""
         if self._symmetry_indices_cache is not None:
             return self._symmetry_indices_cache
         labelled = {
-            (x, y, int(cell.half.terrain), cell.half.crowns)
-            for (x, y), cell in self.grid.items()
+            (x, y, int(cell.half.terrain), cell.half.crowns) for (x, y), cell in self.grid.items()
         }
-        valid: List[int] = []
+        valid: list[int] = []
         for index in range(8):
             transformed = {
                 (*_coordinate_variants(x, y)[index], terrain, crowns)
@@ -351,7 +334,7 @@ class Board:
         cy = (self.min_y + self.max_y) // 2
         return (cx, cy) == (0, 0)
 
-    def remove_positions(self, positions: List[Tuple[int, int]]) -> None:
+    def remove_positions(self, positions: list[tuple[int, int]]) -> None:
         """Remove placed halves at given positions (for undo)."""
         self._domains_cache = None
         self._terrain_adjacent_cache = None
@@ -402,7 +385,7 @@ class Board:
         return "\n".join(lines)
 
 
-def _placement_skeletons(tile: Tile) -> Tuple[PlacementSkeleton, ...]:
+def _placement_skeletons(tile: Tile) -> tuple[PlacementSkeleton, ...]:
     key = (
         tile.tile_id,
         int(tile.left.terrain),
@@ -414,34 +397,42 @@ def _placement_skeletons(tile: Tile) -> Tuple[PlacementSkeleton, ...]:
     if cached is not None:
         return cached
 
-    skeletons: List[PlacementSkeleton] = []
+    skeletons: list[PlacementSkeleton] = []
     for r, (swap, dx, dy) in enumerate(ROTATION_DATA):
         h0 = tile.right if swap else tile.left
         h1 = tile.left if swap else tile.right
-        skeletons.append((
-            r,
-            dx,
-            dy,
-            int(h0.terrain),
-            int(h1.terrain),
-            h0.crowns,
-            h1.crowns,
-        ))
+        skeletons.append(
+            (
+                r,
+                dx,
+                dy,
+                int(h0.terrain),
+                int(h1.terrain),
+                h0.crowns,
+                h1.crowns,
+            )
+        )
     cached = tuple(skeletons)
     _PLACEMENT_SKELETON_CACHE[key] = cached
     return cached
 
 
-def _coordinate_variants(x: int, y: int) -> Tuple[Tuple[int, int], ...]:
+def _coordinate_variants(x: int, y: int) -> tuple[tuple[int, int], ...]:
     return (
-        (x, y), (-x, y), (x, -y), (-x, -y),
-        (y, x), (-y, x), (y, -x), (-y, -x),
+        (x, y),
+        (-x, y),
+        (x, -y),
+        (-x, -y),
+        (y, x),
+        (-y, x),
+        (y, -x),
+        (-y, -x),
     )
 
 
 def _insert_top_placement(
-    top: List[Tuple[float, int, int, int]],
-    item: Tuple[float, int, int, int],
+    top: list[tuple[float, int, int, int]],
+    item: tuple[float, int, int, int],
 ) -> None:
     if len(top) < _ROLLOUT_TOP_K:
         top.append(item)

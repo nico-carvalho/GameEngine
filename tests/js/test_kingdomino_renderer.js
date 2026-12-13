@@ -160,3 +160,12 @@ test("KingdominoRenderer: discard button appears when no valid placements", () =
     dispatchClick(discard);
     assert.deepEqual(calls[0][0], { kind: "DISCARD" });
 });
+
+
+test("Mighty Duel shows negative placement origins on the initial castle board", () => {
+    const { instance, root } = setupRenderer("renderers/kingdomino.js", "KingdominoRenderer");
+    const data = makePlacementData();
+    data.boards[0].bounds = {min_x: 0, max_x: 0, min_y: 0, max_y: 0, size: 7};
+    instance.render(data, makeCtx().ctx);
+    assert.equal(root.querySelectorAll(".kd-cell.valid-target").length, 2);
+});

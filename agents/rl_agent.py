@@ -12,7 +12,8 @@ Supports the GDL-aligned interface:
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from agents.base import Agent, SearchStats
 from algorithms.search_metadata import search_metadata
@@ -85,6 +86,7 @@ class RLAgent(Agent):
 
     def _select_with_tensor(self, game: Game, state: Any) -> Any:
         """Use observation_tensor + legal_actions_mask for action selection."""
+        assert self._policy_fn is not None
         pid = game.current_player(state)
         tensor = game.observation_tensor(state, pid)
         mask = game.legal_actions_mask(state)

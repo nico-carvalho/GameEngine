@@ -200,9 +200,14 @@ class TestHeuristicAndSearchHooks:
 
         key = game.information_state_key(state, 0)
 
-        assert key == game.state_key(state)
+        assert key == game.tree_reuse_key(state)
         assert isinstance(key, tuple)
-        assert len(key) == 5
+        assert key[:3] == (state.rows, state.cols, state.connect)
+        assert key[3:] == game.state_key(state)
+        mirrored = game.initial_state()
+        _play(mirrored, [3, 4, 3])
+        assert game.state_key(mirrored) == game.state_key(state)
+        assert game.information_state_key(mirrored, 0) != key
         assert all(not isinstance(part, list) for part in key)
 
     def test_search_leaf_rewards_are_zero_sum(self):

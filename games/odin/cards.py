@@ -13,9 +13,8 @@ from __future__ import annotations
 
 from functools import lru_cache
 from itertools import combinations
-from typing import Dict, List, Set, Tuple
 
-Card = Tuple[int, int]  # (value 1-9, color 0-5)
+Card = tuple[int, int]  # (value 1-9, color 0-5)
 
 NUM_VALUES = 9
 NUM_COLORS = 6
@@ -24,7 +23,7 @@ TOTAL_CARDS = 54
 COLOR_NAMES = ("red", "green", "blue", "yellow", "purple", "brown")
 
 
-def make_deck() -> List[Card]:
+def make_deck() -> list[Card]:
     """Full 54-card deck, unshuffled."""
     return [(v, c) for c in range(NUM_COLORS) for v in range(1, NUM_VALUES + 1)]
 
@@ -33,7 +32,7 @@ def card_str(card: Card) -> str:
     return f"{card[0]}{COLOR_NAMES[card[1]][0].upper()}"
 
 
-def hand_str(cards: List[Card]) -> str:
+def hand_str(cards: list[Card]) -> str:
     return " ".join(card_str(c) for c in sorted(cards, key=lambda c: (c[0], c[1])))
 
 
@@ -41,7 +40,8 @@ def hand_str(cards: List[Card]) -> str:
 # Combined value: cards are arranged in descending order to form a number
 # ---------------------------------------------------------------------------
 
-def combined_value(cards: List[Card]) -> int:
+
+def combined_value(cards: list[Card]) -> int:
     """Compute the combined multi-digit number from card values.
 
     Values are sorted descending and concatenated as digits.
@@ -53,7 +53,7 @@ def combined_value(cards: List[Card]) -> int:
 
 
 @lru_cache(maxsize=4096)
-def _combined_value_cached(values: Tuple[int, ...]) -> int:
+def _combined_value_cached(values: tuple[int, ...]) -> int:
     digits = sorted(values, reverse=True)
     result = 0
     for d in digits:
@@ -65,7 +65,8 @@ def _combined_value_cached(values: Tuple[int, ...]) -> int:
 # Valid play generation
 # ---------------------------------------------------------------------------
 
-def is_uniform(hand: List[Card]) -> bool:
+
+def is_uniform(hand: list[Card]) -> bool:
     """True if all cards share a color or all share a value."""
     n = len(hand)
     if n <= 1:
@@ -83,11 +84,9 @@ def is_uniform(hand: List[Card]) -> bool:
     return True
 
 
-def _combos_from_groups(
-    groups: Dict[int, List[Card]], count: int
-) -> List[Tuple[Card, ...]]:
+def _combos_from_groups(groups: dict[int, list[Card]], count: int) -> list[tuple[Card, ...]]:
     """All subsets of given size from pre-grouped cards."""
-    results: List[Tuple[Card, ...]] = []
+    results: list[tuple[Card, ...]] = []
     for cards in groups.values():
         if len(cards) >= count:
             for combo in combinations(cards, count):
@@ -95,9 +94,7 @@ def _combos_from_groups(
     return results
 
 
-def valid_plays(
-    hand: List[Card], table_count: int, table_value: int
-) -> List[Tuple[Card, ...]]:
+def valid_plays(hand: list[Card], table_count: int, table_value: int) -> list[tuple[Card, ...]]:
     """Generate all valid card plays from hand.
 
     Args:
@@ -129,8 +126,8 @@ def valid_plays(
 
 @lru_cache(maxsize=8192)
 def _valid_plays_cached(
-    hand_key: "frozenset[Card]", table_count: int, table_value: int
-) -> Tuple[Tuple[Card, ...], ...]:
+    hand_key: frozenset[Card], table_count: int, table_value: int
+) -> tuple[tuple[Card, ...], ...]:
     """Memoized body of :func:`valid_plays`.
 
     Stored as an immutable tuple of tuples so callers can't mutate the
@@ -146,19 +143,19 @@ def _valid_plays_cached(
         return ()
 
     if table_count == 0:
-        counts: Tuple[int, ...] = tuple(range(1, len(hand_key) + 1))
+        counts: tuple[int, ...] = (1,) if len(hand_key) == 1 else (1, len(hand_key))
     else:
         counts = (table_count, table_count + 1)
 
     sorted_hand = sorted(hand_key)
-    by_color: Dict[int, List[Card]] = {}
-    by_value: Dict[int, List[Card]] = {}
+    by_color: dict[int, list[Card]] = {}
+    by_value: dict[int, list[Card]] = {}
     for c in sorted_hand:
         by_color.setdefault(c[1], []).append(c)
         by_value.setdefault(c[0], []).append(c)
 
-    seen: Set[Tuple[Card, ...]] = set()
-    results: List[Tuple[Card, ...]] = []
+    seen: set[tuple[Card, ...]] = set()
+    results: list[tuple[Card, ...]] = []
 
     for count in counts:
         if count > len(hand_key):

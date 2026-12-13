@@ -14,10 +14,18 @@ from rl.learn.common.encoding import encode_board_planes
 ValueFn = Callable[[Game, Any, int], float]
 
 
-def neural_leaf_value_fn(value_fn: ValueFn):
+def neural_leaf_value_fn(value_fn: ValueFn) -> Callable[[Game, Any], dict[int, float]]:
     """Adapt ``value_fn(game, state, player) -> [-1, 1]`` for MCTS rollouts."""
 
     def _leaf(game: Game, state: Any) -> dict[int, float]:
+        from games.four_in_a_row.game import FourInARowGame
+
+        if game.is_terminal(state):
+            return game.rewards(state)
+        if isinstance(game, FourInARowGame):
+            pid = game.current_player(state)
+            reward = max(0.0, min(1.0, 0.5 * (value_fn(game, state, pid) + 1.0)))
+            return {pid: reward, 1 - pid: 1.0 - reward}
         return {
             player_id: max(0.0, min(1.0, 0.5 * (value_fn(game, state, player_id) + 1.0)))
             for player_id in range(game.num_players)
@@ -36,28 +44,17 @@ def load_four_in_a_row_value_fn(
     try:
         import torch
     except ImportError as exc:
-        raise RuntimeError(
-            "PyTorch is required to load a neural 4IR value checkpoint."
-        ) from exc
+        raise RuntimeError("PyTorch is required to load a neural 4IR value checkpoint.") from exc
 
-    from rl.four_in_a_row_cnn import latest_checkpoint_path
-    from rl.four_in_a_row_models import MODEL_TINY, build_four_in_a_row_model
+    from rl.four_in_a_row_cnn import latest_checkpoint_path, load_snapshot
 
-    path = Path(checkpoint_path) if checkpoint_path is not None else latest_checkpoint_path(checkpoint_dir)
-    if not path.exists():
-        raise FileNotFoundError(f"4IR value checkpoint not found: {path}")
-    payload = torch.load(path, map_location="cpu")
-    rows = int(payload.get("rows", 6))
-    cols = int(payload.get("cols", 7))
-    model = build_four_in_a_row_model(
-        str(payload.get("model_kind", MODEL_TINY)),
-        rows=rows,
-        cols=cols,
-        channels=int(payload.get("channels", 64)),
-        blocks=int(payload.get("residual_blocks", 4)),
+    path = (
+        Path(checkpoint_path)
+        if checkpoint_path is not None
+        else latest_checkpoint_path(checkpoint_dir)
     )
-    model.load_state_dict(payload["model_state"])
-    model.eval()
+    model = load_snapshot(path).model
+    rows, cols, connect = 6, 7, 4
 
     def _value_fn(game: Game, state: Any, player_id: int) -> float:
         if getattr(state, "rows", rows) != rows or getattr(state, "cols", cols) != cols:
@@ -65,6 +62,8 @@ def load_four_in_a_row_value_fn(
                 "Checkpoint board shape does not match MCTS state: "
                 f"checkpoint={rows}x{cols}, state={getattr(state, 'rows', '?')}x{getattr(state, 'cols', '?')}"
             )
+        if getattr(state, "connect", None) != connect:
+            raise ValueError("Checkpoint connect length does not match MCTS state")
         planes = encode_board_planes(state, player_id)
         x = torch.tensor([planes], dtype=torch.float32)
         with torch.no_grad():
@@ -86,6 +85,10 @@ def mcts_visit_policy(
 ) -> list[float]:
     """Run MCTS and return a policy target over the global action space."""
 
+    if not math.isfinite(temperature) or temperature < 0:
+        raise ValueError("temperature must be finite and nonnegative")
+    if game.is_terminal(state):
+        return [0.0] * game.num_distinct_actions
     search = MCTSSearch(
         iterations=iterations,
         exploration=exploration,
@@ -114,8 +117,8 @@ def mcts_visit_policy(
         policy[best_action_id] = 1.0
         return policy
 
-    temp = max(temperature, 1e-6)
-    weights = {action_id: visits[action_id] ** (1.0 / temp) for action_id in visits}
+    peak = max(visits.values()) or 1.0
+    weights = {a: (count / peak) ** (1.0 / temperature) for a, count in visits.items()}
     total = sum(weights.values())
     if total <= 0.0:
         uniform = 1.0 / len(legal)

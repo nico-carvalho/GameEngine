@@ -41,7 +41,6 @@ if nn is not None:
             z = self.trunk(x)
             return self.policy_head(z), torch.tanh(self.value_head(z)).squeeze(-1)
 
-
     class ResidualBlock(nn.Module):
         """Compact residual block for fixed-size 4IR boards."""
 
@@ -56,7 +55,6 @@ if nn is not None:
             y = torch.relu(self.norm1(self.conv1(x)))
             y = self.norm2(self.conv2(y))
             return torch.relu(x + y)
-
 
     class ResidualFourInARowCNN(nn.Module):
         """Small AlphaZero-style residual policy/value network for 4IR."""
@@ -78,9 +76,7 @@ if nn is not None:
                 nn.BatchNorm2d(channels),
                 nn.ReLU(),
             )
-            self.residual = nn.Sequential(
-                *[ResidualBlock(channels) for _ in range(blocks)]
-            )
+            self.residual = nn.Sequential(*[ResidualBlock(channels) for _ in range(blocks)])
             self.policy_head = nn.Sequential(
                 nn.Conv2d(channels, 2, kernel_size=1),
                 nn.BatchNorm2d(2),

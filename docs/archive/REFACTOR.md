@@ -70,17 +70,22 @@ with no way for upstream code to tell *what* failed.
 class GameEngineError(Exception):
     """Base for all framework errors."""
 
+
 class IllegalActionError(GameEngineError):
     def __init__(self, player_id, action, legal): ...
+
 
 class UnknownGameError(GameEngineError, KeyError):
     """Raised by games.registry.get_game_spec."""
 
+
 class UnknownAgentError(GameEngineError, KeyError):
     """Raised by agents.defaults.create_agent."""
 
+
 class AgentTimeoutError(GameEngineError):
     """Agent.select_action exceeded wall-clock budget."""
+
 
 class MaxTurnsExceeded(GameEngineError): ...
 ```
@@ -154,15 +159,17 @@ internal).
 ```python
 @dataclass(frozen=True)
 class SearchStats:
-    label: str                  # "MCTS", "AlphaBeta", "Heuristic"
-    iterations: int             # rollouts / node expansions / 0 for heuristic
+    label: str  # "MCTS", "AlphaBeta", "Heuristic"
+    iterations: int  # rollouts / node expansions / 0 for heuristic
     elapsed_sec: float
     principal_variation: Optional[List[Any]] = None  # PV (AlphaBeta) or top-action path (MCTS)
-    root_value: Optional[float] = None               # best root child value
+    root_value: Optional[float] = None  # best root child value
     extra: Dict[str, Any] = field(default_factory=dict)
+
 
 class Agent(ABC):
     ...
+
     def last_search_stats(self) -> Optional[SearchStats]:
         """Return stats from the most recent ``select_action`` call.
 

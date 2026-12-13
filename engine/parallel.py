@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import multiprocessing as mp
 import os
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable, Iterable
+from typing import Any
 
 from engine.environment import MatchResult
 from engine.game import Game
+from engine.seeds import call_seeded_factory, derive_seed
 
 
 class GameFactory:
@@ -31,7 +33,7 @@ class GameFactory:
         self.game_name = game_name
         self.kwargs = kwargs
 
-    def __call__(self, seed: Optional[int] = None) -> Game:
+    def __call__(self, seed: int | None = None) -> Game:
         from games.registry import get_game_spec
 
         spec = get_game_spec(self.game_name)
@@ -49,7 +51,7 @@ class GameFactory:
 #: Lazy mapping from agent key to the concrete class. Declared at module
 #: level (not as a closure) so ``AgentFactory`` instances pickle cleanly
 #: on Windows's spawn-based multiprocessing.
-_AGENT_CLASS_IMPORTERS: Dict[str, Callable[[], type]] = {
+_AGENT_CLASS_IMPORTERS: dict[str, Callable[[], type]] = {
     "random": lambda: __import__("agents.random_agent", fromlist=["RandomAgent"]).RandomAgent,
     "heuristic": lambda: (
         __import__("agents.heuristic_agent", fromlist=["HeuristicAgent"]).HeuristicAgent
@@ -71,7 +73,7 @@ _AGENT_CLASS_IMPORTERS: Dict[str, Callable[[], type]] = {
         ).BeliefAlphaBetaAgent
     ),
     "minimax": lambda: (
-        __import__("agents.tree_search_agent", fromlist=["AlphaBetaAgent"]).AlphaBetaAgent
+        __import__("agents.tree_search_agent", fromlist=["MinimaxAgent"]).MinimaxAgent
     ),
 }
 
@@ -94,7 +96,11 @@ class AgentFactory:
         self.agent_type = key
         self.kwargs = kwargs
 
-    def __call__(self, seed: Optional[int] = None) -> Any:
+    def __call__(self, seed: int | None = None, *, game: Game | None = None) -> Any:
+        if self.agent_type == "heuristic" and game is not None and "evaluator" not in self.kwargs:
+            from agents.defaults import make_heuristic
+
+            return make_heuristic(game=game, **self.kwargs)
         agent_cls = _AGENT_CLASS_IMPORTERS[self.agent_type]()
         kwargs = dict(self.kwargs)
         if seed is not None and self.agent_type in {
@@ -107,19 +113,29 @@ class AgentFactory:
         return agent_cls(**kwargs)
 
 
+def match_agents(game: Game, factories: Iterable[Callable[..., Any]], agent_seed: int) -> list[Any]:
+    """Resolve the same per-seat agents in-process and in spawned workers."""
+    return [
+        factory(seed=agent_seed + seat, game=game)
+        if isinstance(factory, AgentFactory)
+        else call_seeded_factory(factory, agent_seed + seat)
+        for seat, factory in enumerate(factories)
+    ]
+
+
 class GameTask:
     """Describes a single game to run in parallel. Fully picklable."""
 
     def __init__(
         self,
         game_factory: Callable[[], Game],
-        agent_factories: List[Callable[[], Any]],
-        agent_labels: List[str],
+        agent_factories: list[Callable[..., Any]],
+        agent_labels: list[str],
         max_turns: int = 10_000,
         pimc_worlds: int = 1,
-        chance_seed: Optional[int] = 0,
-        determinization_seed: Optional[int] = None,
-        game_seed: Optional[int] = None,
+        chance_seed: int | None = 0,
+        determinization_seed: int | None = None,
+        game_seed: int | None = None,
         strict: bool = True,
         strict_reproducible: bool = True,
     ) -> None:
@@ -148,16 +164,10 @@ def _run_single_game(task: GameTask) -> MatchResult:
     """
     from experiments.match_runner import run_match
 
-    if isinstance(task.game_factory, GameFactory):
-        game = task.game_factory(seed=task.game_seed)
-    else:
-        game = task.game_factory()
-    raw_agents = []
-    for seat, factory in enumerate(task.agent_factories):
-        try:
-            raw_agents.append(factory((task.game_seed or 0) + seat))
-        except TypeError:
-            raw_agents.append(factory())
+    game = call_seeded_factory(task.game_factory, task.game_seed)
+    raw_agents = match_agents(
+        game, task.agent_factories, derive_seed(task.game_seed or 0, "agents:v2")
+    )
     result = run_match(
         game,
         raw_agents,
@@ -182,14 +192,14 @@ class ParallelGameRunner:
 
     def __init__(
         self,
-        num_workers: Optional[int] = None,
+        num_workers: int | None = None,
         maxtasksperchild: int = 500,
     ) -> None:
         cpus = os.cpu_count() or 1
         self.num_workers = min(num_workers or max(1, cpus - 1), cpus)
         self.maxtasksperchild = maxtasksperchild
 
-    def run_games(self, tasks: List[GameTask]) -> List[MatchResult]:
+    def run_games(self, tasks: list[GameTask]) -> list[MatchResult]:
         """Execute all tasks in parallel and return results."""
         if not tasks:
             return []
@@ -208,12 +218,12 @@ class ParallelGameRunner:
 
     def run_games_batched(
         self,
-        tasks: List[GameTask],
+        tasks: list[GameTask],
         batch_size: int = 50,
-        callback: Optional[Callable[[List[MatchResult]], None]] = None,
-    ) -> List[MatchResult]:
+        callback: Callable[[list[MatchResult]], None] | None = None,
+    ) -> list[MatchResult]:
         """Execute tasks in batches with optional progress callback."""
-        all_results: List[MatchResult] = []
+        all_results: list[MatchResult] = []
 
         for start in range(0, len(tasks), batch_size):
             batch = tasks[start : start + batch_size]

@@ -1,4 +1,4 @@
-"""Smoke tests for :mod:`engine.logging` (REFACTOR.md §10 - logging).
+"""Smoke tests for :mod:`engine.logging` (docs/archive/REFACTOR.md §10 - logging).
 
 These nail down two invariants:
 

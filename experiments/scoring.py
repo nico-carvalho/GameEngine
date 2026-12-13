@@ -14,6 +14,7 @@ framework easier to extend for new games, agents, and promotion workflows.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict, replace
 
 from experiments.scoring_agents import keyed_agent_factory
 from experiments.scoring_runner import score_agent_factories as _run_score_agent_factories
@@ -53,6 +54,7 @@ def score_agent_keys(
     opening_suite: str | None = None,
     opening_limit: int | None = None,
     games_per_opponent: int | None = None,
+    alphabeta_time_limit_sec: float | None = None,
 ) -> Scorecard:
     """Score one registered candidate key against registered opponents."""
 
@@ -62,7 +64,11 @@ def score_agent_keys(
         opening_limit=opening_limit,
         games_per_opponent=games_per_opponent,
     )
-    profile = MATRIX_PROFILES[profile_name]
+    profile = replace(
+        MATRIX_PROFILES[profile_name], alphabeta_time_limit_sec=alphabeta_time_limit_sec
+    )
+    if pimc_worlds < 1 or max_turns < 1:
+        raise ValueError("pimc_worlds and max_turns must be positive")
     resolved_players = _resolve_num_players(game_key, num_players)
     requested_opponents = tuple(opponent_keys) if opponent_keys else suite.default_opponents
     opponents = () if resolved_players == 1 else requested_opponents
@@ -100,6 +106,8 @@ def score_agent_keys(
         max_p95_decision_ms=max_p95_decision_ms,
         ignored_opponent_keys=requested_opponents if resolved_players == 1 else (),
         integrity_metadata={
+            "requested_profile": asdict(profile),
+            "requested_num_players": num_players,
             "diagnostic_models_included": bool(diagnostic_models),
             "diagnostic_models": diagnostic_models,
             "promotion_eligible": promotion_eligible,

@@ -10,18 +10,23 @@ expose root values.
 
 from __future__ import annotations
 
-import copy
+import hashlib
+import inspect
 import json
 import math
 import random
-from dataclasses import asdict, dataclass, field
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field, replace
+from functools import partial
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, cast
 
 from agents.base import Agent
-from agents.determinization import DeterminizationWrapper, wrap_if_imperfect
+from agents.determinization import wrap_if_imperfect
+from agents.tree_search_agent import AlphaBetaAgent
 from algorithms.search_result import SearchResult
 from engine.game import Game, GameType
+from engine.seeds import derive_seed, resolve_seed
 
 
 @dataclass(frozen=True)
@@ -112,6 +117,8 @@ def generate_search_data(
     seat so agents with internal state do not leak across players.
     """
     cfg = config or SearchDataConfig()
+    master_seed = resolve_seed(cfg.seed)
+    cfg = replace(cfg, seed=master_seed)
     rng = random.Random(cfg.seed)
     path = Path(output_path) if output_path is not None else None
     if path is not None:
@@ -122,12 +129,42 @@ def generate_search_data(
     skipped = 0
     seen: set[str] = set()
     starts = _build_start_positions(game, cfg, rng)
+    episode_manifest: list[dict[str, Any]] = []
     teacher_integrity = _teacher_integrity_metadata(game, cfg)
 
     for start_index, start in enumerate(starts):
         state = start.build_state()
-        agents = [_build_agent(agent_factory, pid) for pid in range(game.num_players)]
-        agents = _prepare_teachers(game, agents, cfg.require_belief_for_imperfect)
+        chance_seed = derive_seed(master_seed, f"search-data.v2.chance.{start_index}")
+        agent_seeds = [
+            derive_seed(master_seed, f"search-data.v2.agent.{start_index}.{pid}")
+            for pid in range(game.num_players)
+        ]
+        wrapper_seed = derive_seed(master_seed, f"search-data.v2.worlds.{start_index}")
+        seed_streams = {
+            "chance": chance_seed,
+            "agents": agent_seeds,
+            "wrappers": [
+                derive_seed(wrapper_seed, f"seat.{pid}") for pid in range(game.num_players)
+            ],
+        }
+        episode_manifest.append(
+            {"start_key": start.key, **start.metadata, "seed_streams": seed_streams}
+        )
+        rng = random.Random(chance_seed)
+        agents = [
+            _build_agent(
+                agent_factory,
+                pid,
+                agent_seeds[pid],
+            )
+            for pid in range(game.num_players)
+        ]
+        for teacher in agents:
+            if isinstance(teacher, AlphaBetaAgent):
+                teacher.exact_root_scores = True
+        agents = _prepare_teachers(
+            game, agents, cfg.require_belief_for_imperfect, seed=wrapper_seed
+        )
         pending: list[_PendingExample] = []
         turns = int(start.metadata.get("plies", 0))
 
@@ -150,7 +187,8 @@ def generate_search_data(
                 break
 
             result = _last_search_result(agent)
-            selected_action = game.action_to_int(state, action)
+            encode = game.action_encoder(state)
+            selected_action = encode(action)
             target = _targets_from_result(
                 game,
                 state,
@@ -158,46 +196,53 @@ def generate_search_data(
                 legal_mask,
                 selected_action,
                 cfg.value_temperature,
+                encode=encode,
             )
             if target is None:
                 skipped += 1
             else:
-                example_key = _example_identity_key(
-                    game_name=game.name,
-                    player_id=player_id,
-                    observation=observation,
-                    legal_mask=legal_mask,
+                target["metadata"]["action_support"] = (
+                    {encode(a): score.support_count for a, score in result.action_scores.items()}
+                    if result is not None
+                    else {}
                 )
-                if cfg.dedupe and example_key in seen:
-                    skipped += 1
-                else:
-                    seen.add(example_key)
-                    pending.append(
-                        _PendingExample(
-                            player_id=player_id,
-                            turn=turns,
-                            observation=observation,
-                            legal_mask=legal_mask,
-                            policy_target=target["policy"],
-                            selected_action=selected_action,
-                            root_value=(result.root_value if result is not None else None),
-                            search_nodes=result.node_count if result is not None else 0,
-                            search_simulations=(
-                                result.simulation_count if result is not None else 0
+                pending.append(
+                    _PendingExample(
+                        player_id=player_id,
+                        turn=turns,
+                        observation=observation,
+                        legal_mask=legal_mask,
+                        policy_target=target["policy"],
+                        selected_action=selected_action,
+                        root_value=(result.root_value if result is not None else None),
+                        search_nodes=result.node_count if result is not None else 0,
+                        search_simulations=(result.simulation_count if result is not None else 0),
+                        search_elapsed_sec=(result.elapsed_sec if result is not None else 0.0),
+                        metadata={
+                            "rules_version": getattr(game, "rules_version", 1),
+                            "observation_version": getattr(game, "observation_version", 1),
+                            "action_codec_version": getattr(game, "action_codec_version", 1),
+                            "start_index": start_index,
+                            "start_key": start.key,
+                            "target_generation_version": 3,
+                            **(
+                                {"board_rules": game.board_rules}
+                                if hasattr(game, "board_rules")
+                                else {}
                             ),
-                            search_elapsed_sec=(result.elapsed_sec if result is not None else 0.0),
-                            metadata={
-                                "start_index": start_index,
-                                "start_key": start.key,
-                                **teacher_integrity,
-                                **start.metadata,
-                                **target["metadata"],
-                            },
-                            value_target=target["value"],
-                            action_values=target["action_values"],
-                            sample_weight=target["sample_weight"],
-                        )
+                            "value_temperature": cfg.value_temperature,
+                            "master_seed": cfg.seed,
+                            "seed_derivation": "search-data.v2",
+                            "seed_streams": seed_streams,
+                            **teacher_integrity,
+                            **start.metadata,
+                            **target["metadata"],
+                        },
+                        value_target=target["value"],
+                        action_values=target["action_values"],
+                        sample_weight=target["sample_weight"],
                     )
+                )
 
             game.apply_action(state, action)
             turns += 1
@@ -207,7 +252,25 @@ def generate_search_data(
             continue
 
         rewards = game.rewards(state)
+        terminal_reason = game.terminal_reason(state)
         for item in pending:
+            if item.value_target is None and terminal_reason in {
+                "max_turns_exceeded",
+                "max_game_length",
+            }:
+                skipped += 1
+                continue
+            if cfg.dedupe:
+                key = _example_identity_key(
+                    game_name=game.name,
+                    player_id=item.player_id,
+                    observation=item.observation,
+                    legal_mask=item.legal_mask,
+                )
+                if key in seen:
+                    skipped += 1
+                    continue
+                seen.add(key)
             example = SearchDataExample(
                 game=game.name,
                 teacher=agents[item.player_id].label,
@@ -226,7 +289,14 @@ def generate_search_data(
                 search_nodes=item.search_nodes,
                 search_simulations=item.search_simulations,
                 search_elapsed_sec=item.search_elapsed_sec,
-                metadata=item.metadata,
+                metadata={
+                    **item.metadata,
+                    "value_source": "search_bootstrap"
+                    if item.value_target is not None
+                    else "terminal",
+                    "terminal_reason": terminal_reason,
+                    "value_perspective": "root_player_utility",
+                },
                 action_values=item.action_values,
                 sample_weight=item.sample_weight,
             )
@@ -240,6 +310,22 @@ def generate_search_data(
         skipped_examples=skipped,
         output_path=str(path) if path is not None else None,
     )
+    if path is not None:
+        Path(f"{path}.generation.json").write_text(
+            json.dumps(
+                {
+                    "schema": "search-data-generation.v2",
+                    "dataset_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                    "game": game.name,
+                    "rules_version": getattr(game, "rules_version", 1),
+                    "config": asdict(cfg),
+                    "episodes": episode_manifest,
+                    "summary": asdict(summary),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
     return examples, summary
 
 
@@ -248,10 +334,13 @@ def _build_start_positions(
     cfg: SearchDataConfig,
     rng: random.Random,
 ) -> list[_StartPosition]:
+    master_seed = cfg.seed if cfg.seed is not None else rng.getrandbits(32)
     starts: list[_StartPosition] = []
 
     if cfg.opening_suite is not None:
-        if game.name != "4 in a Row":
+        from games.four_in_a_row.game import FourInARowGame
+
+        if not isinstance(game, FourInARowGame):
             raise ValueError("opening_suite is currently implemented for 4 in a Row only")
         from games.four_in_a_row.openings import get_opening_suite
 
@@ -264,7 +353,7 @@ def _build_start_positions(
             starts.append(
                 _StartPosition(
                     key=opening.key,
-                    build_state=lambda opening=opening: opening.build_state(game),
+                    build_state=partial(opening.build_state, game),
                     metadata={
                         "source": "opening_suite",
                         "opening_suite": cfg.opening_suite,
@@ -279,18 +368,22 @@ def _build_start_positions(
         if cfg.random_opening_max_plies < cfg.random_opening_min_plies:
             raise ValueError("random_opening_max_plies must be >= min plies")
         for idx in range(cfg.random_openings):
+            deal_seed = derive_seed(master_seed, f"search-data.v2.opening.{idx}")
             moves = _random_prefix_moves(
                 game,
                 rng,
+                deal_seed=deal_seed,
                 min_plies=cfg.random_opening_min_plies,
                 max_plies=cfg.random_opening_max_plies,
             )
             starts.append(
                 _StartPosition(
                     key=f"random_{idx:06d}",
-                    build_state=lambda moves=moves: _state_after_moves(game, moves),
+                    build_state=partial(_state_after_moves, game, moves, deal_seed),
                     metadata={
                         "source": "random_opening",
+                        "episode_seed": deal_seed,
+                        "opening_codec": "decision_id_or_chance_index.v1",
                         "opening": f"random_{idx:06d}",
                         "opening_moves": list(moves),
                         "plies": len(moves),
@@ -302,10 +395,14 @@ def _build_start_positions(
         return [
             _StartPosition(
                 key=f"game_{idx:06d}",
-                build_state=lambda: game.initial_state(),
+                build_state=partial(
+                    game.initial_state_for_seed,
+                    derive_seed(master_seed, f"search-data.v2.deal.{idx}"),
+                ),
                 metadata={
                     "source": "initial",
                     "game_index": idx,
+                    "episode_seed": derive_seed(master_seed, f"search-data.v2.deal.{idx}"),
                     "plies": 0,
                 },
             )
@@ -332,59 +429,83 @@ def _random_prefix_moves(
     game: Game,
     rng: random.Random,
     *,
+    deal_seed: int,
     min_plies: int,
     max_plies: int,
 ) -> tuple[Any, ...]:
     for _ in range(200):
-        state = game.initial_state()
+        state = game.initial_state_for_seed(deal_seed)
         moves: list[Any] = []
         target = rng.randint(max(0, min_plies), max(0, max_plies))
         while len(moves) < target and not game.is_terminal(state):
+            encoded: int | dict[str, int]
             if game.is_chance_node(state):
                 outcomes = game.chance_outcomes(state)
                 if not outcomes:
                     break
                 action = _sample_chance(rng, outcomes)
+                encoded = {
+                    "chance_index": next(i for i, (a, _) in enumerate(outcomes) if a == action)
+                }
             else:
                 legal = game.legal_actions(state)
                 if not legal:
                     break
                 action = rng.choice(legal)
+                encoded = game.action_to_int(state, action)
             game.apply_action(state, action)
-            moves.append(copy.deepcopy(action))
+            moves.append(encoded)
         if len(moves) >= min_plies and not game.is_terminal(state):
             return tuple(moves)
     return tuple()
 
 
-def _state_after_moves(game: Game, moves: tuple[Any, ...]) -> Any:
-    state = game.initial_state()
-    for action in moves:
-        game.apply_action(state, copy.deepcopy(action))
+def _state_after_moves(game: Game, moves: tuple[Any, ...], deal_seed: int) -> Any:
+    state = game.initial_state_for_seed(deal_seed)
+    for encoded in moves:
+        action = (
+            game.chance_outcomes(state)[encoded["chance_index"]][0]
+            if isinstance(encoded, dict)
+            else game.int_to_action(state, encoded)
+        )
+        game.apply_action(state, action)
     return state
 
 
-def _build_agent(agent_factory: Any, player_id: int) -> Agent:
+def _build_agent(agent_factory: Any, player_id: int, seed: int | None = None) -> Agent:
+    # Bind before calling so a constructor TypeError is never retried or hidden.
+    signature = inspect.signature(agent_factory)
     try:
-        agent = agent_factory(player_id)
+        signature.bind(player_id, seed=seed)
     except TypeError:
+        pass
+    else:
+        return cast(Agent, agent_factory(player_id, seed=seed))
+    try:
+        signature.bind(player_id)
+    except TypeError:
+        signature.bind()
         agent = agent_factory()
+    else:
+        agent = agent_factory(player_id)
     # Some tests use light duck-typed agents; keep the runtime error
     # explicit rather than failing later on an unrelated attribute.
     if not isinstance(agent, Agent) and not hasattr(agent, "select_action"):
         raise TypeError("agent_factory must return an Agent-like object")
-    return agent
+    return cast(Agent, agent)
 
 
 def _prepare_teachers(
     game: Game,
     agents: list[Agent],
     require_belief_for_imperfect: bool,
+    *,
+    seed: int | None = None,
 ) -> list[Agent]:
     if GameType.IMPERFECT_INFORMATION not in game.game_type:
         return agents
     safe_agents: list[Agent] = []
-    for agent in agents:
+    for pid, agent in enumerate(agents):
         if agent.handles_imperfect_information:
             safe_agents.append(agent)
             continue
@@ -395,7 +516,12 @@ def _prepare_teachers(
                 "Set require_belief_for_imperfect=False only for explicit "
                 "baseline experiments."
             )
-        wrapped = wrap_if_imperfect(agent, game, num_worlds=1)
+        wrapped = wrap_if_imperfect(
+            agent,
+            game,
+            num_worlds=1,
+            seed=derive_seed(seed, f"seat.{pid}") if seed is not None else None,
+        )
         if not wrapped.handles_imperfect_information:
             raise ValueError("Unable to wrap imperfect-information teacher safely")
         safe_agents.append(wrapped)
@@ -418,8 +544,6 @@ def _teacher_integrity_metadata(game: Game, cfg: SearchDataConfig) -> dict[str, 
 
 
 def _last_search_result(agent: Agent) -> SearchResult | None:
-    if isinstance(agent, DeterminizationWrapper):
-        return None
     stats = agent.last_search_stats()
     if stats is None:
         return None
@@ -434,7 +558,15 @@ def _targets_from_result(
     legal_mask: list[int],
     selected_action: int | None,
     temperature: float,
+    *,
+    encode: Callable[[Any], int] | None = None,
 ) -> dict[str, Any] | None:
+    if result is not None and result.metadata.get("root_scores_complete") is False:
+        return None
+    if result is not None and any(
+        score.bound in {"lower", "upper"} for score in result.action_scores.values()
+    ):
+        return None
     size = len(legal_mask)
     policy = [0.0] * size
     if not any(legal_mask):
@@ -458,8 +590,10 @@ def _targets_from_result(
     legal_scores = []
     action_values: list[float | None] = [None] * size
     has_visits = any(score.visits > 0 for score in result.action_scores.values())
+    if encode is None:
+        encode = game.action_encoder(state)
     for action, score in result.action_scores.items():
-        action_id = game.action_to_int(state, action)
+        action_id = encode(action)
         if action_id >= size or legal_mask[action_id] != 1:
             continue
         if score.value is not None and math.isfinite(float(score.value)):
@@ -490,14 +624,16 @@ def _targets_from_result(
     if has_visits:
         total = sum(max(0.0, score) for _, score in legal_scores)
         if total > 0.0:
-            for action_id, score in legal_scores:
-                policy[action_id] = max(0.0, score) / total
+            for action_id, visits in legal_scores:
+                policy[action_id] = max(0.0, visits) / total
             return {
                 "policy": policy,
                 "value": _root_training_value(result),
                 "action_values": action_values,
                 "metadata": {
-                    "target_source": "visits",
+                    "target_source": result.metadata.get("policy_semantics", "visits")
+                    if result.metadata.get("algo") == "pimc"
+                    else "visits",
                     "tags": _state_tags(game, state, action_values),
                 },
                 "sample_weight": _sample_weight_for_state(game, state, action_values),
@@ -640,7 +776,7 @@ def read_search_data(path: str | Path) -> list[SearchDataExample]:
     """Load examples written by :func:`generate_search_data`."""
     examples: list[SearchDataExample] = []
     with Path(path).open("r", encoding="utf-8") as f:
-        for line in f:
+        for row_number, line in enumerate(f, 1):
             if not line.strip():
                 continue
             raw = json.loads(line)
@@ -648,5 +784,12 @@ def read_search_data(path: str | Path) -> list[SearchDataExample]:
                 raw["sample_weight"] = 1.0
             if "action_values" not in raw:
                 raw["action_values"] = None
-            examples.append(SearchDataExample(**raw))
+            example = SearchDataExample(**raw)
+            from rl.target_validation import validate_example
+
+            try:
+                validate_example(example)
+            except ValueError as exc:
+                raise ValueError(f"{path} row {row_number}: {exc}") from exc
+            examples.append(example)
     return examples

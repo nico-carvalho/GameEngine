@@ -11,7 +11,7 @@ higher values being better. Range ``[-1, 1]`` is conventional.
 Supports:
 
 * Pure minimax (no pruning)
-* Alpha-Beta pruning + Star1 pruning at chance nodes
+* Alpha-Beta pruning with full-window chance children
 * Configurable search depth
 * Optional move ordering for better pruning
 * Multi-player games via max^n algorithm
@@ -23,7 +23,7 @@ Internal design
 Every internal function previously threaded ``game, eval_fn,
 move_ordering, sampling`` as four separate positional args, plus two
 ``lambda g, s, d, rp, ef: _inner(...)`` wrappers that had to close over
-``sampling`` and ``move_ordering`` (see ``REFACTOR.md`` M-B / N6). That
+``sampling`` and ``move_ordering`` (see ``docs/archive/REFACTOR.md`` M-B / N6). That
 "viral parameter" pattern doubled the signature noise of every recursive
 call and made it very easy to drop a new parameter at one call site.
 
@@ -39,14 +39,10 @@ from __future__ import annotations
 
 import random
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
-from algorithms.constants import (
-    HEURISTIC_VALUE_MAX,
-    HEURISTIC_VALUE_MIN,
-    STAR1_PROB_EPS,
-)
 from algorithms.search_result import ActionScore, SearchResult
 from engine.action_policy import ActionPolicyMode, select_actions
 from engine.game import Game, GameType
@@ -103,7 +99,7 @@ class ChanceSampling:
     def should_sample(self, depth: int) -> bool:
         """True when sparse subsampling should run at this remaining depth.
 
-        Renamed from ``sparse`` (REFACTOR.md N1): the old name read like
+        Renamed from ``sparse`` (docs/archive/REFACTOR.md N1): the old name read like
         a boolean property rather than a decision predicate, and was
         easy to confuse with "returns a sparse list". ``sparse`` is
         kept as a thin alias for backward compatibility.
@@ -115,7 +111,7 @@ class ChanceSampling:
     def subsample(self, outcomes: list[tuple[Any, float]]) -> list[tuple[Any, float]]:
         """Re-sample ``outcomes`` down to ``max_samples`` entries, re-weighted.
 
-        Renamed from ``sample`` (REFACTOR.md N2): the old name collided
+        Renamed from ``sample`` (docs/archive/REFACTOR.md N2): the old name collided
         with every other "draw one thing at random" API in the framework
         (``_sample_chance``, ``sample_determinization``) but this method
         does a *set-level* subsampling of the whole outcome list, so
@@ -191,7 +187,7 @@ class SearchContext:
 
     Grouping these four fields into one context object replaces the
     earlier pattern of passing them as parallel parameters to every
-    recursive helper — see REFACTOR.md M-B. ``game`` / ``eval_fn`` /
+    recursive helper — see docs/archive/REFACTOR.md M-B. ``game`` / ``eval_fn`` /
     ``move_ordering`` / ``sampling`` do not change during a single
     ``alphabeta_search`` invocation, so they belong on the context, not
     in every signature.
@@ -219,6 +215,7 @@ class SearchContext:
     control: _SearchControl | None = None
     action_policy_mode: str = ActionPolicyMode.RULES
     maxn_beam_width: int = 0
+    evaluator_symmetry_invariant: bool = False
 
     @classmethod
     def build(
@@ -239,18 +236,20 @@ class SearchContext:
         to repeat the same three lines of ``foo or _wrap_heuristic(...)``
         boilerplate.
         """
+        resolved_evaluator = evaluator or _wrap_heuristic(game)
         return cls(
             game=game,
-            eval_fn=evaluator or _wrap_heuristic(game),
+            eval_fn=resolved_evaluator,
             move_ordering=move_ordering or game.move_ordering,
             sampling=sampling,
             counter=counter,
             control=control,
             action_policy_mode=action_policy_mode,
+            evaluator_symmetry_invariant=bool(
+                getattr(resolved_evaluator, "symmetry_invariant", False)
+            ),
             maxn_beam_width=(
-                game.recommended_maxn_beam_width()
-                if maxn_beam_width is None
-                else maxn_beam_width
+                game.recommended_maxn_beam_width() if maxn_beam_width is None else maxn_beam_width
             ),
         )
 
@@ -303,6 +302,10 @@ def _wrap_heuristic(game: Game) -> Evaluator:
     def wrapper(g: Game, state: Any, player_id: int) -> float:
         return g.heuristic_fast(state, player_id)
 
+    native = game.heuristic_fast
+    if getattr(native, "__func__", None) is Game.heuristic_fast:
+        native = game.heuristic
+    wrapper.symmetry_invariant = bool(getattr(native, "symmetry_invariant", False))  # type: ignore[attr-defined]
     return wrapper
 
 
@@ -323,10 +326,25 @@ def _tt_key(
     control = ctx.control
     if control is None or not control.cache_enabled or depth <= 0:
         return None
-    state_key = ctx.game.state_key(state)
+    state_key = (
+        ctx.game.state_key(state)
+        if ctx.evaluator_symmetry_invariant
+        else ctx.game.tree_reuse_key(state)
+    )
     if state_key is None:
         return None
     return (state_key, depth, root_player, node_kind)
+
+
+def _tt_action(ctx: SearchContext, state: Any, action: Any, *, store: bool = False) -> Any:
+    if not ctx.evaluator_symmetry_invariant:
+        return action
+    transform = (
+        ctx.game.transposition_action_to_canonical
+        if store
+        else ctx.game.transposition_action_from_canonical
+    )
+    return transform(state, action)
 
 
 def _tt_lookup(ctx: SearchContext, key: Any | None) -> _TTEntry | None:
@@ -404,10 +422,6 @@ def _expectimax_value(
     depth: int,
     root_player: int,
     inner_fn: Callable[[SearchContext, Any, int, int], float],
-    alpha: float | None = None,
-    beta: float | None = None,
-    v_min: float = HEURISTIC_VALUE_MIN,
-    v_max: float = HEURISTIC_VALUE_MAX,
 ) -> float:
     """Compute expected value over all chance outcomes.
 
@@ -426,45 +440,23 @@ def _expectimax_value(
     when ``sampling.max_samples > 0``, draws ``max_samples`` outcomes
     proportional to probability and re-weights them to 1/K each.
 
-    **Star1 pruning** (when *alpha* and *beta* are provided): after
-    evaluating each chance outcome, computes pessimistic / optimistic
-    bounds on the final expected value. If these bounds prove the
-    value cannot affect the parent's alpha-beta decision, the remaining
-    outcomes are skipped.
     """
     outcomes = _select_chance_outcomes(ctx, state, depth)
     if not outcomes:
         return 0.0
 
     next_depth = depth - 1
-    # Normalise Optional[float] alpha/beta to non-Optional floats at this
-    # boundary (T1 in REFACTOR.md). Callers that don't want Star1 pruning
-    # pass both as None; we collapse to two sentinel bounds that never
-    # trigger the pruning branches. This removes the `# type: ignore[operator]`
-    # comparisons below at zero runtime cost.
-    use_star1 = alpha is not None and beta is not None
-    alpha_f: float = alpha if alpha is not None else float("-inf")
-    beta_f: float = beta if beta is not None else float("inf")
     evaluated_sum = 0.0
-    remaining_prob = sum(p for _, p in outcomes)
     game = ctx.game
 
     for action, prob in outcomes:
         undo = game.apply_action(state, action)
-        value = inner_fn(ctx, state, next_depth, root_player)
-        game.undo_action(state, undo)
+        try:
+            value = inner_fn(ctx, state, next_depth, root_player)
+        finally:
+            game.undo_action(state, undo)
 
         evaluated_sum += prob * value
-        remaining_prob -= prob
-
-        if use_star1 and remaining_prob > STAR1_PROB_EPS:
-            optimistic = evaluated_sum + remaining_prob * v_max
-            if optimistic <= alpha_f:
-                return optimistic
-            pessimistic = evaluated_sum + remaining_prob * v_min
-            if pessimistic >= beta_f:
-                return pessimistic
-
     return evaluated_sum
 
 
@@ -508,8 +500,10 @@ def minimax_search(
 
     for action in actions:
         undo = game.apply_action(state, action)
-        value = _unpruned_root_child_value(ctx, state, depth - 1, player_id)
-        game.undo_action(state, undo)
+        try:
+            value = _unpruned_root_child_value(ctx, state, depth - 1, player_id)
+        finally:
+            game.undo_action(state, undo)
         value = _action_adjusted_value(ctx, state, player_id, action, value)
 
         if value > best_value:
@@ -543,6 +537,17 @@ def minimax_root_scores(
         action_policy_mode=action_policy_mode,
     )
     player_id = game.current_player(state)
+    if game.is_terminal(state):
+        return SearchResult(
+            None,
+            root_value=game.terminal_utility(state, player_id),
+            metadata={
+                "terminal": True,
+                "value_domain": "utility",
+                "root_scores_complete": True,
+                "completed_depth": 0,
+            },
+        )
 
     best_action = None
     best_value = float("-inf")
@@ -557,11 +562,13 @@ def minimax_root_scores(
     actions = selection.actions
     for action in actions:
         undo = game.apply_action(state, action)
-        value = _unpruned_root_child_value(ctx, state, depth - 1, player_id)
-        game.undo_action(state, undo)
+        try:
+            value = _unpruned_root_child_value(ctx, state, depth - 1, player_id)
+        finally:
+            game.undo_action(state, undo)
         value = _action_adjusted_value(ctx, state, player_id, action, value)
 
-        action_scores[action] = ActionScore(action=action, value=value)
+        action_scores[action] = ActionScore(action=action, value=value, bound="exact")
         if value > best_value:
             best_value = value
             best_action = action
@@ -629,14 +636,16 @@ def alphabeta_search(
 
     for action in actions:
         undo = game.apply_action(state, action)
-        if game.num_players == 1:
-            value = _single_player_value(ctx, state, depth - 1, player_id)
-        elif game.num_players == 2 and GameType.ZERO_SUM in game.game_type:
-            value = _alphabeta_value(ctx, state, depth - 1, alpha, beta, player_id)
-        else:
-            values = _maxn(ctx, state, depth - 1)
-            value = values.get(player_id, 0.0)
-        game.undo_action(state, undo)
+        try:
+            if game.num_players == 1:
+                value = _single_player_value(ctx, state, depth - 1, player_id)
+            elif game.num_players == 2 and GameType.ZERO_SUM in game.game_type:
+                value = _alphabeta_value(ctx, state, depth - 1, alpha, beta, player_id)
+            else:
+                values = _maxn(ctx, state, depth - 1)
+                value = values.get(player_id, 0.0)
+        finally:
+            game.undo_action(state, undo)
         value = _action_adjusted_value(ctx, state, player_id, action, value)
 
         if value > alpha:
@@ -657,6 +666,7 @@ def alphabeta_root_scores(
     use_transposition_table: bool = False,
     action_policy_mode: str = ActionPolicyMode.RULES,
     maxn_beam_width: int | None = None,
+    exact_root_scores: bool = True,
 ) -> SearchResult:
     """Run alpha-beta and return a value for every legal root action."""
     t0 = time.perf_counter()
@@ -677,6 +687,19 @@ def alphabeta_root_scores(
     )
     player_id = game.current_player(state)
 
+    if game.is_terminal(state):
+        return SearchResult(
+            chosen_action=None,
+            root_value=game.terminal_utility(state, player_id),
+            metadata={
+                "terminal": True,
+                "value_domain": "utility",
+                "root_scores_complete": True,
+                "completed_depth": 0,
+                "timed_out": False,
+            },
+        )
+
     best_action = None
     alpha = float("-inf")
     beta = float("inf")
@@ -691,24 +714,57 @@ def alphabeta_root_scores(
     )
     actions = selection.actions
     actions = ctx.move_ordering(game, state, actions)
+    action_context = (
+        game.action_heuristic_context(state, player_id, actions) if game.num_players == 1 else None
+    )
 
     try:
         for action in actions:
             control.check_deadline()
             undo = game.apply_action(state, action)
+            adjusted_value = None
             try:
                 if game.num_players == 1:
                     value = _single_player_value(ctx, state, depth - 1, player_id)
+                    adjusted_value = game.action_heuristic_from_context(
+                        state,
+                        player_id,
+                        action,
+                        value,
+                        action_context,
+                    )
                 elif game.num_players == 2 and GameType.ZERO_SUM in game.game_type:
-                    value = _alphabeta_value(ctx, state, depth - 1, alpha, beta, player_id)
+                    value = _alphabeta_value(
+                        ctx,
+                        state,
+                        depth - 1,
+                        float("-inf") if exact_root_scores else alpha,
+                        beta,
+                        player_id,
+                    )
                 else:
                     values = _maxn(ctx, state, depth - 1)
                     value = values.get(player_id, 0.0)
             finally:
                 game.undo_action(state, undo)
-            value = _action_adjusted_value(ctx, state, player_id, action, value)
+            value = (
+                adjusted_value
+                if adjusted_value is not None
+                else _action_adjusted_value(ctx, state, player_id, action, value)
+            )
 
-            action_scores[action] = ActionScore(action=action, value=value)
+            action_scores[action] = ActionScore(
+                action=action,
+                value=value,
+                bound=(
+                    "upper"
+                    if not exact_root_scores
+                    and game.num_players == 2
+                    and GameType.ZERO_SUM in game.game_type
+                    and value <= alpha
+                    else "exact"
+                ),
+            )
             if value > alpha:
                 alpha = value
                 best_value = value
@@ -733,7 +789,7 @@ def alphabeta_root_scores(
         action_scores=action_scores,
         elapsed_sec=elapsed,
         node_count=counter.nodes + 1,
-        root_value=best_value if best_action is not None else None,
+        root_value=best_value if action_scores else None,
         metadata={
             "depth": depth,
             "algo": algo,
@@ -741,6 +797,13 @@ def alphabeta_root_scores(
             "maxn_beam_width": ctx.maxn_beam_width,
             "value_domain": "utility",
             "timed_out": control.timed_out,
+            "completed_depth": 0 if control.timed_out else depth,
+            "root_scores_complete": len(action_scores) == len(game.legal_actions(state)),
+            "selected_root_scores_complete": len(action_scores) == len(actions),
+            "legal_root_count": len(game.legal_actions(state)),
+            "exact_root_scores": exact_root_scores,
+            "chance_outcome_mode": "exact" if sampling is None else sampling.outcome_mode,
+            "chance_sample_limit": None if sampling is None else sampling.max_samples,
             "tt_hits": control.tt_hits,
             "tt_stores": control.tt_stores,
             **selection.metadata,
@@ -759,6 +822,7 @@ def alphabeta_iterative_deepening(
     use_transposition_table: bool = True,
     action_policy_mode: str = ActionPolicyMode.RULES,
     maxn_beam_width: int | None = None,
+    exact_root_scores: bool = True,
 ) -> SearchResult:
     """Run depth 1..N and return the deepest fully useful root result.
 
@@ -770,6 +834,7 @@ def alphabeta_iterative_deepening(
     t0 = time.perf_counter()
     deadline = (t0 + time_limit_sec) if time_limit_sec is not None else None
     best: SearchResult | None = None
+    timed_out = False
     total_nodes = 0
     total_hits = 0
     total_stores = 0
@@ -777,6 +842,7 @@ def alphabeta_iterative_deepening(
     for depth in range(1, max_depth + 1):
         remaining = None if deadline is None else max(0.0, deadline - time.perf_counter())
         if remaining is not None and remaining <= 0.0:
+            timed_out = True
             break
         result = alphabeta_root_scores(
             game,
@@ -789,6 +855,7 @@ def alphabeta_iterative_deepening(
             use_transposition_table=use_transposition_table,
             action_policy_mode=action_policy_mode,
             maxn_beam_width=maxn_beam_width,
+            exact_root_scores=exact_root_scores,
         )
         total_nodes += result.node_count
         total_hits += int(result.metadata.get("tt_hits", 0))
@@ -798,6 +865,7 @@ def alphabeta_iterative_deepening(
         ):
             best = result
         if result.metadata.get("timed_out"):
+            timed_out = True
             break
 
     if best is None:
@@ -808,10 +876,11 @@ def alphabeta_iterative_deepening(
             evaluator=evaluator,
             move_ordering=move_ordering,
             sampling=sampling,
-            time_limit_sec=0.001 if time_limit_sec is not None else None,
+            time_limit_sec=0.0 if time_limit_sec is not None else None,
             use_transposition_table=use_transposition_table,
             action_policy_mode=action_policy_mode,
             maxn_beam_width=maxn_beam_width,
+            exact_root_scores=exact_root_scores,
         )
 
     metadata = dict(best.metadata)
@@ -819,7 +888,8 @@ def alphabeta_iterative_deepening(
         {
             "algo": "alphabeta_iterative",
             "max_depth": max_depth,
-            "completed_depth": metadata.get("depth", 0),
+            "completed_depth": metadata.get("completed_depth", 0),
+            "timed_out": timed_out or metadata.get("timed_out", False),
             "total_node_count": total_nodes or best.node_count,
             "tt_hits": total_hits,
             "tt_stores": total_stores,
@@ -887,11 +957,25 @@ def _single_player_value(
     actions = ctx.move_ordering(game, state, actions)
 
     best_value = float("-inf")
+    action_context = game.action_heuristic_context(state, player_id, actions)
     for action in actions:
         undo = game.apply_action(state, action)
-        value = _single_player_value(ctx, state, depth - 1, player_id)
-        game.undo_action(state, undo)
-        value = _action_adjusted_value(ctx, state, player_id, action, value)
+        try:
+            value = _single_player_value(ctx, state, depth - 1, player_id)
+            adjusted_value = game.action_heuristic_from_context(
+                state,
+                player_id,
+                action,
+                value,
+                action_context,
+            )
+        finally:
+            game.undo_action(state, undo)
+        value = (
+            adjusted_value
+            if adjusted_value is not None
+            else _action_adjusted_value(ctx, state, player_id, action, value)
+        )
         if value > best_value:
             best_value = value
 
@@ -931,8 +1015,10 @@ def _minimax(
             mode=ctx.action_policy_mode,
         ).actions:
             undo = game.apply_action(state, action)
-            best = max(best, _minimax(ctx, state, depth - 1, root_player))
-            game.undo_action(state, undo)
+            try:
+                best = max(best, _minimax(ctx, state, depth - 1, root_player))
+            finally:
+                game.undo_action(state, undo)
         return best
     else:
         best = float("inf")
@@ -943,8 +1029,10 @@ def _minimax(
             mode=ctx.action_policy_mode,
         ).actions:
             undo = game.apply_action(state, action)
-            best = min(best, _minimax(ctx, state, depth - 1, root_player))
-            game.undo_action(state, undo)
+            try:
+                best = min(best, _minimax(ctx, state, depth - 1, root_player))
+            finally:
+                game.undo_action(state, undo)
         return best
 
 
@@ -1009,12 +1097,9 @@ def _alphabeta_max(
         _tt_store(ctx, key, value)
         return value
     if game.is_chance_node(state):
-        # Star1 pruning needs ``alpha`` / ``beta`` visible inside the
-        # inner callback; a small closure is the cleanest way to keep
-        # them in scope without promoting them to ctx fields (they
-        # mutate along this path but not for sibling subtrees).
+
         def _inner(c: SearchContext, s: Any, d: int, rp: int) -> float:
-            return _alphabeta_value(c, s, d, alpha, beta, rp)
+            return _alphabeta_value(c, s, d, float("-inf"), float("inf"), rp)
 
         value = _expectimax_value(
             ctx,
@@ -1022,8 +1107,6 @@ def _alphabeta_max(
             depth,
             root_player,
             _inner,
-            alpha=alpha,
-            beta=beta,
         )
         return value
 
@@ -1038,7 +1121,7 @@ def _alphabeta_max(
         return value
     actions = ctx.move_ordering(game, state, actions)
     cached_action = (
-        game.transposition_action_from_canonical(state, cached.best_action)
+        _tt_action(ctx, state, cached.best_action)
         if cached is not None and cached.best_action is not None
         else None
     )
@@ -1048,10 +1131,10 @@ def _alphabeta_max(
     best_action = None
     for action in actions:
         undo = game.apply_action(state, action)
-        child_value = _alphabeta_value(
-            ctx, state, depth - 1, alpha, beta, root_player
-        )
-        game.undo_action(state, undo)
+        try:
+            child_value = _alphabeta_value(ctx, state, depth - 1, alpha, beta, root_player)
+        finally:
+            game.undo_action(state, undo)
         if child_value > value:
             value = child_value
             best_action = action
@@ -1062,7 +1145,7 @@ def _alphabeta_max(
                 value,
                 bound="lower",
                 best_action=(
-                    game.transposition_action_to_canonical(state, best_action)
+                    _tt_action(ctx, state, best_action, store=True)
                     if best_action is not None
                     else None
                 ),
@@ -1076,9 +1159,7 @@ def _alphabeta_max(
         value,
         bound=bound,
         best_action=(
-            game.transposition_action_to_canonical(state, best_action)
-            if best_action is not None
-            else None
+            _tt_action(ctx, state, best_action, store=True) if best_action is not None else None
         ),
     )
     return value
@@ -1118,7 +1199,7 @@ def _alphabeta_min(
     if game.is_chance_node(state):
 
         def _inner(c: SearchContext, s: Any, d: int, rp: int) -> float:
-            return _alphabeta_value(c, s, d, alpha, beta, rp)
+            return _alphabeta_value(c, s, d, float("-inf"), float("inf"), rp)
 
         value = _expectimax_value(
             ctx,
@@ -1126,8 +1207,6 @@ def _alphabeta_min(
             depth,
             root_player,
             _inner,
-            alpha=alpha,
-            beta=beta,
         )
         return value
 
@@ -1142,7 +1221,7 @@ def _alphabeta_min(
         return value
     actions = ctx.move_ordering(game, state, actions)
     cached_action = (
-        game.transposition_action_from_canonical(state, cached.best_action)
+        _tt_action(ctx, state, cached.best_action)
         if cached is not None and cached.best_action is not None
         else None
     )
@@ -1152,10 +1231,10 @@ def _alphabeta_min(
     best_action = None
     for action in actions:
         undo = game.apply_action(state, action)
-        child_value = _alphabeta_value(
-            ctx, state, depth - 1, alpha, beta, root_player
-        )
-        game.undo_action(state, undo)
+        try:
+            child_value = _alphabeta_value(ctx, state, depth - 1, alpha, beta, root_player)
+        finally:
+            game.undo_action(state, undo)
         if child_value < value:
             value = child_value
             best_action = action
@@ -1166,7 +1245,7 @@ def _alphabeta_min(
                 value,
                 bound="upper",
                 best_action=(
-                    game.transposition_action_to_canonical(state, best_action)
+                    _tt_action(ctx, state, best_action, store=True)
                     if best_action is not None
                     else None
                 ),
@@ -1180,9 +1259,7 @@ def _alphabeta_min(
         value,
         bound=bound,
         best_action=(
-            game.transposition_action_to_canonical(state, best_action)
-            if best_action is not None
-            else None
+            _tt_action(ctx, state, best_action, store=True) if best_action is not None else None
         ),
     )
     return value
@@ -1212,8 +1289,10 @@ def _maxn(
         expected: dict[int, float] = {p: 0.0 for p in range(game.num_players)}
         for action, prob in outcomes:
             undo = game.apply_action(state, action)
-            child_vals = _maxn(ctx, state, depth - 1)
-            game.undo_action(state, undo)
+            try:
+                child_vals = _maxn(ctx, state, depth - 1)
+            finally:
+                game.undo_action(state, undo)
             for p in expected:
                 expected[p] += prob * child_vals.get(p, 0.0)
         return expected
@@ -1227,7 +1306,6 @@ def _maxn(
     ).actions
     if not actions:
         return {p: ctx.eval_fn(game, state, p) for p in range(game.num_players)}
-    actions = game.equivalent_search_actions(state, current, actions)
     actions = ctx.move_ordering(game, state, actions)
 
     if ctx.maxn_beam_width > 0 and len(actions) > ctx.maxn_beam_width:
@@ -1237,8 +1315,10 @@ def _maxn(
 
     for action in actions:
         undo = game.apply_action(state, action)
-        values = _maxn(ctx, state, depth - 1)
-        game.undo_action(state, undo)
+        try:
+            values = _maxn(ctx, state, depth - 1)
+        finally:
+            game.undo_action(state, undo)
         current_value = _action_adjusted_value(
             ctx,
             state,

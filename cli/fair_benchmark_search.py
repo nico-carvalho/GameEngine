@@ -168,6 +168,8 @@ def main() -> None:
             if ":" not in raw_pair:
                 parser.error(f"invalid pair {raw_pair!r}; expected model_a:model_b")
             left, right = raw_pair.split(":", 1)
+            if left == right:
+                parser.error(f"paired comparisons require two distinct model keys: {raw_pair}")
             if left not in valid_pair_keys:
                 parser.error(f"unknown model key in pair: {left}")
             if right not in valid_pair_keys:

@@ -9,8 +9,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
-from collections import Counter
-from typing import Dict, List
+from collections.abc import Callable
 
 from agents.base import Agent
 from agents.defaults import TOURNAMENT, create_agent
@@ -23,29 +22,12 @@ from cli.argparse_common import (
     add_seed_arg,
     configure_from_args,
 )
+from cli.argparse_common import (
+    agent_labels_for_slots as tournament_labels_for_slots,
+)
+from engine.seeds import resolve_seed
 from experiments.tournament import Tournament
 from games.registry import get_game_spec, make_game
-
-
-def tournament_labels_for_slots(agent_names: List[str]) -> List[str]:
-    """Assign a unique Elo/display label to each CLI slot.
-
-    Duplicate agent types (e.g. ``--agents heuristic heuristic``) would
-    otherwise collapse into one entry in ``dict[str, Agent]`` and the 2p
-    permutation generator would return zero matchups.
-    """
-    counts = Counter(n.lower() for n in agent_names)
-    per_type: Dict[str, int] = {}
-    labels: List[str] = []
-    for name in agent_names:
-        key = name.lower()
-        base = create_agent(name, profile=TOURNAMENT).label
-        if counts[key] > 1:
-            per_type[key] = per_type.get(key, 0) + 1
-            labels.append(f"{base} #{per_type[key]}")
-        else:
-            labels.append(base)
-    return labels
 
 
 def main() -> None:
@@ -83,6 +65,8 @@ def main() -> None:
     add_logging_args(parser)
     args = parser.parse_args()
     configure_from_args(args)
+    args.seed = resolve_seed(args.seed)
+    print(f"Master seed: {args.seed}")
 
     spec = get_game_spec(args.game)
     num_players = spec.default_players if args.num_players is None else args.num_players
@@ -93,8 +77,8 @@ def main() -> None:
     game = make_game(args.game, num_players=num_players, seed=args.seed)
 
     slot_labels = tournament_labels_for_slots(args.agents)
-    agents: Dict[str, Agent] = {}
-    for name, lbl in zip(args.agents, slot_labels):
+    agents: dict[str, Agent] = {}
+    for name, lbl in zip(args.agents, slot_labels, strict=False):
         agents[lbl] = create_agent(name, game=game, label=lbl, profile=TOURNAMENT)
 
     print(f"\nTournament: {game.name}")
@@ -107,11 +91,11 @@ def main() -> None:
     from engine.parallel import GameFactory
 
     game_factory = GameFactory(args.game, num_players=num_players)
-    agent_fcts = {}
+    agent_fcts: dict[str, Callable[..., Agent]] = {}
 
-    for name, lbl in zip(args.agents, slot_labels):
+    for name, lbl in zip(args.agents, slot_labels, strict=False):
 
-        def factory(seed=None, agent_name=name, label=lbl):
+        def factory(seed: int | None = None, agent_name: str = name, label: str = lbl) -> Agent:
             return create_agent(
                 agent_name,
                 game=game,
@@ -126,7 +110,7 @@ def main() -> None:
         from engine.parallel import AgentFactory
 
         agent_fcts = {}
-        for name, lbl in zip(args.agents, slot_labels):
+        for name, lbl in zip(args.agents, slot_labels, strict=False):
             t = name.lower()
             if t == "mcts":
                 agent_fcts[lbl] = AgentFactory(

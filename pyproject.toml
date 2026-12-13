@@ -7,8 +7,7 @@ name = "odin-game-ai"
 version = "0.1.0"
 description = "A generic board game AI framework for experimentation with search, RL, and LLM agents"
 readme = "README.md"
-requires-python = ">=3.9"
-license = {text = "MIT"}
+requires-python = ">=3.11"
 
 dependencies = [
     "numpy>=1.21",
@@ -22,6 +21,8 @@ web = ["fastapi>=0.115", "uvicorn[standard]>=0.30"]
 dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",
+    "fastapi>=0.115",
+    "httpx2>=2.0.0",
     "mypy>=1.0",
     "ruff>=0.4.0",
     "hypothesis>=6.80",
@@ -42,6 +43,7 @@ odin-evaluate-rl = "cli.evaluate_rl:main"
 odin-score-rl-checkpoint = "cli.score_rl_checkpoint:main"
 odin-fair-benchmark-search = "cli.fair_benchmark_search:main"
 odin-profile-search-agents = "cli.profile_search_agents:main"
+odin-strategy = "cli.analyze_strategy:main"
 
 [tool.setuptools.packages.find]
 include = [
@@ -55,6 +57,7 @@ include = [
     "experiments*",
     "cli*",
     "interface*",
+    "strategy*",
 ]
 
 # ---------------------------------------------------------------------------
@@ -62,27 +65,15 @@ include = [
 # ---------------------------------------------------------------------------
 
 [tool.mypy]
-python_version = "3.9"
+python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true
 
-# Modules where we don't yet have full type coverage. Listed explicitly so
-# tightening later is a PR-sized change rather than a framework-wide break.
+# Optional SDKs may be absent in the base/dev environment. Owned code is checked.
 [[tool.mypy.overrides]]
-module = [
-    "rl.*",
-    "llm.*",
-    "visualization.*",
-    "interface.*",
-    "experiments.benchmark",
-    "experiments.logger",
-]
-ignore_errors = true
-
-[[tool.mypy.overrides]]
-module = "games.*.tiles"
-disallow_untyped_defs = false
+module = ["openai.*", "anthropic.*", "torch.*", "uvicorn.*"]
+ignore_missing_imports = true
 
 # ---------------------------------------------------------------------------
 # Linting / formatting
@@ -90,8 +81,8 @@ disallow_untyped_defs = false
 
 [tool.ruff]
 line-length = 100
-target-version = "py39"
-extend-exclude = ["experiments", "logs", "configs", "artifacts"]
+target-version = "py311"
+extend-exclude = ["logs", "configs", "artifacts"]
 
 [tool.ruff.lint]
 select = [
@@ -104,11 +95,11 @@ select = [
     "SIM", # simplify
 ]
 ignore = [
-    "E501",   # line length — enforced by formatter, not lint
-    "B008",   # function call in default arg — harmless & idiomatic for
+    "E501",   # line length â€” enforced by formatter, not lint
+    "B008",   # function call in default arg â€” harmless & idiomatic for
               # AgentProfile / argparse callables
-    "SIM108", # ternary vs if/else — stylistic
-    "SIM117", # merge nested with-statements — hurts readability
+    "SIM108", # ternary vs if/else â€” stylistic
+    "SIM117", # merge nested with-statements â€” hurts readability
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -123,7 +114,14 @@ line-ending = "lf"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = ["--basetemp=.pytest_tmp"]
+cache_dir = ".pytest_tmp/cache"
 filterwarnings = [
     "error::DeprecationWarning",
     # Silence known-safe 3rd-party deprecations here with an ``ignore`` entry.
 ]
+
+[tool.setuptools.package-data]
+interface = ["templates/*.html", "static/*.js", "static/components/*.js", "static/renderers/*.js", "static/style/*.css", "static/style/games/*.css"]
+engine = ["config_defaults/*/*/*.json"]
+rl = ["data/*.jsonl"]

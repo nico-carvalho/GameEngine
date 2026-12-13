@@ -23,6 +23,7 @@ class SolitaireView(GameViewAdapter):
     ) -> dict[str, Any]:
         return {
             "type": self.game_type,
+            "rules_variant": getattr(game, "rules_variant", "unknown"),
             "turn": state.turn,
             "current_player": 0,
             "viewer_pid": viewer_pid,

@@ -6,14 +6,16 @@ import argparse
 import json
 import math
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import mean
-from typing import Any, Iterable
+from typing import Any
 
 from rl.provenance import (
     file_sha256,
     load_dataset_provenance,
+    load_promotion_provenance,
     promotion_provenance_errors,
     provenance_path,
 )
@@ -55,6 +57,11 @@ def audit_dataset(
         require=require_provenance,
     )
     promotion_errors = promotion_provenance_errors(provenance)
+    if provenance is not None and not provenance_errors and not promotion_errors:
+        try:
+            load_promotion_provenance(path, purpose="dataset audit")
+        except ValueError as exc:
+            promotion_errors.append(str(exc))
     if require_provenance and (provenance_errors or promotion_errors):
         raise ValueError("; ".join(provenance_errors + promotion_errors))
 
@@ -96,9 +103,7 @@ def audit_dataset(
         "provenance_present": provenance is not None,
         "provenance_valid": provenance is not None and not provenance_errors,
         "promotion_ready": (
-            provenance is not None
-            and not provenance_errors
-            and not promotion_errors
+            provenance is not None and not provenance_errors and not promotion_errors
         ),
         "provenance_errors": provenance_errors,
         "provenance_promotion_errors": promotion_errors,

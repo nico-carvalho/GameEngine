@@ -140,7 +140,7 @@ def test_paired_benchmark_can_use_4ir_opening_suite():
         seed=7,
         max_turns=80,
         pimc_worlds=1,
-        games_per_pair=99,
+        games_per_pair=3,
         opening_suite="tactical",
         opening_limit=2,
         shared_pair_seeds=True,
@@ -150,8 +150,8 @@ def test_paired_benchmark_can_use_4ir_opening_suite():
     assert len(rows) == 1
     row = rows[0]
     assert row["opening_suite"] == "tactical"
-    assert row["base_games"] == 2
-    assert row["total_games"] == 4
+    assert row["base_games"] == 6
+    assert row["total_games"] == 12
     assert {game["opening"] for game in row["games"]} == {
         "take_horizontal_win",
         "block_horizontal_win",

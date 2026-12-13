@@ -19,7 +19,6 @@ from experiments.search_benchmarking import (
 from games.registry import get_game_keys
 from rl.learn.common.game_metrics import metric_profile_for_game
 
-
 DIAGNOSTIC_MODEL_KEYS = frozenset(DIAGNOSTIC_SEARCH_MODEL_KEYS) | {"rl_forced"}
 VALID_SCORE_MODEL_KEYS = frozenset(MATRIX_MODEL_KEYS) | frozenset(VALID_AGENT_KEYS)
 
@@ -97,8 +96,7 @@ def _validate_config(config: MetricMatrixConfig) -> None:
     diagnostics = sorted(set(config.models) & DIAGNOSTIC_MODEL_KEYS)
     if diagnostics and not config.include_diagnostics:
         raise ValueError(
-            "diagnostic model keys require --include-diagnostics: "
-            + ", ".join(diagnostics)
+            "diagnostic model keys require --include-diagnostics: " + ", ".join(diagnostics)
         )
     if config.max_turns < 1:
         raise ValueError("max_turns must be >= 1")

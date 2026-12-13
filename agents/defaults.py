@@ -32,8 +32,9 @@ in a tournament".
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any
 
 from agents.base import Agent
 from agents.belief_alphabeta_agent import BeliefAlphaBetaAgent
@@ -147,6 +148,7 @@ def make_heuristic(
     *,
     config_dir: str = "configs",
     action_policy_mode: str = ActionPolicyMode.GUARDED,
+    weights: dict[str, float] | None = None,
 ) -> HeuristicAgent:
     """Construct the default heuristic agent.
 
@@ -156,7 +158,9 @@ def make_heuristic(
     """
     if game is None:
         return HeuristicAgent(label=label or "Heuristic", action_policy_mode=action_policy_mode)
-    weights = load_best_heuristic_weights(game, config_dir=config_dir)
+    weights = (
+        weights if weights is not None else load_best_heuristic_weights(game, config_dir=config_dir)
+    )
     evaluator = (
         _weighted_heuristic_evaluator(_game_config_key(game), weights)
         if weights is not None
@@ -186,6 +190,7 @@ def _game_config_key(game: Game) -> str:
         "Kingdomino": "kingdomino",
         "Odin": "odin",
         "Solitaire": "solitaire",
+        "Checkers": "checkers",
     }
     key = by_name.get(game.name)
     if key is None:
@@ -196,29 +201,34 @@ def _game_config_key(game: Game) -> str:
 def _weighted_heuristic_evaluator(game_key: str, weights: dict[str, float]) -> Callable[..., float]:
     def evaluator(game: Game, state: Any, player_id: int) -> float:
         if game_key == "four_in_a_row":
-            from games.four_in_a_row.evaluation import evaluate
+            from games.four_in_a_row.evaluation import evaluate as evaluate_four_in_a_row
 
-            return evaluate(game, state, player_id, weights=weights)
+            return evaluate_four_in_a_row(game, state, player_id, weights=weights)
         if game_key == "schotten_totten":
-            from games.schotten_totten.evaluation import evaluate
+            from games.schotten_totten.evaluation import evaluate as evaluate_schotten_totten
 
-            return evaluate(game, state, player_id, weights=weights)
+            return evaluate_schotten_totten(game, state, player_id, weights=weights)
         if game_key == "kingdomino":
-            from games.kingdomino.evaluation import evaluate
+            from games.kingdomino.evaluation import evaluate as evaluate_kingdomino
 
-            return evaluate(game, state, player_id, weights=weights)
+            return evaluate_kingdomino(game, state, player_id, weights=weights)
         if game_key == "odin":
-            from games.odin.evaluation import evaluate
+            from games.odin.evaluation import evaluate as evaluate_odin
 
-            return evaluate(state, player_id, weights=weights)
+            return evaluate_odin(state, player_id, weights=weights)
         if game_key == "solitaire":
-            from games.solitaire.evaluation import evaluate
+            from games.solitaire.evaluation import evaluate as evaluate_solitaire
 
-            return evaluate(game, state, player_id, weights=weights)
+            return evaluate_solitaire(game, state, player_id, weights=weights)
+        if game_key == "checkers":
+            from games.checkers.evaluation import evaluate as evaluate_checkers
+
+            return evaluate_checkers(game, state, player_id, weights=weights)
         raise ValueError(f"No weighted heuristic evaluator for {game_key!r}")
 
     evaluator._heuristic_game_key = game_key  # type: ignore[attr-defined]
     evaluator._heuristic_weights = weights  # type: ignore[attr-defined]
+    evaluator.symmetry_invariant = game_key == "four_in_a_row"  # type: ignore[attr-defined]
     return evaluator
 
 
@@ -250,6 +260,8 @@ def _code_default_heuristic_weights(game_key: str) -> dict[str, float]:
         from games.odin.evaluation import DEFAULT_WEIGHTS
     elif game_key == "solitaire":
         from games.solitaire.evaluation import DEFAULT_WEIGHTS
+    elif game_key == "checkers":
+        from games.checkers.evaluation import DEFAULT_WEIGHTS
     else:
         raise ValueError(f"No default heuristic weights for {game_key!r}")
     return {str(key): float(value) for key, value in DEFAULT_WEIGHTS.items()}
@@ -277,6 +289,12 @@ def make_tuned_heuristic(
     )
 
 
+def _weight_registry_key(game: Game) -> str:
+    if getattr(game, "rules_variant", None) == "legacy_any_rank":
+        return "solitaire_legacy"
+    return _game_config_key(game)
+
+
 def load_tuned_heuristic_weights(
     game: Game | None,
     *,
@@ -285,12 +303,16 @@ def load_tuned_heuristic_weights(
     """Load preferred heuristic weights for ``game`` with code-default fallback."""
     if game is None:
         raise ValueError("tuned heuristic weights require a concrete game instance")
-    game_key = _game_config_key(game)
     registry = ConfigRegistry(base_dir=config_dir)
     try:
-        entry = registry.load_preferred(game_key, "heuristic")
+        entry = registry.load_preferred(
+            _weight_registry_key(game),
+            "heuristic",
+        )
     except FileNotFoundError:
-        return _code_default_heuristic_weights(game_key)
+        if config_dir != "configs":
+            raise
+        return _code_default_heuristic_weights(_game_config_key(game))
     return {str(key): float(value) for key, value in entry.params.items()}
 
 
@@ -302,11 +324,15 @@ def load_preferred_heuristic_weights(
     """Load promoted/latest weights for default heuristic agents if present."""
     if game is None:
         return None
-    game_key = _game_config_key(game)
     registry = ConfigRegistry(base_dir=config_dir)
     try:
-        entry = registry.load_preferred(game_key, "heuristic")
+        entry = registry.load_preferred(
+            _weight_registry_key(game),
+            "heuristic",
+        )
     except FileNotFoundError:
+        if config_dir != "configs":
+            raise
         return None
     return {str(key): float(value) for key, value in entry.params.items()}
 
@@ -319,11 +345,15 @@ def load_best_heuristic_weights(
     """Load promoted best heuristic weights for default heuristic agents."""
     if game is None:
         return None
-    game_key = _game_config_key(game)
     registry = ConfigRegistry(base_dir=config_dir)
     try:
-        entry = registry.load_best(game_key, "heuristic")
+        entry = registry.load_best(
+            _weight_registry_key(game),
+            "heuristic",
+        )
     except FileNotFoundError:
+        if config_dir != "configs":
+            raise
         return None
     return {str(key): float(value) for key, value in entry.params.items()}
 
@@ -414,9 +444,7 @@ def make_mcts_trunc_8_fast(
     """Construct the single optimized MCTS variant exposed publicly."""
     return MCTSAgent(
         iterations=iterations if iterations is not None else profile.mcts_iterations,
-        time_limit_sec=(
-            FAST_SEARCH_TIME_LIMIT_SEC if time_limit_sec is None else time_limit_sec
-        ),
+        time_limit_sec=(FAST_SEARCH_TIME_LIMIT_SEC if time_limit_sec is None else time_limit_sec),
         rollout_truncation_depth=8,
         reuse_tree=True,
         adaptive_stopping=True,
@@ -437,9 +465,7 @@ def make_is_puct_fast(
     budget = iterations if iterations is not None else min(profile.mcts_iterations, 50)
     return InformationSetPUCTAgent(
         iterations=budget,
-        time_limit_sec=(
-            FAST_SEARCH_TIME_LIMIT_SEC if time_limit_sec is None else time_limit_sec
-        ),
+        time_limit_sec=(FAST_SEARCH_TIME_LIMIT_SEC if time_limit_sec is None else time_limit_sec),
         rollout_truncation_depth=8,
         adaptive_stopping=True,
         label=label or "Optimised IS-PUCT (IS-PUCT-Fast)",
@@ -535,7 +561,7 @@ VALID_AGENT_KEYS = model_keys(category="framework")
 
 
 #: Factory signature: ``(profile, game, label, seed) -> Agent``.
-_AgentBuilder = Callable[[AgentProfile, Optional[Game], Optional[str], Optional[int]], Agent]
+_AgentBuilder = Callable[[AgentProfile, Game | None, str | None, int | None], Agent]
 
 
 _BUILDERS: dict[str, _AgentBuilder] = {

@@ -110,18 +110,22 @@ class TestAgentIntegration:
 
     def test_random(self):
         from agents.random_agent import RandomAgent
+
         self._check_agent(RandomAgent(seed=1))
 
     def test_heuristic(self):
         from agents.heuristic_agent import HeuristicAgent
+
         self._check_agent(HeuristicAgent())
 
     def test_alphabeta(self):
         from agents.tree_search_agent import AlphaBetaAgent
+
         self._check_agent(AlphaBetaAgent(depth=4))
 
     def test_mcts(self):
         from agents.mcts_agent import MCTSAgent
+
         self._check_agent(MCTSAgent(iterations=30, seed=1, reuse_tree=True))
 
 

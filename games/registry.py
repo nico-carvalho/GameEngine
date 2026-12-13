@@ -14,8 +14,9 @@ game takes constructor arguments that don't match the default pattern.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
 
 from engine.errors import UnknownGameError
 from engine.game import Game
@@ -57,10 +58,10 @@ class GameSpec:
 
     def build_kwargs(
         self,
-        num_players: Optional[int],
-        seed: Optional[int],
-        extra: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        num_players: int | None,
+        seed: int | None,
+        extra: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Assemble the constructor kwargs for this game.
 
         Normalises the CLI/registry call sites so every caller can do
@@ -69,7 +70,7 @@ class GameSpec:
         from ``extra`` to support per-game options (e.g. Kingdomino's
         ``board_size``, Odin's ``point_limit``).
         """
-        kwargs: Dict[str, Any] = {}
+        kwargs: dict[str, Any] = {}
         if seed is not None:
             kwargs["seed"] = seed
         if self.takes_num_players:
@@ -85,9 +86,9 @@ class GameSpec:
 
     def instantiate(
         self,
-        num_players: Optional[int] = None,
-        seed: Optional[int] = None,
-        extra: Optional[Dict[str, Any]] = None,
+        num_players: int | None = None,
+        seed: int | None = None,
+        extra: dict[str, Any] | None = None,
     ) -> Game:
         """Build a ``Game`` using ``build_kwargs``."""
         return self.game_factory(**self.build_kwargs(num_players, seed, extra))
@@ -101,10 +102,11 @@ class GameSpec:
 # Lazily populated because importing a game module pulls in its whole rules
 # engine (numpy, frozenset caches, etc.), which CLIs that only need the
 # *list* of game keys shouldn't pay for.
-_REGISTRY: Dict[str, GameSpec] = {}
+_REGISTRY: dict[str, GameSpec] = {}
 
 
-def _build_registry() -> Dict[str, GameSpec]:
+def _build_registry() -> dict[str, GameSpec]:
+    from games.checkers.game import CheckersGame
     from games.four_in_a_row.game import FourInARowGame
     from games.kingdomino.game import KingdominoGame
     from games.odin.game import OdinGame
@@ -112,6 +114,15 @@ def _build_registry() -> Dict[str, GameSpec]:
     from games.solitaire.game import SolitaireGame
 
     return {
+        "checkers": GameSpec(
+            key="checkers",
+            display_name="Checkers (International)",
+            game_factory=CheckersGame,
+            min_players=2,
+            max_players=2,
+            default_players=2,
+            takes_num_players=False,
+        ),
         "four_in_a_row": GameSpec(
             key="four_in_a_row",
             display_name="4 in a Row",
@@ -150,8 +161,17 @@ def _build_registry() -> Dict[str, GameSpec]:
         ),
         "solitaire": GameSpec(
             key="solitaire",
-            display_name="Solitaire",
+            display_name="Classic Klondike (King-only)",
             game_factory=SolitaireGame,
+            min_players=1,
+            max_players=1,
+            default_players=1,
+            takes_num_players=False,
+        ),
+        "solitaire_legacy": GameSpec(
+            key="solitaire_legacy",
+            display_name="Solitaire legacy (any-rank empty columns)",
+            game_factory=lambda **kwargs: SolitaireGame(rules_variant="legacy_any_rank", **kwargs),
             min_players=1,
             max_players=1,
             default_players=1,
@@ -160,7 +180,7 @@ def _build_registry() -> Dict[str, GameSpec]:
     }
 
 
-def _registry() -> Dict[str, GameSpec]:
+def _registry() -> dict[str, GameSpec]:
     if not _REGISTRY:
         _REGISTRY.update(_build_registry())
     return _REGISTRY
@@ -171,7 +191,7 @@ def _registry() -> Dict[str, GameSpec]:
 # ---------------------------------------------------------------------------
 
 
-def get_game_keys() -> Tuple[str, ...]:
+def get_game_keys() -> tuple[str, ...]:
     """Return the canonical keys, in stable order, for every registered game."""
     return tuple(_registry().keys())
 
@@ -191,8 +211,8 @@ def get_game_spec(key: str) -> GameSpec:
 
 def make_game(
     key: str,
-    num_players: Optional[int] = None,
-    seed: Optional[int] = None,
+    num_players: int | None = None,
+    seed: int | None = None,
     **extra: Any,
 ) -> Game:
     """Instantiate a game by key.
@@ -201,12 +221,10 @@ def make_game(
     should create games — it hides the per-game constructor idiosyncrasies
     behind a single uniform signature.
     """
-    return get_game_spec(key).instantiate(
-        num_players=num_players, seed=seed, extra=extra or None
-    )
+    return get_game_spec(key).instantiate(num_players=num_players, seed=seed, extra=extra or None)
 
 
-def list_games_manifest() -> List[Dict[str, Any]]:
+def list_games_manifest() -> list[dict[str, Any]]:
     """Return a JSON-serialisable manifest of registered games.
 
     Used by the web shell to populate the game-selection dropdown. Any

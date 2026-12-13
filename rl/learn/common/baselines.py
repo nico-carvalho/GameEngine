@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from agents.base import Agent
 from agents.defaults import make_tuned_heuristic
 from agents.heuristic_agent import HeuristicAgent
 from agents.mcts_agent import MCTSAgent
@@ -25,7 +26,7 @@ def make_baseline_agent(
     game: Game | None = None,
     seed: int | None = None,
     config_dir: str = "configs",
-):
+) -> Agent:
     normalized = key.lower()
     if normalized == "random":
         return RandomAgent(seed=seed, label="random")

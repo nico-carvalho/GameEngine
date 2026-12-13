@@ -11,8 +11,10 @@ import pytest
 
 from games.registry import get_game_keys
 from rl.learn.common.game_metrics import metric_profile_for_game
-from rl.learn.experiments.exp_000_game_probe import GameProbeConfig, run as run_game_probe
-from rl.learn.experiments.exp_002_metric_matrix import MetricMatrixConfig, run as run_metric_matrix
+from rl.learn.experiments.exp_000_game_probe import GameProbeConfig
+from rl.learn.experiments.exp_000_game_probe import run as run_game_probe
+from rl.learn.experiments.exp_002_metric_matrix import MetricMatrixConfig
+from rl.learn.experiments.exp_002_metric_matrix import run as run_metric_matrix
 from rl.learn.experiments.exp_003_dataset_audit import audit_dataset
 from rl.learn.experiments.exp_004_score_explainer import explain_score_payload
 from rl.provenance import (
@@ -49,17 +51,24 @@ def test_game_probe_works_for_all_game_keys() -> None:
 
 def test_dataset_audit_validates_matching_provenance(tmp_path: Path) -> None:
     dataset = _write_dataset(tmp_path / "validation.jsonl")
+    training = tmp_path / "training.jsonl"
+    row = json.loads(dataset.read_text(encoding="utf-8").splitlines()[0])
+    row["observation"][35 * 3 : 37 * 3] = [0, 1, 0, 0, 0, 1]  # distinct legal two-disc board
+    training.write_text(json.dumps(row) + "\n", encoding="utf-8")
     sha = _sha256(dataset)
     Path(f"{dataset}.provenance.json").write_text(
         json.dumps(
             {
                 "schema": "search_dataset_provenance.v1",
                 "generated_by": "cli.prepare_rl_dataset",
+                "training_dataset": str(training),
+                "training_dataset_sha256": file_sha256(training),
                 "role": "validation",
                 "dataset_sha256": sha,
                 "dedupe": True,
                 "hash_split": True,
                 "held_out": True,
+                "partition_schema": "model_inputs.v4",
                 "output_examples": 1,
             }
         ),
@@ -88,6 +97,7 @@ def test_dataset_audit_flags_missing_or_mismatched_provenance(tmp_path: Path) ->
                 "dedupe": True,
                 "hash_split": True,
                 "held_out": True,
+                "partition_schema": "model_inputs.v4",
             }
         ),
         encoding="utf-8",
@@ -131,14 +141,21 @@ def test_shared_provenance_helper_writes_and_validates_promotion_sidecar(
     tmp_path: Path,
 ) -> None:
     dataset = _write_dataset(tmp_path / "validation_from_helper.jsonl")
+    training = tmp_path / "training.jsonl"
+    row = json.loads(dataset.read_text(encoding="utf-8").splitlines()[0])
+    row["observation"][35 * 3 : 37 * 3] = [0, 1, 0, 0, 0, 1]  # distinct legal two-disc board
+    training.write_text(json.dumps(row) + "\n", encoding="utf-8")
     payload = write_dataset_provenance(
         dataset,
         {
             "generated_by": "test",
+            "training_dataset": str(training),
+            "training_dataset_sha256": file_sha256(training),
             "role": "validation",
             "dedupe": True,
             "hash_split": True,
             "held_out": True,
+            "partition_schema": "model_inputs.v4",
             "output_examples": 1,
         },
     )
@@ -244,7 +261,7 @@ def _write_dataset(path: Path) -> Path:
         teacher="smoke",
         player_id=0,
         turn=0,
-        observation=[0.0] * (6 * 7 * 3 + 4),
+        observation=[1.0, 0.0, 0.0] * 42 + [1.0, 0.0, 0.0, 0.0],
         legal_mask=[1, 1, 1, 1, 1, 1, 1],
         policy_target=[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
         value_target=0.5,

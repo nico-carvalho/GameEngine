@@ -2,16 +2,20 @@
   "name": "game_engine",
   "version": "1.0.0",
   "description": "A generic board game AI framework for experimenting with search algorithms, heuristics, evolutionary optimization, reinforcement learning, and LLM-based agents.",
-  "main": "index.js",
   "directories": {
     "test": "tests"
   },
   "scripts": {
+    "check:js": "node tools/check_js.cjs",
     "test": "node --test \"tests/js/test_*.js\""
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24.0.0"
+  },
   "devDependencies": {
     "jsdom": "^29.0.2"
   }

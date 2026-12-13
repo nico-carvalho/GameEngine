@@ -14,7 +14,7 @@ replay, leaderboard) lives in the shared shell.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List
+from typing import Any
 
 from engine.game import Game
 
@@ -46,7 +46,7 @@ class GameViewAdapter(ABC):
         game: Game,
         state: Any,
         viewer_pid: int,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Return a JSON-serializable dict describing the visual state.
 
         Args:
@@ -63,7 +63,7 @@ class GameViewAdapter(ABC):
         ...
 
     @abstractmethod
-    def action_schema(self, game: Game, state: Any) -> Dict[str, Any]:
+    def action_schema(self, game: Game, state: Any) -> dict[str, Any]:
         """Describe how the user selects an action.
 
         Returns a schema (e.g. ``{"type": "card_to_frontier"}``) that
@@ -74,7 +74,7 @@ class GameViewAdapter(ABC):
         ...
 
     @abstractmethod
-    def encode_action(self, state: Any, raw_action: Dict[str, Any]) -> Any:
+    def encode_action(self, state: Any, raw_action: dict[str, Any]) -> Any:
         """Convert a JSON action from the frontend into a ``Game`` action.
 
         Args:
@@ -101,9 +101,7 @@ class GameViewAdapter(ABC):
         """
         return game.render_action(action)
 
-    def legal_actions_payload(
-        self, game: Game, state: Any
-    ) -> List[Dict[str, Any]]:
+    def legal_actions_payload(self, game: Game, state: Any) -> list[dict[str, Any]]:
         """Return a list of legal actions in JSON form.
 
         Each entry is a ``{"raw": <JSON action>, "label": <str>}`` dict.
@@ -112,7 +110,7 @@ class GameViewAdapter(ABC):
         that want richer action pickers override this.
         """
         actions = game.legal_actions(state)
-        payload: List[Dict[str, Any]] = []
+        payload: list[dict[str, Any]] = []
         for a in actions:
             payload.append(
                 {
@@ -122,7 +120,7 @@ class GameViewAdapter(ABC):
             )
         return payload
 
-    def _default_action_payload(self, action: Any) -> Dict[str, Any]:
+    def _default_action_payload(self, action: Any) -> dict[str, Any]:
         """Convert an action tuple to a generic JSON payload."""
         if isinstance(action, tuple) and action:
             kind = action[0]

@@ -26,7 +26,7 @@ def main() -> None:
     if args.game:
         records = logger.load_by_game(args.game)
         print(f"Experiments for {args.game}: {len(records)} records")
-        for r in records[-args.last:]:
+        for r in records[-args.last :]:
             print(f"  {r}")
     else:
         print(logger.summary(last_n=args.last))

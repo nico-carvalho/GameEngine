@@ -20,25 +20,28 @@ dependency cycle.
 
 from __future__ import annotations
 
-from typing import Any, Optional, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from agents.determinization import wrap_if_imperfect
-from engine.environment import Environment, MatchResult
+from engine.environment import Environment, MatchObserver, MatchResult
 from engine.game import Game
+from engine.seeds import derive_seed
 
 
 def run_match(
     game: Game,
     agents: Sequence[Any],
     *,
-    chance_seed: Optional[int] = None,
-    determinization_seed: Optional[int] = None,
+    chance_seed: int | None = None,
+    determinization_seed: int | None = None,
     strict: bool = True,
     strict_reproducible: bool = False,
     pimc_worlds: int = 1,
     max_turns: int = 10_000,
     initial_state: Any | None = None,
     log_aborts: bool = True,
+    observer: MatchObserver | None = None,
 ) -> MatchResult:
     """Play a single match of ``game`` between ``agents``.
 
@@ -77,8 +80,15 @@ def run_match(
     """
     wrapper_seed = chance_seed if determinization_seed is None else determinization_seed
     wrapped = [
-        wrap_if_imperfect(a, game, num_worlds=pimc_worlds, seed=wrapper_seed)
-        for a in agents
+        wrap_if_imperfect(
+            a,
+            game,
+            num_worlds=pimc_worlds,
+            seed=derive_seed(wrapper_seed, f"world:v2:{seat}")
+            if wrapper_seed is not None
+            else None,
+        )
+        for seat, a in enumerate(agents)
     ]
     env = Environment(
         game=game,
@@ -89,6 +99,7 @@ def run_match(
         max_turns=max_turns,
         initial_state=initial_state,
         log_aborts=log_aborts,
+        observer=observer,
     )
     return env.run()
 

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import random as _random
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
-from algorithms.constants import heuristic_to_reward
+from algorithms.constants import ALPHABETA_DEPTH_BY_GAME, heuristic_to_reward
 from engine.game import Game, GameType
 from games.four_in_a_row.evaluation import evaluate
 from games.four_in_a_row.state import (
@@ -39,6 +40,10 @@ class FourInARowGame(Game[FourInARowState, int]):
         self._seed = seed  # API symmetry; game is fully deterministic
 
     @property
+    def board_rules(self) -> dict[str, int]:
+        return {"rows": self._rows, "cols": self._cols, "connect": self._connect}
+
+    @property
     def name(self) -> str:
         return "4 in a Row"
 
@@ -68,16 +73,14 @@ class FourInARowGame(Game[FourInARowState, int]):
         return self._rows * self._cols
 
     def recommended_alphabeta_depth(self) -> int:
-        return 5
+        return ALPHABETA_DEPTH_BY_GAME["four_in_a_row"]
 
     @property
     def num_distinct_actions(self) -> int:
         return self._cols
 
     def initial_state(self) -> FourInARowState:
-        return FourInARowState.new_game(
-            rows=self._rows, cols=self._cols, connect=self._connect
-        )
+        return FourInARowState.new_game(rows=self._rows, cols=self._cols, connect=self._connect)
 
     def clone_state(self, state: FourInARowState) -> FourInARowState:
         return state.copy()
@@ -117,6 +120,8 @@ class FourInARowGame(Game[FourInARowState, int]):
 
     def heuristic(self, state: FourInARowState, player_id: int) -> float:
         return evaluate(self, state, player_id)
+
+    heuristic.symmetry_invariant = True  # type: ignore[attr-defined]
 
     def search_leaf_rewards(self, state: FourInARowState) -> dict[int, float]:
         if state.is_over:
@@ -295,9 +300,7 @@ class FourInARowGame(Game[FourInARowState, int]):
     def observation_string(self, state: FourInARowState, player_id: int) -> str:
         return self.render_state(state)
 
-    def observation_tensor(
-        self, state: FourInARowState, player_id: int
-    ) -> list[float]:
+    def observation_tensor(self, state: FourInARowState, player_id: int) -> list[float]:
         """Per-cell one-hot: empty, my disc, opponent disc (relative to player_id)."""
         t: list[float] = []
         for r in range(state.rows):
@@ -319,9 +322,7 @@ class FourInARowGame(Game[FourInARowState, int]):
             t.append(0.0)
         return t
 
-    def state_key(
-        self, state: FourInARowState
-    ) -> tuple[int, int, int, int, bool] | None:
+    def state_key(self, state: FourInARowState) -> tuple[int, int, int, int, bool] | None:
         p0_mask = state.player_mask(0)
         p1_mask = state.player_mask(1)
         reflected = (state.mirrored_mask(p0_mask), state.mirrored_mask(p1_mask))
@@ -338,9 +339,12 @@ class FourInARowGame(Game[FourInARowState, int]):
 
     def tree_reuse_key(
         self, state: FourInARowState
-    ) -> tuple[int, int, int, int, bool]:
+    ) -> tuple[int, int, int, int, int, int, int, bool]:
         winner = -1 if state.winner is None else state.winner
         return (
+            state.rows,
+            state.cols,
+            state.connect,
             state.player_mask(0),
             state.player_mask(1),
             state.current,
@@ -348,22 +352,18 @@ class FourInARowGame(Game[FourInARowState, int]):
             state.is_draw,
         )
 
-    def transposition_action_to_canonical(
-        self, state: FourInARowState, action: int
-    ) -> int:
+    def transposition_action_to_canonical(self, state: FourInARowState, action: int) -> int:
         return state.cols - 1 - action if self._state_key_is_reflected(state) else action
 
-    def transposition_action_from_canonical(
-        self, state: FourInARowState, action: int
-    ) -> int:
+    def transposition_action_from_canonical(self, state: FourInARowState, action: int) -> int:
         return state.cols - 1 - action if self._state_key_is_reflected(state) else action
 
     def information_state_key(
         self,
         state: FourInARowState,
         player_id: int,
-    ) -> tuple[int, int, int, int, bool] | None:
-        return self.state_key(state)
+    ) -> tuple[int, int, int, int, int, int, int, bool] | None:
+        return self.tree_reuse_key(state)
 
     def render_state(self, state: FourInARowState) -> str:
         lines: list[str] = []
@@ -375,8 +375,7 @@ class FourInARowGame(Game[FourInARowState, int]):
                 row_s.append("." if v == 0 else ("0" if v == 1 else "1"))
             lines.append(f"{r}| " + " ".join(row_s))
         lines.append(
-            f"  Current: P{state.current}  "
-            f"{'Terminal' if state.is_over else 'In progress'}"
+            f"  Current: P{state.current}  {'Terminal' if state.is_over else 'In progress'}"
         )
         if state.is_over:
             if state.is_draw:
@@ -388,9 +387,7 @@ class FourInARowGame(Game[FourInARowState, int]):
     def render_action(self, action: int) -> str:
         return f"Column {int(action)}"
 
-    def parse_action(
-        self, state: FourInARowState, text: str
-    ) -> int | None:
+    def parse_action(self, state: FourInARowState, text: str) -> int | None:
         s = text.strip().lower()
         for prefix in ("column", "drop", "col"):
             if s.startswith(prefix):

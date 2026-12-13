@@ -25,7 +25,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
-from typing import Optional
+from collections import Counter
 
 from agents.defaults import VALID_AGENT_KEYS
 from engine.logging import configure_logging
@@ -36,7 +36,7 @@ def add_game_arg(
     parser: argparse.ArgumentParser,
     *,
     required: bool = True,
-    help_text: Optional[str] = None,
+    help_text: str | None = None,
 ) -> argparse.ArgumentParser:
     """Add the standard ``--game/-g`` flag with the current game registry.
 
@@ -54,11 +54,26 @@ def add_game_arg(
     return parser
 
 
+def agent_labels_for_slots(agent_names: list[str]) -> list[str]:
+    """Keep repeated agent types as distinct benchmark/tournament seats."""
+    from agents.defaults import TOURNAMENT, create_agent
+
+    counts = Counter(name.lower() for name in agent_names)
+    seen: Counter[str] = Counter()
+    labels = []
+    for name in agent_names:
+        key = name.lower()
+        base = create_agent(name, profile=TOURNAMENT).label
+        seen[key] += 1
+        labels.append(f"{base} #{seen[key]}" if counts[key] > 1 else base)
+    return labels
+
+
 def add_seed_arg(
     parser: argparse.ArgumentParser,
     *,
-    default: Optional[int] = None,
-    help_text: Optional[str] = None,
+    default: int | None = None,
+    help_text: str | None = None,
 ) -> argparse.ArgumentParser:
     """Add the standard ``--seed`` flag.
 
@@ -78,10 +93,10 @@ def add_agent_list_arg(
     parser: argparse.ArgumentParser,
     *,
     flag: str = "--agents",
-    short: Optional[str] = "-a",
+    short: str | None = "-a",
     required: bool = True,
     include_human: bool = False,
-    help_text: Optional[str] = None,
+    help_text: str | None = None,
 ) -> argparse.ArgumentParser:
     """Add an ``--agents`` (or ``--players``) positional-like list flag.
 
@@ -121,7 +136,7 @@ def add_agent_list_arg(
 def add_parallel_args(
     parser: argparse.ArgumentParser,
     *,
-    workers_default: Optional[int] = None,
+    workers_default: int | None = None,
 ) -> argparse.ArgumentParser:
     """Add the ``--parallel/-p`` and ``--workers/-w`` flags.
 
@@ -139,10 +154,7 @@ def add_parallel_args(
         "-w",
         type=int,
         default=workers_default,
-        help=(
-            "Number of worker processes (parallel mode). "
-            "None = auto (max(1, cpu_count - 1))."
-        ),
+        help=("Number of worker processes (parallel mode). None = auto (max(1, cpu_count - 1))."),
     )
     return parser
 

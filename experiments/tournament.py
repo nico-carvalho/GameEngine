@@ -9,13 +9,15 @@ from __future__ import annotations
 
 import itertools
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 from engine.environment import MatchResult
 from engine.game import Game
 from engine.logging import get_logger
-from engine.parallel import GameTask, ParallelGameRunner
+from engine.parallel import GameTask, ParallelGameRunner, match_agents
+from engine.seeds import call_seeded_factory, derive_seed, resolve_seed
 from experiments.match_runner import run_match
 
 log = get_logger(__name__)
@@ -26,12 +28,12 @@ class TournamentResult:
     """Aggregated results from a tournament."""
 
     game_name: str
-    agents: List[str]
-    matches: List[MatchResult] = field(default_factory=list)
-    wins: Dict[str, int] = field(default_factory=dict)
-    games_played: Dict[str, int] = field(default_factory=dict)
+    agents: list[str]
+    matches: list[MatchResult] = field(default_factory=list)
+    wins: dict[str, int] = field(default_factory=dict)
+    games_played: dict[str, int] = field(default_factory=dict)
     total_time_sec: float = 0.0
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def win_rate(self, agent_label: str) -> float:
         played = self.games_played.get(agent_label, 0)
@@ -74,14 +76,14 @@ class Tournament:
     def __init__(
         self,
         game: Game,
-        agents: Dict[str, Any],
+        agents: dict[str, Any],
         games_per_matchup: int = 50,
         verbose: bool = True,
         parallel: bool = False,
-        num_workers: Optional[int] = None,
-        game_factory: Optional[Callable[[], Game]] = None,
-        agent_factories: Optional[Dict[str, Callable[[], Any]]] = None,
-        seed: int = 0,
+        num_workers: int | None = None,
+        game_factory: Callable[..., Game] | None = None,
+        agent_factories: dict[str, Callable[..., Any]] | None = None,
+        seed: int | None = 0,
         strict: bool = True,
         strict_reproducible: bool = True,
         pimc_worlds: int = 1,
@@ -95,7 +97,7 @@ class Tournament:
         self.num_workers = num_workers
         self.game_factory = game_factory
         self.agent_factories = agent_factories
-        self.seed = seed
+        self.seed = resolve_seed(seed)
         self.strict = strict
         self.strict_reproducible = strict_reproducible
         self.pimc_worlds = pimc_worlds
@@ -133,9 +135,10 @@ class Tournament:
                 # so the "wrap imperfect-info seats with K=1 PIMC, build
                 # the environment, run it" path lives in exactly one place.
                 # See README § "Imperfect-Information Policy".
+                game = self._game_for(match_seed)
                 match = run_match(
-                    self._game_for(match_seed),
-                    self._agents_for(agent_labels, match_seed),
+                    game,
+                    self._agents_for(game, agent_labels, match_seed),
                     chance_seed=match_seed,
                     determinization_seed=match_seed,
                     strict=self.strict,
@@ -194,8 +197,8 @@ class Tournament:
         np = self.game.num_players
         matchups = self._generate_matchups(labels, np)
 
-        tasks: List[GameTask] = []
-        task_labels: List[List[str]] = []
+        tasks: list[GameTask] = []
+        task_labels: list[list[str]] = []
         match_index = 0
         for agent_labels in matchups:
             for _ in range(self.games_per_matchup):
@@ -230,7 +233,7 @@ class Tournament:
         all_results = runner.run_games(tasks)
         result.total_time_sec = time.perf_counter() - t0
 
-        for match, agent_labels in zip(all_results, task_labels):
+        for match, agent_labels in zip(all_results, task_labels, strict=True):
             result.matches.append(match)
             for lbl in agent_labels:
                 result.games_played[lbl] = result.games_played.get(lbl, 0) + 1
@@ -247,7 +250,7 @@ class Tournament:
 
     # ------------------------------------------------------------------
 
-    def _generate_matchups(self, labels: List[str], num_players: int) -> List[List[str]]:
+    def _generate_matchups(self, labels: list[str], num_players: int) -> list[list[str]]:
         """Generate all ordered player arrangements."""
         if len(labels) < num_players:
             raise ValueError(
@@ -256,31 +259,27 @@ class Tournament:
             )
         return [list(seats) for seats in itertools.permutations(labels, num_players)]
 
-    def _agents_for(self, labels: List[str], seed: int) -> List[Any]:
+    def _agents_for(self, game: Game, labels: list[str], seed: int) -> list[Any]:
         if self.agent_factories is None:
             return [self.agents[lbl] for lbl in labels]
-        agents: List[Any] = []
-        for seat, label in enumerate(labels):
-            factory = self.agent_factories[label]
-            try:
-                agents.append(factory(seed + seat))
-            except TypeError:
-                agents.append(factory())
-        return agents
+        return match_agents(
+            game, [self.agent_factories[label] for label in labels], derive_seed(seed, "agents:v2")
+        )
 
     def _game_for(self, seed: int) -> Game:
         if self.game_factory is None:
             return self.game
-        try:
-            return self.game_factory(seed=seed)  # type: ignore[misc]
-        except TypeError:
-            return self.game_factory()
+        return call_seeded_factory(self.game_factory, seed)
 
-    def _integrity_metadata(self, *, reused_agent_instances: bool) -> Dict[str, Any]:
+    def _integrity_metadata(self, *, reused_agent_instances: bool) -> dict[str, Any]:
         return {
             "strict": self.strict,
             "strict_reproducible": self.strict_reproducible,
             "chance_seeded": True,
             "pimc_worlds": self.pimc_worlds,
             "reused_agent_instances": reused_agent_instances,
+            "seed": self.seed,
+            "agent_seed_schedule": None
+            if reused_agent_instances
+            else "v2: derive_seed(deal, agents:v2) + seat",
         }

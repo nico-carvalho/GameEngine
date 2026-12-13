@@ -13,25 +13,11 @@ class ModelDescriptor:
     framework_agent: bool = True
     optimized: bool = False
 
-    @property
-    def experimental(self) -> bool:
-        return False
-
-    @property
-    def diagnostic(self) -> bool:
-        return False
-
-    @property
-    def deprecated(self) -> bool:
-        return False
-
-    @property
-    def supported_games(self) -> None:
-        return None
-
-    @property
-    def promotion_eligible(self) -> bool:
-        return True
+    experimental: bool = False
+    diagnostic: bool = False
+    deprecated: bool = False
+    supported_games: tuple[str, ...] | None = None
+    promotion_eligible: bool = True
 
 
 _DESCRIPTORS = (
@@ -67,13 +53,17 @@ def get_model_descriptor(key: str) -> ModelDescriptor:
 
 
 def model_keys(*, category: str | None = None, include_deprecated: bool = True) -> tuple[str, ...]:
-    del include_deprecated
-    descriptors = _DESCRIPTORS
+    descriptors: tuple[ModelDescriptor, ...] = _DESCRIPTORS
+    if not include_deprecated:
+        descriptors = tuple(item for item in descriptors if not item.deprecated)
     if category == "framework":
         descriptors = tuple(item for item in descriptors if item.framework_agent)
     elif category in {"core_search", "profile"}:
         descriptors = tuple(item for item in descriptors if item.key != "human")
-    elif category in {"experimental", "diagnostic", "rules", "deprecated"}:
+    elif category in {"experimental", "diagnostic", "deprecated"}:
+        descriptors = tuple(item for item in descriptors if getattr(item, category))
+    elif category == "rules":
+        # Compatibility category: no rule-only agents are in the public catalog.
         return ()
     return tuple(item.key for item in descriptors)
 

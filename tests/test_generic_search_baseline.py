@@ -42,6 +42,7 @@ def _small_agents():
         ),
     ]
 
+
 def _build_agent(name, factory, game):
     if name == "alphabeta":
         agent = make_alphabeta(game=game, depth=1)
@@ -52,7 +53,9 @@ def _build_agent(name, factory, game):
 
 @pytest.mark.parametrize("game_name,game_cls,kwargs", ALL_GAMES, ids=[g[0] for g in ALL_GAMES])
 @pytest.mark.parametrize("agent_name,factory", _small_agents(), ids=[a[0] for a in _small_agents()])
-def test_search_agents_return_legal_moves_across_games(game_name, game_cls, kwargs, agent_name, factory):
+def test_search_agents_return_legal_moves_across_games(
+    game_name, game_cls, kwargs, agent_name, factory
+):
     game = game_cls(**kwargs)
     state = game.initial_state()
     agent = _build_agent(agent_name, factory, game)

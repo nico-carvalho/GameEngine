@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from agents.base import Agent, SearchStats
 from algorithms.constants import (
@@ -29,7 +30,7 @@ def default_alphabeta_depth(game_or_name: Game | str | None) -> int:
     Schotten Totten is intentionally capped at depth=2 because every PLAY
     action triggers a chance node with up to ~48 outcomes. At depth=3 the
     search expands two of these layers (~48² paths × PIMC worlds), making
-    per-move latency > 1 s in tournaments. See PROFILER.md §5.
+    per-move latency > 1 s in tournaments. See docs/archive/PROFILER.md §5.
     """
     if game_or_name is None:
         return ALPHABETA_DEFAULT_DEPTH
@@ -156,8 +157,10 @@ class AlphaBetaAgent(_StatsMixin, Agent):
         use_transposition_table: bool = False,
         action_policy_mode: str = ActionPolicyMode.RULES,
         label: str | None = None,
+        exact_root_scores: bool = False,
     ) -> None:
         super().__init__(label=label or f"AlphaBeta(d={depth})")
+        self.exact_root_scores = exact_root_scores
         self.depth = depth
         self.evaluator = evaluator
         self.move_ordering = move_ordering
@@ -180,6 +183,7 @@ class AlphaBetaAgent(_StatsMixin, Agent):
                 time_limit_sec=self.time_limit_sec,
                 use_transposition_table=self.use_transposition_table,
                 action_policy_mode=self.action_policy_mode,
+                exact_root_scores=self.exact_root_scores,
             )
         else:
             result = alphabeta_root_scores(
@@ -191,6 +195,7 @@ class AlphaBetaAgent(_StatsMixin, Agent):
                 sampling=self.sampling,
                 use_transposition_table=self.use_transposition_table,
                 action_policy_mode=self.action_policy_mode,
+                exact_root_scores=self.exact_root_scores,
             )
         action = result.chosen_action
         completed_depth = int(result.metadata.get("completed_depth", self.depth))

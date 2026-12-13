@@ -7,15 +7,18 @@ during self-play for off-policy training.
 
 from __future__ import annotations
 
-import random
-from collections import deque
 from dataclasses import dataclass
-from typing import Any, Deque, List, Optional
+from typing import Any
+
+from rl.learn.common.replay import ReplayBuffer as UniformReplayBuffer
+
+DEFAULT_READY_SIZE = 64
 
 
 @dataclass
 class Transition:
     """A single experience transition."""
+
     state: Any
     action: Any
     reward: float
@@ -24,27 +27,21 @@ class Transition:
     player_id: int
 
 
-class ReplayBuffer:
-    """Fixed-size FIFO replay buffer with uniform sampling."""
+class ReplayBuffer(UniformReplayBuffer[Transition]):
+    """Legacy transition API backed by the shared FIFO sampler."""
 
-    def __init__(self, capacity: int = 100_000, seed: Optional[int] = None) -> None:
-        self.capacity = capacity
-        self._buffer: Deque[Transition] = deque(maxlen=capacity)
-        self._rng = random.Random(seed)
-
-    def push(self, transition: Transition) -> None:
-        self._buffer.append(transition)
-
-    def sample(self, batch_size: int) -> List[Transition]:
-        k = min(batch_size, len(self._buffer))
-        return self._rng.sample(list(self._buffer), k)
-
-    def __len__(self) -> int:
-        return len(self._buffer)
+    def __init__(
+        self,
+        capacity: int = 100_000,
+        seed: int | None = None,
+        *,
+        ready_size: int = DEFAULT_READY_SIZE,
+    ) -> None:
+        super().__init__(capacity, seed=seed)
+        if ready_size < 1:
+            raise ValueError("ready_size must be >= 1")
+        self.ready_size = ready_size
 
     @property
     def is_ready(self) -> bool:
-        return len(self._buffer) >= 64
-
-    def clear(self) -> None:
-        self._buffer.clear()
+        return len(self) >= self.ready_size

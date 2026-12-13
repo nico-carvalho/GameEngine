@@ -23,10 +23,12 @@ Each config file stores:
 from __future__ import annotations
 
 import json
+import os
 import shutil
-from datetime import datetime, timezone
+import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 DEFAULT_CONFIG_DIR = "configs"
 
@@ -39,18 +41,18 @@ class ConfigEntry:
         game: str,
         agent_type: str,
         version: int,
-        params: Dict[str, Any],
-        metadata: Optional[Dict[str, Any]] = None,
-        created_at: Optional[str] = None,
+        params: dict[str, Any],
+        metadata: dict[str, Any] | None = None,
+        created_at: str | None = None,
     ) -> None:
         self.game = game
         self.agent_type = agent_type
         self.version = version
         self.params = params
         self.metadata = metadata or {}
-        self.created_at = created_at or datetime.now(timezone.utc).isoformat()
+        self.created_at = created_at or datetime.now(UTC).isoformat()
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "game": self.game,
             "agent_type": self.agent_type,
@@ -61,7 +63,7 @@ class ConfigEntry:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> ConfigEntry:
+    def from_dict(cls, data: dict[str, Any]) -> ConfigEntry:
         return cls(
             game=data["game"],
             agent_type=data["agent_type"],
@@ -108,8 +110,8 @@ class ConfigRegistry:
         self,
         game: str,
         agent_type: str,
-        params: Dict[str, Any],
-        metadata: Optional[Dict[str, Any]] = None,
+        params: dict[str, Any],
+        metadata: dict[str, Any] | None = None,
     ) -> ConfigEntry:
         """Save a new version of an agent config.
 
@@ -141,7 +143,7 @@ class ConfigRegistry:
         self,
         game: str,
         agent_type: str,
-        version: Optional[int] = None,
+        version: int | None = None,
     ) -> ConfigEntry:
         """Load an agent config by game, type, and optional version.
 
@@ -153,6 +155,8 @@ class ConfigRegistry:
         else:
             path = self._latest_path(game, agent_type)
 
+        if not path.exists() and self.base_dir == Path(DEFAULT_CONFIG_DIR):
+            path = Path(__file__).parent / "config_defaults" / game / agent_type / path.name
         if not path.exists():
             raise FileNotFoundError(
                 f"No config found: game={game}, agent={agent_type}, version={version}"
@@ -165,10 +169,10 @@ class ConfigRegistry:
     def load_best(self, game: str, agent_type: str) -> ConfigEntry:
         """Load the promoted best config for ``game``/``agent_type``."""
         path = self._best_path(game, agent_type)
+        if not path.exists() and self.base_dir == Path(DEFAULT_CONFIG_DIR):
+            path = Path(__file__).parent / "config_defaults" / game / agent_type / path.name
         if not path.exists():
-            raise FileNotFoundError(
-                f"No best config found: game={game}, agent={agent_type}"
-            )
+            raise FileNotFoundError(f"No best config found: game={game}, agent={agent_type}")
         with open(path) as f:
             data = json.load(f)
         return ConfigEntry.from_dict(data)
@@ -185,20 +189,58 @@ class ConfigRegistry:
         game: str,
         agent_type: str,
         *,
-        version: Optional[int] = None,
-        metadata_update: Optional[Dict[str, Any]] = None,
+        version: int | None = None,
+        metadata_update: dict[str, Any] | None = None,
+        expected: tuple[ConfigEntry, ConfigEntry | None] | None = None,
+    ) -> ConfigEntry:
+        """Serialize publishers, then compare the snapshots inside the critical section."""
+        lock = self._best_path(game, agent_type).with_suffix(".lock")
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        with lock.open("x"):
+            pass
+        try:
+            entry = self.load(game, agent_type, version=version)
+            if (entry.game, entry.agent_type) != (game, agent_type) or (
+                version is not None and entry.version != version
+            ):
+                raise ValueError("candidate identity differs from selected registry path")
+            if expected is not None:
+                candidate, incumbent = expected
+                try:
+                    current = self.load_best(game, agent_type).to_dict()
+                except FileNotFoundError:
+                    current = None
+                if entry.to_dict() != candidate.to_dict() or current != (
+                    incumbent.to_dict() if incumbent else None
+                ):
+                    raise ValueError("candidate or incumbent changed during scoring")
+            return self._publish_best(entry, metadata_update)
+        finally:
+            lock.unlink()
+
+    def _publish_best(
+        self, entry: ConfigEntry, metadata_update: dict[str, Any] | None
     ) -> ConfigEntry:
         """Promote an existing version or latest config to ``best_model.json``."""
-        entry = self.load(game, agent_type, version=version)
+        game, agent_type = entry.game, entry.agent_type
         if metadata_update:
             entry.metadata.update(metadata_update)
         best_path = self._best_path(game, agent_type)
         best_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(best_path, "w") as f:
-            json.dump(entry.to_dict(), f, indent=2)
+        serialized = json.dumps(entry.to_dict(), indent=2, allow_nan=False)
+        fd, temporary = tempfile.mkstemp(prefix=".best-", suffix=".json", dir=best_path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(serialized)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, best_path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
         return entry
 
-    def list_versions(self, game: str, agent_type: str) -> List[ConfigEntry]:
+    def list_versions(self, game: str, agent_type: str) -> list[ConfigEntry]:
         """List all versions of an agent config, newest first."""
         agent_dir = self._agent_dir(game, agent_type)
         if not agent_dir.exists():
@@ -211,22 +253,18 @@ class ConfigRegistry:
             entries.append(ConfigEntry.from_dict(data))
         return entries
 
-    def list_games(self) -> List[str]:
+    def list_games(self) -> list[str]:
         """List all games that have configs."""
         if not self.base_dir.exists():
             return []
-        return sorted(
-            d.name for d in self.base_dir.iterdir() if d.is_dir()
-        )
+        return sorted(d.name for d in self.base_dir.iterdir() if d.is_dir())
 
-    def list_agents(self, game: str) -> List[str]:
+    def list_agents(self, game: str) -> list[str]:
         """List all agent types with configs for a game."""
         game_dir = self.base_dir / game
         if not game_dir.exists():
             return []
-        return sorted(
-            d.name for d in game_dir.iterdir() if d.is_dir()
-        )
+        return sorted(d.name for d in game_dir.iterdir() if d.is_dir())
 
     def summary(self) -> str:
         """Human-readable summary of all stored configs."""
@@ -245,9 +283,7 @@ class ConfigRegistry:
                 fitness = ""
                 if latest and "fitness" in latest.metadata:
                     fitness = f" | fitness={latest.metadata['fitness']:.4f}"
-                lines.append(
-                    f"    {agent}: {vcount} version(s){fitness}"
-                )
+                lines.append(f"    {agent}: {vcount} version(s){fitness}")
 
         return "\n".join(lines)
 

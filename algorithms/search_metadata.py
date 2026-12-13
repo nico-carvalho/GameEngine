@@ -32,7 +32,7 @@ def search_metadata(
             value_domain = "reward"
         elif algo in {"minimax", "alphabeta", "alphabeta_iterative", "single_player"}:
             value_domain = "utility"
-    payload: dict[str, Any] = {"algo": algo}
+    payload: dict[str, Any] = {"algo": algo, "search_semantics_version": 2}
     canonical = {
         "selector_mode": selector_mode,
         "forced_action": forced_action,

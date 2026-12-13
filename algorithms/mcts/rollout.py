@@ -1,6 +1,6 @@
 """Rollout / simulation phase of MCTS.
 
-Extracted from ``algorithms/mcts/search.py`` (REFACTOR.md M-C). The
+Extracted from ``algorithms/mcts/search.py`` (docs/archive/REFACTOR.md M-C). The
 rollout loop is by far the hottest code path in MCTS (called once per
 iteration, then drills down to a terminal state), so giving it its own
 module makes it easy to profile, benchmark and swap.
@@ -14,8 +14,9 @@ builds one ``RolloutConfig`` per search call, not per iteration.
 from __future__ import annotations
 
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from algorithms.constants import heuristic_to_reward
 from engine.action_policy import ActionPolicyMode, select_actions

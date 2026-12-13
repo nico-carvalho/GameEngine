@@ -11,8 +11,8 @@ import pytest
 
 pytest.importorskip("torch")
 
-from games.four_in_a_row.game import FourInARowGame
 from agents.rl_agent import RLAgent, TacticalGuardedRLAgent
+from games.four_in_a_row.game import FourInARowGame
 from rl.four_in_a_row_cnn import (
     FourInARowSearchTrainingConfig,
     FourInARowTrainingConfig,
@@ -166,11 +166,13 @@ def test_four_in_a_row_search_policy_trainer_writes_checkpoint():
         )
 
         assert history[0]["examples"] >= 1.0
-        assert "val_policy_top1" in history[0]
+        assert "val_policy_top1" not in history[0]  # One unique position cannot be held out.
         assert latest_checkpoint_path(checkpoint_dir).exists()
         assert (checkpoint_dir / "four_in_a_row" / "best.pt").exists()
         policy_fn = load_four_in_a_row_policy_fn(checkpoint_dir=checkpoint_dir)
-        assert policy_fn(game.observation_tensor(state, 0), game.legal_actions_mask(state)) in game.legal_actions(state)
+        assert policy_fn(
+            game.observation_tensor(state, 0), game.legal_actions_mask(state)
+        ) in game.legal_actions(state)
     finally:
         shutil.rmtree(checkpoint_dir, ignore_errors=True)
 

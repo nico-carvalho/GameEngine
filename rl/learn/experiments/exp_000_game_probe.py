@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from engine.game import GameType
 from games.registry import get_game_keys, get_game_spec, make_game
@@ -32,10 +33,14 @@ def run(config: GameProbeConfig) -> dict[str, Any]:
     )
     state_probe = _capture("initial_state", game.initial_state)
     state = state_probe.get("value") if state_probe["supported"] else None
-    current_player = _capture(
-        "current_player",
-        lambda: game.current_player(state),
-    ) if state is not None else _unsupported("initial_state unavailable")
+    current_player = (
+        _capture(
+            "current_player",
+            lambda: game.current_player(state),
+        )
+        if state is not None
+        else _unsupported("initial_state unavailable")
+    )
 
     player_id = current_player.get("value")
     if not isinstance(player_id, int) or player_id < 0:
@@ -72,7 +77,7 @@ def run(config: GameProbeConfig) -> dict[str, Any]:
 
 
 def _game_type_flags(game_type: GameType) -> list[str]:
-    return [flag.name.lower() for flag in GameType if flag in game_type]
+    return [(flag.name or "unknown").lower() for flag in GameType if flag in game_type]
 
 
 def _action_space_status(game: Any) -> dict[str, Any]:

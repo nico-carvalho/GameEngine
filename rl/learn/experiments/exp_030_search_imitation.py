@@ -8,12 +8,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from rl.learn.common.metrics import with_learning_ladder_integrity
 from rl.learn.imitation.policy_imitation import PolicyImitationConfig, train_policy_imitation
 from rl.learn.imitation.value_imitation import (
     PolicyValueImitationConfig,
     train_policy_value_imitation,
 )
-from rl.learn.common.metrics import with_learning_ladder_integrity
 
 
 @dataclass(frozen=True)
@@ -74,7 +74,9 @@ def run(config: SearchImitationExperimentConfig) -> dict[str, Any]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train 4IR policy/value imitation from search data.")
+    parser = argparse.ArgumentParser(
+        description="Train 4IR policy/value imitation from search data."
+    )
     parser.add_argument("--dataset", required=True)
     parser.add_argument("--checkpoint-dir", default="checkpoints")
     parser.add_argument("--epochs", type=int, default=5)

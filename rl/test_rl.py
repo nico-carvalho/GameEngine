@@ -32,16 +32,21 @@ from rl.learn.common.metrics import (
 from rl.learn.common.registry import list_experiments, list_models
 from rl.learn.dqn.dqn import DQNConfig, train_dqn
 from rl.learn.dqn.models import torch_available
+from rl.learn.experiments.exp_000_game_probe import GameProbeConfig
+from rl.learn.experiments.exp_000_game_probe import run as run_game_probe
 from rl.learn.experiments.exp_001_random import BaselineExperimentConfig, run_baselines
-from rl.learn.experiments.exp_010_tabular_q import (
-    TabularQExperimentConfig,
-    run as run_tabular_q,
-)
-from rl.learn.experiments.exp_000_game_probe import GameProbeConfig, run as run_game_probe
 from rl.learn.experiments.exp_003_dataset_audit import audit_dataset
 from rl.learn.experiments.exp_004_score_explainer import explain_score_payload
+from rl.learn.experiments.exp_010_tabular_q import (
+    TabularQExperimentConfig,
+)
+from rl.learn.experiments.exp_010_tabular_q import (
+    run as run_tabular_q,
+)
 from rl.learn.experiments.exp_039_mcts import (
     MCTSExperimentConfig,
+)
+from rl.learn.experiments.exp_039_mcts import (
     run as run_mcts_exp,
 )
 from rl.learn.imitation.policy_imitation import (
@@ -117,9 +122,7 @@ def test_env_step_and_state_key() -> None:
 
 
 def test_tabular_q_smoke() -> None:
-    summary = train_q_learning(
-        TabularQConfig(episodes=8, epsilon_decay_steps=8, seed=2)
-    )
+    summary = train_q_learning(TabularQConfig(episodes=8, epsilon_decay_steps=8, seed=2))
     assert summary.unique_states > 0
     game = FourInARowGame(rows=4, cols=4, connect=4)
     state = game.initial_state()
@@ -181,9 +184,7 @@ def test_mcts_self_play_smoke() -> None:
     leaf_disc_counts: list[int] = []
 
     def value_fn(_game: Game, leaf_state: Any, _player_id: int) -> float:
-        leaf_disc_counts.append(
-            sum(1 for row in leaf_state.grid for cell in row if cell != 0)
-        )
+        leaf_disc_counts.append(sum(1 for row in leaf_state.grid for cell in row if cell != 0))
         return 0.0
 
     mcts_visit_policy(game, state, iterations=1, value_fn=value_fn, seed=15)

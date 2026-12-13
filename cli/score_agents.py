@@ -47,6 +47,12 @@ def main() -> None:
         default="tiny",
         help="Search budget profile for scored agents.",
     )
+    parser.add_argument(
+        "--alphabeta-time-limit-sec",
+        type=float,
+        default=None,
+        help="Cooperative per-inner-search ordinary AlphaBeta limit (both sides).",
+    )
     parser.add_argument("--max-turns", type=int, default=10_000)
     parser.add_argument("--pimc-worlds", type=int, default=1)
     parser.add_argument(
@@ -77,8 +83,17 @@ def main() -> None:
         include_diagnostics=args.include_diagnostics,
     )
 
+    from dataclasses import replace
+
+    try:
+        replace(
+            MATRIX_PROFILES[args.profile], alphabeta_time_limit_sec=args.alphabeta_time_limit_sec
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     scorecard = score_agent_keys(
         game_key=args.game,
+        alphabeta_time_limit_sec=args.alphabeta_time_limit_sec,
         candidate_key=args.candidate,
         opponent_keys=args.opponents,
         suite_name=args.suite,
@@ -105,7 +120,12 @@ def main() -> None:
         f"top={scorecard.top_reward_rate:.1%} "
         f"clean={scorecard.clean_game_rate:.1%}"
     )
-    print(f"Latency avg={scorecard.avg_decision_ms:.1f}ms p95={scorecard.p95_decision_ms:.1f}ms")
+    if scorecard.metadata.get("latency_available"):
+        print(
+            f"Latency avg={scorecard.avg_decision_ms:.1f}ms p95={scorecard.p95_decision_ms:.1f}ms"
+        )
+    else:
+        print("Latency: unavailable (no measured decisions)")
     print(f"Gates: {'PASS' if scorecard.passed else 'FAIL'}")
     for gate in scorecard.gates:
         value = "n/a" if gate.value is None else f"{gate.value:.3f}"

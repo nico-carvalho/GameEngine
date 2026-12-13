@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Dict, Generic, List, Optional
+from typing import Any, Generic
 
 from engine.game import Action, Game, State
 
@@ -50,9 +50,9 @@ class SearchStats:
     label: str
     iterations: int = 0
     elapsed_sec: float = 0.0
-    principal_variation: Optional[List[Any]] = None
-    root_value: Optional[float] = None
-    extra: Dict[str, Any] = field(default_factory=dict)
+    principal_variation: list[Any] | None = None
+    root_value: float | None = None
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 class Agent(ABC, Generic[State, Action]):
@@ -61,7 +61,7 @@ class Agent(ABC, Generic[State, Action]):
     Subclasses must implement ``select_action`` which receives the full
     game rules object and the current state, and returns the chosen action.
 
-    Type parameters (REFACTOR.md §5 T4):
+    Type parameters (docs/archive/REFACTOR.md §5 T4):
         State:  the game state type the agent operates on
         Action: the action type the agent returns
 
@@ -73,7 +73,7 @@ class Agent(ABC, Generic[State, Action]):
     internals.
     """
 
-    def __init__(self, label: Optional[str] = None) -> None:
+    def __init__(self, label: str | None = None) -> None:
         self._label = label
 
     @property
@@ -99,9 +99,7 @@ class Agent(ABC, Generic[State, Action]):
         """
         ...
 
-    def notify_result(
-        self, game: Game[State, Action], state: State, reward: float
-    ) -> None:
+    def notify_result(self, game: Game[State, Action], state: State, reward: float) -> None:
         """Called at game end with the final state and this agent's reward.
 
         Override for learning agents that need post-game updates.
@@ -112,7 +110,7 @@ class Agent(ABC, Generic[State, Action]):
         """Reset any internal state between games."""
         pass
 
-    def last_search_stats(self) -> Optional[SearchStats]:
+    def last_search_stats(self) -> SearchStats | None:
         """Return diagnostic stats from the most recent ``select_action``.
 
         Default: ``None``. Search-based agents override (see

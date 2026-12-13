@@ -68,6 +68,15 @@
                 label.appendChild(range);
                 this.seatsContainer.appendChild(label);
             }
+            if (spec.key === "kingdomino") {
+                const label = document.createElement("label");
+                label.textContent = "Kingdom size ";
+                const size = document.createElement("select");
+                size.dataset.gameOption = "board_size";
+                size.innerHTML = '<option value="5">5×5</option><option value="7">7×7 Mighty Duel (2 players)</option>';
+                label.appendChild(size);
+                this.seatsContainer.appendChild(label);
+            }
             this._renderSeatRows();
         }
 
@@ -76,6 +85,11 @@
             for (const el of existing) el.remove();
             const game = this._currentGame();
             const agents = this._agentsForGame(game);
+            const size = this.seatsContainer.querySelector('[data-game-option="board_size"]');
+            if (size) {
+                size.options[1].disabled = this._seatCount !== 2;
+                if (this._seatCount !== 2) size.value = "5";
+            }
 
             for (let i = 0; i < this._seatCount; i++) {
                 const row = document.createElement("div");
@@ -128,7 +142,9 @@
                 game: game.key,
                 players,
                 seed: Number.isFinite(seed) ? seed : null,
-                game_options: {},
+                game_options: Object.fromEntries(Array.from(
+                    this.seatsContainer.querySelectorAll("[data-game-option]"),
+                ).map(input => [input.dataset.gameOption, Number(input.value)])),
             });
         }
     }

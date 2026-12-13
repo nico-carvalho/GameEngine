@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Dict, List, Tuple
 
 
 class Terrain(IntEnum):
@@ -24,12 +23,11 @@ class Terrain(IntEnum):
 
 TERRAIN_NAMES = ("wheat", "forest", "water", "grass", "swamp", "mine", "castle")
 
-_TERRAIN_FROM_STR: Dict[str, Terrain] = {n: Terrain(i) for i, n in enumerate(TERRAIN_NAMES)}
+_TERRAIN_FROM_STR: dict[str, Terrain] = {n: Terrain(i) for i, n in enumerate(TERRAIN_NAMES)}
 
 # Pre-computed match matrix: castle matches everything, same terrain matches.
 _MATCH = tuple(
-    t1 == Terrain.CASTLE or t2 == Terrain.CASTLE or t1 == t2
-    for t1 in range(7) for t2 in range(7)
+    t1 == Terrain.CASTLE or t2 == Terrain.CASTLE or t1 == t2 for t1 in range(7) for t2 in range(7)
 )
 
 
@@ -61,11 +59,11 @@ class TileHalf:
 
 
 # Rotation data: (swap_halves, dx, dy)
-ROTATION_DATA: Tuple[Tuple[bool, int, int], ...] = (
-    (False, 1, 0),   # 0°  horizontal
-    (False, 0, 1),   # 90° vertical down
-    (True, 1, 0),    # 180° horizontal flip
-    (True, 0, 1),    # 270° vertical up
+ROTATION_DATA: tuple[tuple[bool, int, int], ...] = (
+    (False, 1, 0),  # 0°  horizontal
+    (False, 0, 1),  # 90° vertical down
+    (True, 1, 0),  # 180° horizontal flip
+    (True, 0, 1),  # 270° vertical up
 )
 
 
@@ -76,7 +74,7 @@ class Tile:
     right: TileHalf
     rotation: int = 0  # 0-3
 
-    def get_positions(self, bx: int, by: int) -> List[Tuple[int, int, TileHalf]]:
+    def get_positions(self, bx: int, by: int) -> list[tuple[int, int, TileHalf]]:
         swap, dx, dy = ROTATION_DATA[self.rotation % 4]
         if swap:
             return [(bx, by, self.right), (bx + dx, by + dy, self.left)]
@@ -108,31 +106,63 @@ class Tile:
 # Built-in tile definitions (no external file dependency)
 # ---------------------------------------------------------------------------
 
-_TILE_DEFS: List[Tuple[int, str, str, int, int]] = [
+_TILE_DEFS: list[tuple[int, str, str, int, int]] = [
     # (id, left_terrain, right_terrain, crowns_left, crowns_right)
-    (1,"wheat","wheat",0,0),(2,"wheat","wheat",0,0),(3,"forest","forest",0,0),
-    (4,"forest","forest",0,0),(5,"forest","forest",0,0),(6,"forest","forest",0,0),
-    (7,"water","water",0,0),(8,"water","water",0,0),(9,"water","water",0,0),
-    (10,"grass","grass",0,0),(11,"grass","grass",0,0),(12,"swamp","swamp",0,0),
-    (13,"wheat","forest",0,0),(14,"wheat","water",0,0),(15,"wheat","grass",0,0),
-    (16,"wheat","swamp",0,0),(17,"forest","water",0,0),(18,"forest","grass",0,0),
-    (19,"wheat","forest",1,0),(20,"wheat","grass",1,0),(21,"wheat","wheat",1,0),
-    (22,"wheat","swamp",1,0),(23,"wheat","mine",1,0),(24,"forest","wheat",1,0),
-    (25,"forest","wheat",1,0),(26,"forest","wheat",1,0),(27,"forest","wheat",1,0),
-    (28,"forest","water",1,0),(29,"forest","grass",1,0),(30,"water","wheat",1,0),
-    (31,"water","wheat",1,0),(32,"water","forest",1,0),(33,"water","forest",1,0),
-    (34,"water","forest",1,0),(35,"water","forest",1,0),(36,"wheat","grass",0,1),
-    (37,"water","grass",0,1),(38,"wheat","swamp",0,1),(39,"grass","swamp",0,1),
-    (40,"mine","wheat",1,0),(41,"wheat","grass",0,2),(42,"water","grass",0,2),
-    (43,"wheat","swamp",0,2),(44,"grass","swamp",0,2),(45,"mine","wheat",2,0),
-    (46,"swamp","mine",0,2),(47,"swamp","mine",0,2),(48,"wheat","mine",0,3),
+    (1, "wheat", "wheat", 0, 0),
+    (2, "wheat", "wheat", 0, 0),
+    (3, "forest", "forest", 0, 0),
+    (4, "forest", "forest", 0, 0),
+    (5, "forest", "forest", 0, 0),
+    (6, "forest", "forest", 0, 0),
+    (7, "water", "water", 0, 0),
+    (8, "water", "water", 0, 0),
+    (9, "water", "water", 0, 0),
+    (10, "grass", "grass", 0, 0),
+    (11, "grass", "grass", 0, 0),
+    (12, "swamp", "swamp", 0, 0),
+    (13, "wheat", "forest", 0, 0),
+    (14, "wheat", "water", 0, 0),
+    (15, "wheat", "grass", 0, 0),
+    (16, "wheat", "swamp", 0, 0),
+    (17, "forest", "water", 0, 0),
+    (18, "forest", "grass", 0, 0),
+    (19, "wheat", "forest", 1, 0),
+    (20, "wheat", "water", 1, 0),
+    (21, "wheat", "grass", 1, 0),
+    (22, "wheat", "swamp", 1, 0),
+    (23, "wheat", "mine", 1, 0),
+    (24, "forest", "wheat", 1, 0),
+    (25, "forest", "wheat", 1, 0),
+    (26, "forest", "wheat", 1, 0),
+    (27, "forest", "wheat", 1, 0),
+    (28, "forest", "water", 1, 0),
+    (29, "forest", "grass", 1, 0),
+    (30, "water", "wheat", 1, 0),
+    (31, "water", "wheat", 1, 0),
+    (32, "water", "forest", 1, 0),
+    (33, "water", "forest", 1, 0),
+    (34, "water", "forest", 1, 0),
+    (35, "water", "forest", 1, 0),
+    (36, "wheat", "grass", 0, 1),
+    (37, "water", "grass", 0, 1),
+    (38, "wheat", "swamp", 0, 1),
+    (39, "grass", "swamp", 0, 1),
+    (40, "mine", "wheat", 1, 0),
+    (41, "wheat", "grass", 0, 2),
+    (42, "water", "grass", 0, 2),
+    (43, "wheat", "swamp", 0, 2),
+    (44, "grass", "swamp", 0, 2),
+    (45, "mine", "wheat", 2, 0),
+    (46, "swamp", "mine", 0, 2),
+    (47, "swamp", "mine", 0, 2),
+    (48, "wheat", "mine", 0, 3),
 ]
 
 
-_ORIENTATION_CACHE: Dict[int, Tuple[Tile, Tile, Tile, Tile]] = {}
+_ORIENTATION_CACHE: dict[int, tuple[Tile, Tile, Tile, Tile]] = {}
 
 
-def _populate_orientation_cache(tiles: List[Tile]) -> None:
+def _populate_orientation_cache(tiles: list[Tile]) -> None:
     """Pre-compute all 4 rotations for each tile.
 
     The comprehension produces exactly four rotations (``range(4)``) so
@@ -140,7 +170,7 @@ def _populate_orientation_cache(tiles: List[Tile]) -> None:
     as a 4-tuple (rather than ``tuple(...)``) lets mypy infer the
     ``Tuple[Tile, Tile, Tile, Tile]`` declared in ``_ORIENTATION_CACHE``
     and removes the prior ``# type: ignore[assignment]`` (T3 in
-    REFACTOR.md).
+    docs/archive/REFACTOR.md).
     """
     for t in tiles:
         if t.tile_id not in _ORIENTATION_CACHE:
@@ -156,14 +186,16 @@ def clear_orientation_cache() -> None:
     _ORIENTATION_CACHE.clear()
 
 
-def make_all_tiles() -> List[Tile]:
+def make_all_tiles() -> list[Tile]:
     """Create the full set of 48 Kingdomino tiles."""
     tiles = []
     for tid, lt, rt, cl, cr in _TILE_DEFS:
-        tiles.append(Tile(
-            tile_id=tid,
-            left=TileHalf(_TERRAIN_FROM_STR[lt], cl),
-            right=TileHalf(_TERRAIN_FROM_STR[rt], cr),
-        ))
+        tiles.append(
+            Tile(
+                tile_id=tid,
+                left=TileHalf(_TERRAIN_FROM_STR[lt], cl),
+                right=TileHalf(_TERRAIN_FROM_STR[rt], cr),
+            )
+        )
     _populate_orientation_cache(tiles)
     return tiles

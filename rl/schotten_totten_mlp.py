@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from rl.provenance import learning_schema, validate_learning_examples, validate_learning_schema
 from rl.search_data import SearchDataExample, read_search_data
 
 try:  # pragma: no cover - skip-aware tests cover both environments.
@@ -20,7 +21,7 @@ except ImportError:  # pragma: no cover
     F = None  # type: ignore[assignment]
 
 
-INPUT_SIZE = 1055
+INPUT_SIZE = 1082
 ACTION_SIZE = 496
 
 
@@ -122,6 +123,11 @@ def load_schotten_totten_policy_fn(
             "cli.train_search_policy."
         )
     payload = torch.load(path, map_location="cpu")
+    validate_learning_schema(payload.get("learning_schema", {}), "schotten_totten")
+    if payload.get("input_size") != INPUT_SIZE:
+        raise ValueError(
+            "Checkpoint uses an obsolete Schotten Totten observation; retrain with version 2"
+        )
     model = SchottenTottenPolicyValueMLP(
         input_size=int(payload["input_size"]),
         action_size=int(payload["action_size"]),
@@ -170,7 +176,15 @@ def _train_epoch(
         logits, values = model(x)
         logits = logits.masked_fill(~legal, -1e9)
         policy_loss = -(target_policy * F.log_softmax(logits, dim=1)).sum(dim=1).mean()
-        value_loss = F.mse_loss(values, target_value)
+        known = torch.tensor(
+            [
+                float(ex.metadata.get("value_source") in {"terminal", "search_bootstrap"})
+                for ex in batch
+            ]
+        )
+        value_loss = (
+            F.mse_loss(values, target_value, reduction="none") * known
+        ).sum() / known.sum().clamp(min=1)
         loss = policy_loss + config.value_loss_weight * value_loss
 
         optimizer.zero_grad()
@@ -192,6 +206,7 @@ def _train_epoch(
 def _validate_examples(examples: list[SearchDataExample]) -> None:
     if not examples:
         raise ValueError("Search dataset is empty")
+    validate_learning_examples(examples, "schotten_totten")
     for idx, example in enumerate(examples):
         if len(example.observation) != INPUT_SIZE:
             raise ValueError(f"Example {idx} has invalid observation length")
@@ -208,6 +223,7 @@ def _save_checkpoint(
     history: list[dict[str, float]],
 ) -> None:
     payload = {
+        "learning_schema": learning_schema("schotten_totten"),
         "model_state": model.state_dict(),
         "input_size": INPUT_SIZE,
         "action_size": ACTION_SIZE,

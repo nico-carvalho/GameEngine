@@ -30,7 +30,8 @@ the shell both consume the structured fields.
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 
 class GameEngineError(Exception):
@@ -90,6 +91,7 @@ class MaxTurnsExceeded(GameEngineError):
     """
 
     def __init__(self, game_name: str, max_turns: int) -> None:
+        self.partial_result: Any = None
         self.game_name = game_name
         self.max_turns = max_turns
         super().__init__(
@@ -112,9 +114,7 @@ class UnknownGameError(GameEngineError, KeyError):
         avail = ", ".join(sorted(self.available)) or "<none>"
         # Call GameEngineError.__init__ rather than KeyError's to avoid
         # KeyError's built-in ``repr``-wrapping of the message.
-        GameEngineError.__init__(
-            self, f"Unknown game key {key!r}. Known: [{avail}]"
-        )
+        GameEngineError.__init__(self, f"Unknown game key {key!r}. Known: [{avail}]")
 
 
 class UnknownAgentError(GameEngineError, KeyError):
@@ -128,9 +128,7 @@ class UnknownAgentError(GameEngineError, KeyError):
         self.kind = kind
         self.available = tuple(available)
         avail = ", ".join(sorted(self.available)) or "<none>"
-        GameEngineError.__init__(
-            self, f"Unknown agent kind {kind!r}. Known: [{avail}]"
-        )
+        GameEngineError.__init__(self, f"Unknown agent kind {kind!r}. Known: [{avail}]")
 
 
 class AgentTimeoutError(GameEngineError):
@@ -145,8 +143,7 @@ class AgentTimeoutError(GameEngineError):
         self.player_id = player_id
         self.budget_sec = budget_sec
         super().__init__(
-            f"Player {player_id} exceeded the select_action budget "
-            f"of {budget_sec:.3f}s."
+            f"Player {player_id} exceeded the select_action budget of {budget_sec:.3f}s."
         )
 
 

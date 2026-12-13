@@ -1,4 +1,4 @@
-"""Exception hierarchy + Environment strict-mode behaviour (REFACTOR.md §10.3).
+"""Exception hierarchy + Environment strict-mode behaviour (docs/archive/REFACTOR.md §10.3).
 
 These tests pin the contract that (a) every framework error is catchable
 as :class:`engine.errors.GameEngineError` and (b) ``Environment`` raises

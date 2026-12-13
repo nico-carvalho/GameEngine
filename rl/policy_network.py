@@ -10,14 +10,14 @@ Requires PyTorch (optional dependency).
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, List, Optional, Tuple
+from typing import Any
 
 
 class PolicyValueNetwork(ABC):
     """Abstract interface for policy-value networks."""
 
     @abstractmethod
-    def predict(self, state_encoding: Any) -> Tuple[List[float], float]:
+    def predict(self, state_encoding: Any) -> tuple[list[float], float]:
         """Predict action probabilities and state value.
 
         Args:
@@ -32,27 +32,25 @@ class PolicyValueNetwork(ABC):
     @abstractmethod
     def train_batch(
         self,
-        states: List[Any],
-        target_policies: List[List[float]],
-        target_values: List[float],
+        states: list[Any],
+        target_policies: list[list[float]],
+        target_values: list[float],
     ) -> float:
         """Train on a batch of examples. Returns loss."""
         ...
 
     @abstractmethod
-    def save(self, path: str) -> None:
-        ...
+    def save(self, path: str) -> None: ...
 
     @abstractmethod
-    def load(self, path: str) -> None:
-        ...
+    def load(self, path: str) -> None: ...
 
 
 def create_mlp_network(
     input_size: int,
     action_size: int,
-    hidden_sizes: Tuple[int, ...] = (256, 128),
-) -> Optional[Any]:
+    hidden_sizes: tuple[int, ...] = (256, 128),
+) -> Any | None:
     """Create a simple MLP policy-value network.
 
     Returns None if PyTorch is not available.
@@ -77,13 +75,13 @@ def create_mlp_network(
             self.value_head = nn.Linear(prev, 1)
             self.optimizer = torch.optim.Adam(self.parameters(), lr=1e-3)
 
-        def forward(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
             shared = self.shared(x)
             policy = F.softmax(self.policy_head(shared), dim=-1)
             value = torch.tanh(self.value_head(shared))
             return policy, value
 
-        def predict(self, state_encoding: Any) -> Tuple[List[float], float]:
+        def predict(self, state_encoding: Any) -> tuple[list[float], float]:
             self.eval()
             with torch.no_grad():
                 x = torch.FloatTensor(state_encoding).unsqueeze(0)
@@ -92,9 +90,9 @@ def create_mlp_network(
 
         def train_batch(
             self,
-            states: List[Any],
-            target_policies: List[List[float]],
-            target_values: List[float],
+            states: list[Any],
+            target_policies: list[list[float]],
+            target_values: list[float],
         ) -> float:
             self.train()
             x = torch.FloatTensor(states)
@@ -109,7 +107,7 @@ def create_mlp_network(
             self.optimizer.zero_grad()
             loss.backward()
             self.optimizer.step()
-            return loss.item()
+            return float(loss.item())
 
         def save(self, path: str) -> None:
             torch.save(self.state_dict(), path)

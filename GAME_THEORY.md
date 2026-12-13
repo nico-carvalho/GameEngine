@@ -38,9 +38,11 @@ Games declare metadata through `GameType`:
 - `GENERAL_SUM`
 - `COOPERATIVE`
 
-Current games are sequential. 4 in a Row is deterministic perfect information.
-Schotten Totten, Odin, and Solitaire are imperfect information. Kingdomino is
-stochastic perfect information.
+All six games are sequential. Four-in-a-Row and International Checkers
+are deterministic games of perfect information. Schotten Totten, Odin,
+Klondike and Kingdomino involve hidden information. In Kingdomino, players
+see the boards and draft rows while the future stack and removed tiles
+remain hidden.
 
 ## Chance
 
@@ -83,11 +85,12 @@ All games expose fixed action slots for policies:
 | Kingdomino | 681 |
 | Odin | 3634 |
 | Solitaire | 685 |
+| Checkers (international) | 2500 |
 
-RL currently uses this only for 4 in a Row. Future RL on hidden-information
-games must validate information-state tensors and avoid hidden-state leakage.
-Datasets generated with non-belief teachers on hidden-information games are
-diagnostic only and must be labeled that way.
+Four-in-a-Row and Schotten Totten have game-specific learners. For
+hidden-information games, the observation must respect the acting player's
+information boundary. Data from non-belief teachers in these games is
+diagnostic only.
 
 ## Agent Action Policy
 
@@ -117,10 +120,14 @@ actions remain explicit experiment/profile choices, not the rules contract.
 
 ## Single-Player Scoring
 
-Single-player games are evaluated as puzzles, not as draws against an absent
-opponent. A terminal reward above zero is a win; zero reward, blocked play, or
-turn-cap exhaustion is a loss. This is especially important for Solitaire,
-where weak generic agents can legally loop for many turns.
+In Klondike, a positive reward means the puzzle was solved. A clean
+zero-reward ending counts as a loss. The CLI reports aborted games separately
+and excludes them from the displayed win percentage. Benchmark reports keep
+cutoffs visible so an agent cannot improve its record by failing to finish.
+
+In multiplayer scoring, only seats tied for the highest reward receive draw
+credit. A unique leader wins. Strategy Atlas reports win share separately
+from game-specific quantities such as territory scores and penalty points.
 
 ## Design Rules
 
@@ -138,10 +145,21 @@ where weak generic agents can legally loop for many turns.
   so MCTS, AlphaBeta/Minimax, IS-PUCT, belief search, heuristics, and guarded RL
   can be compared without reading algorithm-specific fields first.
 
-## Future Work
+## State and evidence compatibility
 
-- Simultaneous-move games are not supported yet.
-- Universal RL beyond 4IR requires per-game tensor validation and action-mask
-  tests.
-- Imperfect-information RL should use information-state datasets, not raw
-  private states.
+Exact state keys must preserve future rule behavior, including repetition
+history and draw clocks in Checkers. Observations must distinguish public
+decision context such as Kingdomino's active tile and draft rows. Within a
+state, every legal action must round-trip through its integer encoding.
+
+Rules, observations and action codecs have independent versions. A fixed
+mask width alone cannot establish compatibility. See [training data](RL.md#dataset-and-checkpoint-compatibility)
+and [campaign compatibility](STRATEGY.md#campaign-compatibility-and-confirmation)
+for the checks applied to stored data.
+
+### Odin rule and belief scope
+
+The implemented variant automatically finishes a uniform hand when its
+owner leads the round. A responder with a uniform hand still follows the
+ordinary response rules. The acting player's belief samples have equal
+weight. The pressure adjustment only applies to nonacting observers.

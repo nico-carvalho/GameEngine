@@ -3,7 +3,8 @@
 Odin has multiple hidden hands. The base determinization already
 resamples those hands and the deal deck from public information. This
 model adds a small plausibility weight for worlds where the sampled
-current player has practical plays against the public table.
+current player has practical plays against the public table. This only
+affects a non-acting observer. Search at the acting root is uniform.
 """
 
 from __future__ import annotations
@@ -37,4 +38,3 @@ class OdinBeliefModel(BeliefModel[OdinState]):
         uniform_bonus = 0.5 if is_uniform(hand) else 0.0
         pressure = math.log1p(play_count) * 0.15 + uniform_bonus
         return min(3.0, 1.0 + pressure)
-

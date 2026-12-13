@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
-import random
 from dataclasses import asdict, replace
 from pathlib import Path
 
+from rl.dataset_split import position_key, split_positions
 from rl.four_in_a_row_data import search_example_with_tactical_policy_target
-from rl.provenance import write_dataset_provenance
+from rl.provenance import file_sha256, write_dataset_provenance
 from rl.search_data import SearchDataExample, read_search_data
 
 
@@ -24,12 +23,12 @@ def main() -> None:
     parser.add_argument(
         "--dedupe",
         action="store_true",
-        help="Keep only one example per exact observation/legal-mask/player hash.",
+        help="Keep the first example per canonical model input, grouping 4IR reflections.",
     )
     parser.add_argument(
         "--hash-split",
         action="store_true",
-        help="Split train/validation by example hash instead of shuffled rows.",
+        help="Compatibility flag: splits always group equivalent positions before augmentation.",
     )
     parser.add_argument(
         "--policy-temperature",
@@ -52,6 +51,8 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
 
+    if args.val_out is not None and Path(args.train_out).resolve() == Path(args.val_out).resolve():
+        raise ValueError("Training and validation outputs must be different files")
     examples: list[SearchDataExample] = []
     for path in args.inputs:
         examples.extend(read_search_data(path))
@@ -70,21 +71,11 @@ def main() -> None:
     if args.dedupe:
         examples = _dedupe_examples(examples)
 
-    rng = random.Random(args.seed)
-    val_count = 0
-    if args.val_out is not None and args.hash_split:
-        train, validation = _hash_split_examples(
-            examples,
-            val_fraction=args.val_fraction,
-            seed=args.seed,
-        )
-        val_count = len(validation)
-    else:
-        rng.shuffle(examples)
-        if args.val_out is not None:
-            val_count = max(1, int(len(examples) * max(0.0, min(0.9, args.val_fraction))))
-        validation = examples[:val_count]
-        train = examples[val_count:]
+    train, validation = split_positions(
+        examples,
+        fraction=args.val_fraction if args.val_out is not None else 0.0,
+        salt=str(args.seed),
+    )
 
     _write_jsonl(args.train_out, train)
     _write_provenance(
@@ -105,7 +96,7 @@ def main() -> None:
             original_count=original_count,
             prepared_count=len(examples),
             output_count=len(validation),
-            held_out=args.hash_split,
+            held_out=bool(validation),
         )
 
     print("\nRL dataset")
@@ -116,7 +107,7 @@ def main() -> None:
         print(f"Policy temperature: {args.policy_temperature}")
     if args.tactical_targets:
         print("Tactical targets: baked")
-    print(f"Split mode: {'hash' if args.hash_split else 'shuffle'}")
+    print("Split mode: canonical position groups (including reflections)")
     print(f"Train examples: {len(train)} -> {args.train_out}")
     if args.val_out is not None:
         print(f"Validation examples: {len(validation)} -> {args.val_out}")
@@ -148,9 +139,14 @@ def _write_provenance(
         "prepared_examples": prepared_count,
         "output_examples": output_count,
         "dedupe": bool(args.dedupe),
-        "hash_split": bool(args.hash_split),
-        "split_mode": "hash" if args.hash_split else "shuffle",
+        "hash_split": True,
+        "split_mode": "canonical_group_hash",
         "held_out": bool(held_out),
+        "partition_schema": "model_inputs.v4",
+        "input_encoder": "4IR two CNN planes / Schotten observation tensor; perspective encoded in features",
+        "grouping": "feature-identical inputs and 4IR horizontal reflections; masks excluded conservatively",
+        "training_dataset": str(Path(args.train_out).resolve()),
+        "training_dataset_sha256": file_sha256(args.train_out),
         "val_fraction": args.val_fraction,
         "seed": args.seed,
         "policy_temperature": args.policy_temperature,
@@ -160,14 +156,7 @@ def _write_provenance(
 
 
 def _example_hash(example: SearchDataExample) -> str:
-    payload = {
-        "game": example.game,
-        "player_id": example.player_id,
-        "observation": example.observation,
-        "legal_mask": example.legal_mask,
-    }
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha1(raw).hexdigest()
+    return position_key(example)
 
 
 def _dedupe_examples(examples: list[SearchDataExample]) -> list[SearchDataExample]:
@@ -188,27 +177,7 @@ def _hash_split_examples(
     val_fraction: float,
     seed: int | None,
 ) -> tuple[list[SearchDataExample], list[SearchDataExample]]:
-    fraction = max(0.0, min(0.9, val_fraction))
-    if fraction <= 0.0 or len(examples) < 2:
-        return examples, []
-
-    salt = "" if seed is None else str(seed)
-    threshold = int(fraction * (2**64 - 1))
-    train: list[SearchDataExample] = []
-    validation: list[SearchDataExample] = []
-    for example in examples:
-        digest = hashlib.sha1((salt + _example_hash(example)).encode("utf-8")).hexdigest()
-        bucket = int(digest[:16], 16)
-        if bucket <= threshold:
-            validation.append(example)
-        else:
-            train.append(example)
-
-    if not validation:
-        validation.append(train.pop())
-    if not train:
-        train.append(validation.pop())
-    return train, validation
+    return split_positions(examples, fraction=val_fraction, salt=str(seed))
 
 
 def _retarget_policy_from_action_values(
@@ -220,7 +189,7 @@ def _retarget_policy_from_action_values(
     if not values:
         return example
     legal_scores: list[tuple[int, float]] = []
-    for action_id, (mask, value) in enumerate(zip(example.legal_mask, values)):
+    for action_id, (mask, value) in enumerate(zip(example.legal_mask, values, strict=False)):
         if not mask or value is None or not math.isfinite(float(value)):
             continue
         legal_scores.append((action_id, float(value)))
@@ -229,10 +198,7 @@ def _retarget_policy_from_action_values(
 
     temp = max(temperature, 1e-6)
     shift = max(score for _, score in legal_scores)
-    weights = [
-        (action_id, math.exp((score - shift) / temp))
-        for action_id, score in legal_scores
-    ]
+    weights = [(action_id, math.exp((score - shift) / temp)) for action_id, score in legal_scores]
     total = sum(weight for _, weight in weights)
     if total <= 0.0:
         return example

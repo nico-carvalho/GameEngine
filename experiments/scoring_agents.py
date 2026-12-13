@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from agents.base import Agent
 from agents.defaults import TOURNAMENT, VALID_AGENT_KEYS, create_agent
+from engine.game import Game
 from experiments.scoring_types import AgentFactory
 from experiments.search_benchmarking import (
     SearchBenchmarkProfile,
@@ -19,7 +21,7 @@ def keyed_agent_factory(
 ) -> AgentFactory:
     """Build a scoring factory for any registered benchmark/agent key."""
 
-    def factory(game, seed):
+    def factory(game: Game, seed: int) -> Agent:
         if model_key in search_model_keys():
             return build_search_benchmark_agent(
                 model_key,

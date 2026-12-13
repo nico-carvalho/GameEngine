@@ -1,7 +1,8 @@
 # Architecture
 
-This is a compact map of the engine. Historical rationale is archived under
-`docs/archive/`.
+The game implementations own the rules. Match runners, browser sessions and
+search algorithms call the same game API. The [documentation index](docs/README.md)
+links to the individual workflows.
 
 ## System Layers
 
@@ -12,9 +13,10 @@ This is a compact map of the engine. Historical rationale is archived under
 | Agents | `agents/` | `select_action(game, state)` implementations and wrappers. |
 | Algorithms | `algorithms/` | AlphaBeta/Minimax, MCTS, evolutionary optimization, shared search results. |
 | Experiments | `experiments/` | Match runner, scoring, tournaments, paired benchmarks, profiling utilities. |
-| RL | `rl/` | 4IR data conversion, CNN models, training, checkpoint loading, scoring. |
+| RL | `rl/` | Dataset preparation, Four-in-a-Row CNN and Schotten Totten MLP training, checkpoint evaluation. |
 | CLI | `cli/` | User-facing commands around the engine. |
 | Interface | `interface/` | Browser UI, WebSocket game sessions, renderer adapters. |
+| Strategy | `strategy/` | Decision evidence, paired interventions, bias audits, claims, and Strategy Atlas data. |
 
 Agent construction is routed through `agents.defaults`. Model lifecycle,
 compatibility, and experimental/diagnostic status are defined once in
@@ -24,7 +26,7 @@ Every stochastic factory accepts a per-match seed.
 ## Match Flow
 
 ```text
-CLI/UI/experiment
+CLI match or experiment
   -> make game
   -> make agents
   -> wrap imperfect-information agents with determinization
@@ -34,10 +36,14 @@ CLI/UI/experiment
   -> terminal rewards or typed error
 ```
 
-The environment owns strictness, turn limits, chance resolution, and match
-result bookkeeping. It resets agents at match start so tree/state caches do not
-leak across games. Algorithms do not mutate global state; they use
-`apply_action` / `undo_action` on the provided state.
+`Environment.run()` handles strictness, turn limits, chance resolution and
+match results. It resets agents at the start of each match. Search uses
+`apply_action` and `undo_action` to explore a position.
+
+Browser games use [GameSession](interface/game_session.py) instead of running
+a whole match at once. The session accepts human input, advances AI and chance
+turns, and publishes a view for each connected client. See the [interface guide](INTERFACE.md)
+for ownership and Undo behavior.
 
 ## Game Contract
 
@@ -165,11 +171,14 @@ determinization before calling `select_action`.
 The wrapper samples legal public-information worlds through
 `sample_determinization`. The inner agent never receives the true hidden state.
 
-This is required for Schotten Totten, Odin, and Solitaire.
+This is required for Schotten Totten, Odin, Solitaire and Kingdomino's hidden
+future stack/removed tiles. Public boards and current drafts remain visible.
 
 ## RL Architecture
 
-Current RL is 4IR-only.
+4IR is the primary policy/value learning workflow. Schotten Totten also has a
+game-specific MLP learner. Generic self-play for games without a parameter
+learner is explicitly a collection/demo workflow.
 
 Data path:
 
@@ -197,6 +206,29 @@ determinization, strictness, and environment construction.
 
 Legacy benchmark, tournament, and parallel runners route through this fair path
 with seeded strict defaults. Lenient mode is explicit.
+
+## Strategy Analysis Architecture
+
+`Environment` accepts an optional read-only `MatchObserver`. It passes cloned
+states, legal actions, timings, and `SearchStats`; normal games and scoring APIs
+remain unchanged. `strategy.DecisionObserver` converts those callbacks into
+actor-safe, JSON-stable evidence.
+
+Each `StrategyRunner` executes homogeneous and rotated mixed-model lineups,
+reuses seeds/deals for forced opening/response arms, and writes one schema-v6 SQLite
+artifact. Deterministic logical match IDs allow failed runs to resume while a
+completed artifact is immutable. DB, manifest, and aggregate hashes are
+verified together, and recorded matches can be reconstructed exactly. Primary
+outcomes use explicit win share (`1` for a unique win, `0.5` for an unresolved
+draw, and `0` for a loss); raw game scores and margins are stored separately as
+secondary diagnostics rather than being presented as win probabilities.
+
+Adapters own game-specific spatial canonicalization and action tags. Analysis
+then produces observed, equally weighted model/profile and seed-block,
+paired causal, and difference views. Seat/phase filters select evidence;
+they do not remove all observational confounding. Claims are gated by holdout replication,
+cross-model and cross-budget stability, FDR, practical size, and
+observed/causal agreement.
 
 Benchmark and search-matrix W/D/L/reward/latency aggregation share thin metrics
 helpers so legacy CLIs keep their output shape while using one calculation
@@ -230,9 +262,9 @@ Use `experiments.search_benchmark_runner` for legacy/search-specific matrices:
 - Single-player cells run each model independently on shared seeded deals.
 - Fixed 4IR opening suites.
 - Shared pair seeds.
-- Diagnostic PIMC wrappers such as `alphabeta_pimc_diagnostic` and
-  `mcts_pimc_diagnostic` on imperfect-information games. These require
-  `--include-diagnostics` and are non-promotion-eligible.
+- The current public catalog restricts exposed model choices. Historical
+  diagnostic keys in archived commands are not current CLI choices;
+  `--include-diagnostics` is retained as a compatibility option.
 
 ## Adding a Game
 
@@ -244,6 +276,14 @@ Use `experiments.search_benchmark_runner` for legacy/search-specific matrices:
 6. Register the game in the registry/factories.
 7. Add undo, legal-action, observation, and benchmark smoke tests.
 
+International Checkers follows this contract with complete multi-capture
+actions. Its rules action set enforces mandatory maximum capture; this is a
+rule of the game, not search pruning. A one-state legal-action cache is keyed
+by the state's mutation version and restored by undo, so search remains exact.
+Its AlphaBeta leaf uses a capture-only quiescence extension. Low-budget MCTS
+uses ordered progressive widening for flying-king positions, and the heuristic
+agent performs an exact three-ply tactical response before static evaluation.
+
 ## Adding an Agent
 
 1. Subclass `Agent`.
@@ -254,6 +294,18 @@ Use `experiments.search_benchmark_runner` for legacy/search-specific matrices:
 
 ## Current Design Constraints
 
+Profiling and scoring share effective-agent/provenance helpers in
+`experiments/search_benchmarking.py`. Profiling derives stable per-case and
+per-seat seeds; scoring preserves its historical seed schedule. Metadata
+distinguishes outer determinization from internal beliefs and soft per-search
+budgets. Local Solitaire checkpoints in `experiments/solitaire_diagnostics.py`
+are private diagnostic fixtures, separate from public replay/export payloads.
+
+Kingdomino's existing optional heuristic hook estimates SELECT utility by
+placing a visible tile on scratch board state. It does not alter placement
+rules or add recursive search. See the [performance follow-up](docs/reports/performance-followup-2026-09-30.md)
+for validation and the estimator's horizon limits.
+
 - No agent should rely on per-game private state unless the game exposes it as
   public information.
 - Search hooks must stay generic and optional.
@@ -263,3 +315,26 @@ Use `experiments.search_benchmark_runner` for legacy/search-specific matrices:
 - General scoring should add game-specific cases through `ScoringCase`
   factories, not by branching in the match runner.
 - RL promotion must use pure `rl`, not guarded hybrids.
+
+
+## Enforced correctness boundaries
+
+Odin's ordinary `evaluate` remains the configurable greedy-agent evaluator.
+`evaluate_search` uses consistent recorded-penalty and remaining-card scales,
+with neutral partial deals, through `heuristic_fast` and `search_leaf_rewards`.
+Rollouts include full legal responses on multi-card tables and rank them with
+the existing public-information priors. These local hooks passed the
+[two-player experiment and regression checks](docs/reports/odin-solution-experiments-2026-10-01.md);
+strength at other budgets/player counts remains to be measured.
+
+The two learners share schema validation in [rl/provenance.py](rl/provenance.py)
+and position grouping in [rl/dataset_split.py](rl/dataset_split.py). Matching
+tensor dimensions alone cannot establish compatibility.
+
+The [Atlas guide](STRATEGY.md#campaign-compatibility-and-confirmation) describes
+how the runner freezes a campaign, merges independent shards and checks claims.
+Filtered views remain exploratory.
+
+Bundled defaults live under `engine/config_defaults/`. The configuration
+registry resolves local overrides separately so experiments can write
+results without modifying installed resources.

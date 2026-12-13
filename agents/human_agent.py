@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 from agents.base import Agent
 from engine.game import Game
@@ -11,7 +11,7 @@ from engine.game import Game
 class HumanAgent(Agent):
     """Interactive CLI agent for human players."""
 
-    def __init__(self, label: Optional[str] = None) -> None:
+    def __init__(self, label: str | None = None) -> None:
         super().__init__(label=label or "Human")
 
     def select_action(self, game: Game, state: Any) -> Any:
@@ -20,10 +20,10 @@ class HumanAgent(Agent):
             return None
 
         player_id = game.current_player(state)
-        print(f"\n{'='*60}")
+        print(f"\n{'=' * 60}")
         print(f"  Player {player_id}'s turn ({self.label})")
-        print(f"{'='*60}")
-        print(game.render_state(state))
+        print(f"{'=' * 60}")
+        print(game.observation_string(state, player_id))
         print()
         print("Legal actions:")
         for i, action in enumerate(actions):

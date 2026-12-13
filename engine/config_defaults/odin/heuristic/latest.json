@@ -1,0 +1,28 @@
+{
+  "game": "odin",
+  "agent_type": "heuristic",
+  "version": 4,
+  "created_at": "2026-05-10T20:52:24.748461+00:00",
+  "params": {
+    "card_count": 0.6161831374576975,
+    "hand_uniformity": 0.487491051997468,
+    "playability": 0.056605344935128074,
+    "score_advantage": 0.0,
+    "high_cards": 0.0
+  },
+  "metadata": {
+    "fitness": 0.6875,
+    "opponent": "heuristic_tuned",
+    "generations": 10,
+    "population": 16,
+    "games_per_eval": 16,
+    "seat_swap": true,
+    "pimc_worlds": 1,
+    "draw_score": 0.5,
+    "score_margin_weight": 0.0,
+    "score_margin_scale": 10.0,
+    "win_speed_weight": 0.0,
+    "strict_matches": false,
+    "max_turns": 10000
+  }
+}

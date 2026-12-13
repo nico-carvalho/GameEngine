@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import random
 from collections import deque
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Generic, Iterable, TypeVar
+from typing import Any, Generic, TypeVar
 
 T = TypeVar("T")
 
@@ -88,7 +89,7 @@ class PrioritizedReplayBuffer(Generic[T]):
     def sample(self, batch_size: int) -> list[T]:
         if not self._items:
             return []
-        weights = [entry.priority ** self.alpha for entry in self._items]
+        weights = [entry.priority**self.alpha for entry in self._items]
         return [
             entry.item
             for entry in self._rng.choices(list(self._items), weights=weights, k=batch_size)

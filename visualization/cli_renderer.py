@@ -39,14 +39,24 @@ class CLIRenderer:
         print(f"  Turns: {result.num_turns}")
         print(f"  Time: {result.total_time_sec:.2f}s")
         print()
+        winner = result.winner
+        solo_loss = len(result.rewards) == 1 and winner is None
+        top_reward = None
+        if result.terminated_cleanly and not solo_loss:
+            top_reward = max(result.rewards.values(), default=None)
         for pid, reward in sorted(result.rewards.items()):
             label = result.agent_labels.get(pid, f"Player {pid}")
-            marker = " ★" if reward == max(result.rewards.values()) else ""
+            marker = " [top reward]" if reward == top_reward else ""
             print(f"  P{pid} ({label}): reward={reward:.2f}{marker}")
-        winner = result.winner
-        if winner is not None:
+        if result.terminal_reason:
+            print(f"  Terminal reason: {result.terminal_reason}")
+        if not result.terminated_cleanly:
+            print(f"\n  Result: Aborted ({result.abort_reason or 'unknown reason'})")
+        elif winner is not None:
             label = result.agent_labels.get(winner, f"Player {winner}")
             print(f"\n  Winner: P{winner} ({label})")
+        elif solo_loss:
+            print("\n  Result: Loss")
         else:
             print("\n  Result: Draw")
         self.render_separator()

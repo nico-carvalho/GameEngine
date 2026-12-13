@@ -1,31 +1,51 @@
+# Python bytecode, caches and local environments
 __pycache__/
-*.pyc
-*.pyo
+*.py[cod]
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-.coverage
-htmlcov/
-build/
-dist/
-*.egg-info/
+.hypothesis/
+.tox/
+.nox/
 .venv/
+venv/
 
+# Package builds and test reports
+/build/
+/dist/
+*.egg-info/
+.coverage
+.coverage.*
+/coverage.xml
+/junit.xml
+/htmlcov/
+/coverage/
+
+# JavaScript dependencies and local npm cache; keep package-lock.json tracked
 node_modules/
-package-lock.json
+.npm/
 
+# Local credentials; a documented example can be committed
+.env
+.env.*
+!.env.example
+
+# Editor, agent and operating-system state
 .vscode/
 .idea/
 .cursor/
 .codex/
 .agents/
+.DS_Store
+Thumbs.db
+desktop.ini
 
-# Generated experiment/runtime outputs
-artifacts/
-checkpoints/
-logs/
-configs/solitaire/heuristic/
-.codex_tmp/
-.pytest_tmp/
-pytest_tmp*/
+# Generated experiment/runtime outputs; preserve versioned config snapshots
+/artifacts/
+/checkpoints/
+/logs/
+/configs/solitaire/heuristic/
+/.codex_tmp/
+/.pytest_tmp/
+/pytest_tmp*/
 *.log

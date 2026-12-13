@@ -9,7 +9,7 @@ the ``viewer_pid`` passed to :meth:`render_data`.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any
 
 from engine.game import Game
 from games.schotten_totten.cards import ClanCard
@@ -17,7 +17,7 @@ from games.schotten_totten.state import HAND_SIZE, NUM_FRONTIERS, SchottenTotten
 from interface.view_adapter import GameViewAdapter
 
 
-def _card_json(card: ClanCard) -> Dict[str, Any]:
+def _card_json(card: ClanCard) -> dict[str, Any]:
     return {"value": card.value, "color": card.color}
 
 
@@ -31,12 +31,13 @@ class SchottenTottenView(GameViewAdapter):
         game: Game,
         state: SchottenTottenState,
         viewer_pid: int,
-    ) -> Dict[str, Any]:
-        viewer_pid = 0 if viewer_pid not in (0, 1) else viewer_pid
+    ) -> dict[str, Any]:
+        spectator = viewer_pid not in (0, 1)
+        viewer_pid = 0 if spectator else viewer_pid
         opp = 1 - viewer_pid
         cur = state.current_player_id
 
-        frontiers: List[Dict[str, Any]] = []
+        frontiers: list[dict[str, Any]] = []
         for f in state.frontiers:
             frontiers.append(
                 {
@@ -62,7 +63,7 @@ class SchottenTottenView(GameViewAdapter):
             "deck_size": len(state.deck),
             "hand_size": HAND_SIZE,
             "frontiers": frontiers,
-            "hand": [_card_json(c) for c in state.hands[viewer_pid]],
+            "hand": [] if spectator else [_card_json(c) for c in state.hands[viewer_pid]],
             "opponent_hand_size": len(state.hands[opp]),
             "claim_pending": state._claim_pending,
             "draw_pending": state._draw_pending,
@@ -73,9 +74,7 @@ class SchottenTottenView(GameViewAdapter):
             },
         }
 
-    def action_schema(
-        self, game: Game, state: SchottenTottenState
-    ) -> Dict[str, Any]:
+    def action_schema(self, game: Game, state: SchottenTottenState) -> dict[str, Any]:
         if state._draw_pending:
             return {"type": "chance"}
 
@@ -86,18 +85,14 @@ class SchottenTottenView(GameViewAdapter):
             "num_frontiers": NUM_FRONTIERS,
         }
 
-    def encode_action(
-        self, state: SchottenTottenState, raw_action: Dict[str, Any]
-    ) -> Any:
+    def encode_action(self, state: SchottenTottenState, raw_action: dict[str, Any]) -> Any:
         kind = raw_action.get("kind")
         if kind == "PLAY":
             try:
                 ci = int(raw_action["card_idx"])
                 fi = int(raw_action["frontier_idx"])
             except (KeyError, TypeError, ValueError) as exc:
-                raise ValueError(
-                    "PLAY requires integer 'card_idx' and 'frontier_idx'"
-                ) from exc
+                raise ValueError("PLAY requires integer 'card_idx' and 'frontier_idx'") from exc
             return ("PLAY", ci, fi)
         if kind == "CLAIM":
             try:
@@ -109,10 +104,8 @@ class SchottenTottenView(GameViewAdapter):
             return ("PASS_CLAIM",)
         raise ValueError(f"Unknown Schotten Totten action kind: {kind!r}")
 
-    def legal_actions_payload(
-        self, game: Game, state: SchottenTottenState
-    ) -> List[Dict[str, Any]]:
-        payload: List[Dict[str, Any]] = []
+    def legal_actions_payload(self, game: Game, state: SchottenTottenState) -> list[dict[str, Any]]:
+        payload: list[dict[str, Any]] = []
         for a in game.legal_actions(state):
             if a[0] == "PLAY":
                 _, ci, fi = a

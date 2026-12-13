@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import random
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from games.odin.cards import (
     HAND_SIZE,
@@ -38,8 +38,8 @@ from games.odin.cards import (
 
 DEFAULT_POINT_LIMIT = 15
 
-Move = Tuple[Any, ...]
-UndoToken = Dict[str, Any]
+Move = tuple[Any, ...]
+UndoToken = dict[str, Any]
 
 
 class Phase(Enum):
@@ -56,7 +56,7 @@ class OdinState:
         self,
         num_players: int = 2,
         point_limit: int = DEFAULT_POINT_LIMIT,
-        seed: Optional[int] = None,
+        seed: int | None = None,
     ) -> None:
         if num_players < 2 or num_players > 6:
             raise ValueError("Odin supports 2-6 players")
@@ -65,26 +65,28 @@ class OdinState:
         self.point_limit = point_limit
         self._rng = random.Random(seed)
 
-        self.scores: List[int] = [0] * num_players
+        self.scores: list[int] = [0] * num_players
         self.round_num: int = 0
         self.turn: int = 0
         self.phase = Phase.PLAY_OR_PASS
 
         # Per-round state
-        self.hands: List[List[Card]] = [[] for _ in range(num_players)]
-        self.table: List[Card] = []
+        self.hands: list[list[Card]] = [[] for _ in range(num_players)]
+        self.known_hands: list[set[Card]] = [set() for _ in range(num_players)]
+        self.table: list[Card] = []
         self.table_value: int = 0
-        self.discard_pile: List[Card] = []
+        self.discard_pile: list[Card] = []
         self.current_player: int = 0
+        self.hand_starter = 0
         self.consecutive_passes: int = 0
-        self.last_player: Optional[int] = None
-        self.round_winner: Optional[int] = None
+        self.last_player: int | None = None
+        self.round_winner: int | None = None
 
         # KEEP phase state
-        self.pending_old_cards: List[Card] = []
+        self.pending_old_cards: list[Card] = []
 
         # DEALING phase state (chance nodes)
-        self._deal_deck: List[Card] = []
+        self._deal_deck: list[Card] = []
         self._dealing_index: int = 0
         self._total_to_deal: int = 0
 
@@ -115,12 +117,18 @@ class OdinState:
         self.phase = Phase.PLAY_OR_PASS
         self.round_num += 1
 
+        self.hand_starter = self._rng.randrange(self.num_players)
+        self.current_player = self.hand_starter
+
         self._check_trick_start_win()
 
     def _start_dealing(self) -> None:
         """Enter DEALING phase for a new round via chance nodes."""
+        self.hand_starter = self._next_player(self.hand_starter)
+        self.current_player = self.hand_starter
         self._deal_deck = make_deck()
         self.hands = [[] for _ in range(self.num_players)]
+        self.known_hands = [set() for _ in range(self.num_players)]
         self.table = []
         self.table_value = 0
         self.discard_pile = []
@@ -144,11 +152,10 @@ class OdinState:
         self._check_trick_start_win()
 
     def _check_trick_start_win(self) -> None:
-        """At the start of a trick, check if any player has a uniform hand."""
-        for pid in range(self.num_players):
-            if self.hands[pid] and is_uniform(self.hands[pid]):
-                self._end_round(pid)
-                return
+        """Only the player entitled to lead can finish with a uniform hand."""
+        pid = self.current_player
+        if self.hands[pid] and is_uniform(self.hands[pid]):
+            self._end_round(pid)
 
     def _end_round(self, winner_pid: int) -> None:
         """Score the round and possibly start a new one."""
@@ -189,7 +196,7 @@ class OdinState:
     # Legal moves
     # ------------------------------------------------------------------
 
-    def legal_moves(self) -> List[Move]:
+    def legal_moves(self) -> list[Move]:
         if self.phase == Phase.GAME_OVER:
             return []
 
@@ -200,7 +207,7 @@ class OdinState:
             return [("KEEP", card) for card in self.pending_old_cards]
 
         # PLAY_OR_PASS
-        moves: List[Move] = []
+        moves: list[Move] = []
         hand = self.hands[self.current_player]
         table_count = len(self.table)
 
@@ -218,6 +225,23 @@ class OdinState:
     # ------------------------------------------------------------------
 
     def apply_move(self, move: Move) -> UndoToken:
+        if self.phase == Phase.DEALING:
+            legal = (
+                isinstance(move, tuple)
+                and len(move) == 2
+                and move[0] == "DEAL"
+                and move[1] in self._deal_deck
+            )
+        else:
+            legal = move in self.legal_moves()
+        if not legal:
+            raise ValueError(f"Illegal Odin move: {move!r}")
+        known = [set(cards) for cards in self.known_hands]
+        undo = self._apply_move(move)
+        undo["known_hands"] = known
+        return undo
+
+    def _apply_move(self, move: Move) -> UndoToken:
         kind = move[0]
 
         if kind == "PASS":
@@ -235,6 +259,7 @@ class OdinState:
         undo: UndoToken = {
             "type": "DEAL",
             "card": card,
+            "deck_index": self._deal_deck.index(card),
             "dealing_index": self._dealing_index,
             "old_phase": self.phase,
             "snapshot": None,
@@ -276,7 +301,7 @@ class OdinState:
 
         return undo
 
-    def _apply_play(self, cards: Tuple[Card, ...]) -> UndoToken:
+    def _apply_play(self, cards: tuple[Card, ...]) -> UndoToken:
         pid = self.current_player
         hand = self.hands[pid]
         old_table = list(self.table)
@@ -299,6 +324,7 @@ class OdinState:
 
         for card in cards:
             hand.remove(card)
+            self.known_hands[pid].discard(card)
 
         self.table = list(cards)
         self.table_value = combined_value(list(cards))
@@ -315,6 +341,7 @@ class OdinState:
             if len(old_table) == 1:
                 kept = old_table[0]
                 hand.append(kept)
+                self.known_hands[pid].add(kept)
                 hand.sort()
                 undo["auto_kept"] = kept
             else:
@@ -342,43 +369,35 @@ class OdinState:
             "old_pending": list(self.pending_old_cards),
             "old_turn": self.turn,
             "old_phase": self.phase,
-            "snapshot": None,
         }
 
         hand.append(card)
+        self.known_hands[pid].add(card)
         hand.sort()
         self.discard_pile.extend(discarded)
         self.pending_old_cards = []
         self.phase = Phase.PLAY_OR_PASS
         self.turn += 1
 
-        if not hand:
-            undo["snapshot"] = self._snapshot()
-            self._end_round(pid)
-        else:
-            self._advance_player()
-
+        self._advance_player()
         return undo
 
     def undo_move(self, undo: UndoToken) -> None:
+        self._undo_move(undo)
+        self.known_hands = [set(cards) for cards in undo["known_hands"]]
+
+    def _undo_move(self, undo: UndoToken) -> None:
         kind = undo["type"]
 
         if kind == "DEAL":
             card = undo["card"]
             if undo.get("dealing_finished"):
                 self._restore_snapshot(undo["snapshot"])
-                self._dealing_index = undo["dealing_index"] + 1
-                target_pid = undo["dealing_index"] % self.num_players
-                self.hands[target_pid] = [
-                    c for c in self.hands[target_pid] if c != card
-                ] if card not in self.hands[target_pid] else self.hands[target_pid]
-
-                self._restore_snapshot(undo["snapshot"])
 
             target_pid = undo["dealing_index"] % self.num_players
             if card in self.hands[target_pid]:
                 self.hands[target_pid].remove(card)
-            self._deal_deck.append(card)
+            self._deal_deck.insert(undo["deck_index"], card)
             self._dealing_index = undo["dealing_index"]
             self.phase = undo["old_phase"]
             return
@@ -387,9 +406,7 @@ class OdinState:
             self._restore_snapshot(undo["snapshot"])
 
         if kind == "PASS":
-            if undo["trick_ended"]:
-                self._restore_snapshot(undo["snapshot"])
-            else:
+            if not undo["trick_ended"]:
                 self.current_player = undo["old_player"]
             self.consecutive_passes = undo["old_passes"]
             self.turn = undo["old_turn"]
@@ -416,6 +433,7 @@ class OdinState:
 
         elif kind == "KEEP":
             pid = undo["player_id"]
+            self.current_player = pid
             hand = self.hands[pid]
 
             hand.remove(undo["kept"])
@@ -431,13 +449,15 @@ class OdinState:
     # Snapshots for complex transitions (trick end, round end)
     # ------------------------------------------------------------------
 
-    def _snapshot(self) -> Dict[str, Any]:
+    def _snapshot(self) -> dict[str, Any]:
         return {
             "hands": [list(h) for h in self.hands],
+            "known_hands": [set(cards) for cards in self.known_hands],
             "table": list(self.table),
             "table_value": self.table_value,
             "discard_pile": list(self.discard_pile),
             "current_player": self.current_player,
+            "hand_starter": self.hand_starter,
             "consecutive_passes": self.consecutive_passes,
             "last_player": self.last_player,
             "round_winner": self.round_winner,
@@ -451,12 +471,14 @@ class OdinState:
             "total_to_deal": self._total_to_deal,
         }
 
-    def _restore_snapshot(self, snap: Dict[str, Any]) -> None:
+    def _restore_snapshot(self, snap: dict[str, Any]) -> None:
         self.hands = [list(h) for h in snap["hands"]]
+        self.known_hands = [set(cards) for cards in snap["known_hands"]]
         self.table = list(snap["table"])
         self.table_value = snap["table_value"]
         self.discard_pile = list(snap["discard_pile"])
         self.current_player = snap["current_player"]
+        self.hand_starter = snap["hand_starter"]
         self.consecutive_passes = snap["consecutive_passes"]
         self.last_player = snap["last_player"]
         self.round_winner = snap["round_winner"]
@@ -478,15 +500,20 @@ class OdinState:
         return self.phase == Phase.GAME_OVER
 
     @property
-    def winner(self) -> Optional[int]:
+    def winner(self) -> int | None:
         """Player with fewest points (lowest score wins)."""
-        if not self.is_over:
+        winners = self.winners
+        if len(winners) != 1:
             return None
+        return winners[0]
+
+    @property
+    def winners(self) -> tuple[int, ...]:
+        """Every player tied for the lowest final penalty score."""
+        if not self.is_over:
+            return ()
         min_score = min(self.scores)
-        for pid in range(self.num_players):
-            if self.scores[pid] == min_score:
-                return pid
-        return 0
+        return tuple(pid for pid, score in enumerate(self.scores) if score == min_score)
 
     def copy(self) -> OdinState:
         s = OdinState.__new__(OdinState)
@@ -499,10 +526,12 @@ class OdinState:
         s.turn = self.turn
         s.phase = self.phase
         s.hands = [list(h) for h in self.hands]
+        s.known_hands = [set(cards) for cards in self.known_hands]
         s.table = list(self.table)
         s.table_value = self.table_value
         s.discard_pile = list(self.discard_pile)
         s.current_player = self.current_player
+        s.hand_starter = self.hand_starter
         s.consecutive_passes = self.consecutive_passes
         s.last_player = self.last_player
         s.round_winner = self.round_winner
@@ -515,7 +544,7 @@ class OdinState:
     def determinize(
         self,
         viewer_pid: int,
-        rng: Optional[random.Random] = None,
+        rng: random.Random | None = None,
     ) -> OdinState:
         """Return a copy with other players' hands and the deal-deck resampled.
 
@@ -548,6 +577,8 @@ class OdinState:
             seen.add(c)
         for c in s.pending_old_cards:
             seen.add(c)
+        for known in s.known_hands:
+            seen.update(known)
 
         unseen = [c for c in full_deck if c not in seen]
         rng.shuffle(unseen)
@@ -560,8 +591,11 @@ class OdinState:
         for pid in range(s.num_players):
             if pid == viewer_pid:
                 continue
-            size = len(s.hands[pid])
-            s.hands[pid] = unseen[cursor : cursor + size]
+            known = s.known_hands[pid]
+            size = len(s.hands[pid]) - len(known)
+            if size < 0 or not known.issubset(s.hands[pid]):
+                raise ValueError("Invalid public Odin hand knowledge")
+            s.hands[pid] = sorted(known) + unseen[cursor : cursor + size]
             cursor += size
             s.hands[pid].sort()
 

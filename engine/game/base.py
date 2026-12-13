@@ -26,7 +26,7 @@ Modularisation note
 -------------------
 
 This file previously sat at the root of the ``engine`` package as
-``engine/game.py``. The module was split (REFACTOR.md §8-A P2.10)
+``engine/game.py``. The module was split (docs/archive/REFACTOR.md §8-A P2.10)
 into three files (``base.py`` / ``bucket.py`` / ``types.py``) so the
 ABC no longer owns utility code unrelated to its contract. The public
 API is unchanged — ``from engine.game import Game`` still works via
@@ -37,8 +37,10 @@ from __future__ import annotations
 
 import random as _random
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Generic
+from collections.abc import Callable
+from typing import Any, Generic
 
+from algorithms.constants import ALPHABETA_DEFAULT_DEPTH
 from engine.game.types import Action, GameType, State
 
 
@@ -144,6 +146,12 @@ class Game(ABC, Generic[State, Action]):
     def initial_state(self) -> State:
         """Create and return a fresh starting state."""
         ...
+
+    def initial_state_for_seed(self, seed: int) -> State:
+        """Recreate a seeded episode; stochastic games must preserve their options."""
+        if GameType.STOCHASTIC in self.game_type:
+            raise NotImplementedError("Stochastic game must implement initial_state_for_seed")
+        return self.initial_state()
 
     @abstractmethod
     def clone_state(self, state: State) -> State:
@@ -332,6 +340,10 @@ class Game(ABC, Generic[State, Action]):
     # Determinization (imperfect information → single sampled world)
     # ------------------------------------------------------------------
 
+    def determinization_is_unique(self, state: State, player_id: int) -> bool:
+        """Whether observable constraints prove exactly one complete hidden world."""
+        return False
+
     def sample_determinization(
         self,
         state: State,
@@ -435,9 +447,7 @@ class Game(ABC, Generic[State, Action]):
         """
         return None
 
-    def transposition_action_to_canonical(
-        self, state: State, action: Action
-    ) -> Action:
+    def transposition_action_to_canonical(self, state: State, action: Action) -> Action:
         """Map a local action into the orientation used by ``state_key``."""
         return action
 
@@ -445,9 +455,7 @@ class Game(ABC, Generic[State, Action]):
         """Orientation-preserving key for promoting an existing search subtree."""
         return self.state_key(state)
 
-    def transposition_action_from_canonical(
-        self, state: State, action: Action
-    ) -> Action:
+    def transposition_action_from_canonical(self, state: State, action: Action) -> Action:
         """Map a cached canonical action back into the local orientation."""
         return action
 
@@ -478,7 +486,7 @@ class Game(ABC, Generic[State, Action]):
         expensive chance layers can override downward. This is a safe default
         for factories; callers can still override per benchmark.
         """
-        return 3
+        return ALPHABETA_DEFAULT_DEPTH
 
     def recommended_progressive_widening(self) -> bool:
         """Whether search should widen large decision nodes incrementally."""
@@ -500,6 +508,10 @@ class Game(ABC, Generic[State, Action]):
         ``[0, num_distinct_actions)``.
         """
         raise NotImplementedError(f"{type(self).__name__} does not implement num_distinct_actions")
+
+    def action_encoder(self, state: State) -> Callable[[Action], int]:
+        """Encode a batch at this position. Discard before mutating state."""
+        return lambda action: self.action_to_int(state, action)
 
     def action_to_int(self, state: State, action: Action) -> int:
         """Encode *action* as an integer in ``[0, num_distinct_actions)``."""
@@ -558,7 +570,7 @@ class Game(ABC, Generic[State, Action]):
         if self.is_terminal(state):
             return self.terminal_utility(state, player_id)
         if evaluator is not None:
-            return evaluator(self, state, player_id)
+            return float(evaluator(self, state, player_id))
         return self.heuristic(state, player_id)
 
     def heuristic_action_score(
@@ -602,8 +614,8 @@ class Game(ABC, Generic[State, Action]):
     ) -> Any | None:
         """Optional per-root context for fast action-local scoring.
 
-        ``HeuristicAgent`` calls this once before evaluating candidate
-        actions. Games can precompute information from the original state and
+        ``HeuristicAgent`` and single-player AlphaBeta call this once before
+        evaluating sibling actions. Games can precompute information from the original state and
         then consume it in :meth:`action_heuristic_from_context` while the
         candidate child state is still applied.
         """

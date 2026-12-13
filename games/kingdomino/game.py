@@ -15,11 +15,14 @@ Action encoding (681 total):
 
 from __future__ import annotations
 
+import math
 import random as _random
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable
+from typing import Any
 
 from algorithms.constants import heuristic_to_reward
 from engine.game import Game, GameType, bucket_outcomes
+from games.kingdomino.scoring import kingdomino_ranking_key, kingdomino_winners
 from games.kingdomino.state import KingdominoState, Move, Phase
 from games.kingdomino.tiles import ROTATION_DATA, Terrain, make_all_tiles
 
@@ -41,12 +44,18 @@ class KingdominoGame(Game[KingdominoState, Move]):
     terrain domains multiplied by crowns.
     """
 
+    rules_version = 3
+    observation_version = 4
+    action_codec_version = 1
+
     def __init__(
         self,
         num_players: int = 2,
-        seed: Optional[int] = None,
+        seed: int | None = None,
         board_size: int = 5,
     ) -> None:
+        if board_size not in (5, 7) or (board_size == 7 and num_players != 2):
+            raise ValueError("Kingdomino supports 5x5, or 7x7 Mighty Duel with two players")
         self._num_players = num_players
         self._seed = seed
         self._board_size = board_size
@@ -98,10 +107,15 @@ class KingdominoGame(Game[KingdominoState, Move]):
     def clone_state(self, state: KingdominoState) -> KingdominoState:
         return state.copy()
 
+    def initial_state_for_seed(self, seed: int) -> KingdominoState:
+        return KingdominoState(
+            num_players=self._num_players, seed=seed, board_size=self._board_size
+        )
+
     def current_player(self, state: KingdominoState) -> int:
         return state.current_player_id()
 
-    def legal_actions(self, state: KingdominoState) -> List[Move]:
+    def legal_actions(self, state: KingdominoState) -> list[Move]:
         return state.legal_moves()
 
     def default_rollout_policy(
@@ -120,29 +134,98 @@ class KingdominoGame(Game[KingdominoState, Move]):
     def is_terminal(self, state: KingdominoState) -> bool:
         return state.is_over
 
-    def rewards(self, state: KingdominoState) -> Dict[int, float]:
+    def rewards(self, state: KingdominoState) -> dict[int, float]:
         if not state.is_over:
             return {i: 0.0 for i in range(self._num_players)}
 
         scores = state.get_scores()
-        totals = {pid: s["total"] for pid, s in scores.items()}
-        best = max(totals.values())
-        if best == 0:
-            return {i: 0.5 for i in range(self._num_players)}
+        winners = kingdomino_winners(scores)
+        winner_reward = 1.0 if len(winners) == 1 else 0.5
+        return {
+            player: winner_reward if player in winners else 0.0
+            for player in range(self._num_players)
+        }
 
-        rewards = {}
-        n_winners = sum(1 for v in totals.values() if v == best)
-        for pid, total in totals.items():
-            if total == best:
-                rewards[pid] = 1.0 if n_winners == 1 else 0.5
-            else:
-                rewards[pid] = total / best if best > 0 else 0.0
-        return rewards
+    def state_metrics(self, state: KingdominoState) -> dict[str, Any]:
+        """Expose terminal score diagnostics separately from win rewards."""
+        if not state.is_over:
+            return {}
+        scores = state.get_scores()
+        winners = kingdomino_winners(scores)
+        totals = {player: int(score["total"]) for player, score in scores.items()}
+        return {
+            "winner_ids": list(winners),
+            "score_by_player": totals,
+            "score_margin_by_player": {
+                player: total
+                - max(
+                    (other for opponent, other in totals.items() if opponent != player), default=0
+                )
+                for player, total in totals.items()
+            },
+            "largest_territory_by_player": {
+                player: kingdomino_ranking_key(score)[1] for player, score in scores.items()
+            },
+            "crowns_by_player": {
+                player: kingdomino_ranking_key(score)[2] for player, score in scores.items()
+            },
+        }
 
     def heuristic(self, state: KingdominoState, player_id: int) -> float:
         from games.kingdomino.evaluation import evaluate
 
         return evaluate(self, state, player_id)
+
+    def action_heuristic_context(
+        self,
+        state: KingdominoState,
+        player_id: int,
+        actions: list[Move],
+    ) -> Any:
+        if state.phase != Phase.DRAFT:
+            return None
+        # Keep king ownership, pending tiles and draft timing on a scratch state.
+        # Future hidden tiles are neither sampled nor used by this estimate.
+        return {"draft_scratch": state.copy(), "player_id": player_id}
+
+    def heuristic_action_score(
+        self,
+        state: KingdominoState,
+        player_id: int,
+        action: Move,
+        evaluator: Callable | None = None,
+        action_context: Any = None,
+    ) -> float | None:
+        """Value SELECT by its best placement on the actor's current public board.
+
+        This local estimate does not price future pick order or jointly place
+        pending tiles (including the second king's tile). No-current-fit is a
+        current discard estimate, not a claim about the board at placement time.
+        Non-draft actions retain the existing apply/evaluate/undo policy.
+        """
+        if action[0] != "SELECT" or state.phase != Phase.DRAFT:
+            return None
+        scratch = action_context["draft_scratch"] if action_context is not None else state.copy()
+        board = scratch.players[player_id].board
+        tile = state.draft_slots[action[1]].tile
+        placements = board.valid_placements(tile)
+        best = float("-inf")
+        try:
+            for placement in placements or [None]:
+                candidate_board = board.copy()
+                scratch.players[player_id].board = candidate_board
+                if placement is None:
+                    candidate_board.discard_tile(tile)
+                else:
+                    x, y, rotation = placement
+                    candidate_board.place_tile(tile.at_rotation(rotation), x, y)
+                score = float(self.heuristic_agent_value(scratch, player_id, evaluator))
+                if not math.isfinite(score):
+                    raise ValueError("Kingdomino draft evaluator must return a finite score")
+                best = max(best, score)
+        finally:
+            scratch.players[player_id].board = board
+        return best
 
     def recommended_progressive_widening(self) -> bool:
         return True
@@ -173,8 +256,14 @@ class KingdominoGame(Game[KingdominoState, Move]):
 
         def variants(cx: int, cy: int) -> tuple[tuple[int, int], ...]:
             return (
-                (cx, cy), (-cx, cy), (cx, -cy), (-cx, -cy),
-                (cy, cx), (-cy, cx), (cy, -cx), (-cy, -cx),
+                (cx, cy),
+                (-cx, cy),
+                (cx, -cy),
+                (-cx, -cy),
+                (cy, cx),
+                (-cy, cx),
+                (cy, -cx),
+                (-cy, -cx),
             )
 
         transformed = []
@@ -186,7 +275,7 @@ class KingdominoGame(Game[KingdominoState, Move]):
             transformed.append(tuple(sorted(cells)))
         return ("PLACE_EQ", min(transformed))
 
-    def search_leaf_rewards(self, state: KingdominoState) -> Dict[int, float]:
+    def search_leaf_rewards(self, state: KingdominoState) -> dict[int, float]:
         if state.is_over:
             return self.rewards(state)
         return {
@@ -204,7 +293,7 @@ class KingdominoGame(Game[KingdominoState, Move]):
         return 0
 
     @staticmethod
-    def move_ordering(game: "Game", state: KingdominoState, actions: List[Move]) -> List[Move]:
+    def move_ordering(game: Game, state: KingdominoState, actions: list[Move]) -> list[Move]:
         """Order moves for better alpha-beta pruning.
 
         SELECT: higher tile_id first (higher tiles tend to have more crowns).
@@ -242,7 +331,7 @@ class KingdominoGame(Game[KingdominoState, Move]):
         return selects + places + discards
 
     # ------------------------------------------------------------------
-    # Chance nodes (GDL: random — tile draws)
+    # Chance nodes (GDL: random â€” tile draws)
     # ------------------------------------------------------------------
 
     def is_chance_node(self, state: KingdominoState) -> bool:
@@ -254,13 +343,13 @@ class KingdominoGame(Game[KingdominoState, Move]):
         This exact-world key is used only inside one determinization. We pack
         every field that influences future play into a nested tuple:
         phase / turn / draft state, remaining tile-stack ids, draft slot
-        status, and each player's placed board (position → terrain,
+        status, and each player's placed board (position â†’ terrain,
         crowns, tile_id).
 
         Board cells are sorted by coordinate so two boards that reached
         the same placement via different action orders produce the same
         key. ``tile_id`` discriminates between tiles with identical
-        (terrain, crowns) halves — necessary because two different tiles
+        (terrain, crowns) halves â€” necessary because two different tiles
         with the same ``(terrain, crowns)`` pair can still lead to
         different draft orders next round.
         """
@@ -272,7 +361,10 @@ class KingdominoGame(Game[KingdominoState, Move]):
             tuple(state.pick_order),
             tuple(state.placement_queue),
             tuple(t.tile_id for t in state.tile_stack),
+            tuple(sorted(t.tile_id for t in state._drawn_tiles)),
+            state._tiles_needed,
             tuple((sl.tile.tile_id, sl.selected_by) for sl in state.draft_slots),
+            tuple(tuple(p.board.discarded_tiles) for p in state.players),
             tuple(
                 tuple(
                     (xy[0], xy[1], cell.half.terrain, cell.half.crowns, cell.tile_id)
@@ -302,6 +394,7 @@ class KingdominoGame(Game[KingdominoState, Move]):
             state._tiles_needed,
             tuple(tile.tile_id for tile in state._drawn_tiles),
             tuple((slot.tile.tile_id, slot.selected_by) for slot in state.draft_slots),
+            tuple(tuple(p.board.discarded_tiles) for p in state.players),
             tuple(
                 tuple(
                     (
@@ -320,18 +413,18 @@ class KingdominoGame(Game[KingdominoState, Move]):
     def recommended_mcts_truncation(self) -> int:
         """Truncate rollouts after 30 steps + fall back to ``heuristic``.
 
-        Kingdomino rollouts are long (13 rounds × num_players picks × a
+        Kingdomino rollouts are long (13 rounds Ã— num_players picks Ã— a
         place + discard step each = 50+ actions) and the uniform-random
         rollout gives very noisy score differentials at terminal
         because random placements score close to 0 regardless of draft
         choice. ``heuristic`` based on partial ``find_domains`` already
         correlates well with final score, so 30 steps + heuristic is
-        both faster (~1.5× on 300-iteration MCTS) and gives a smoother
+        both faster (~1.5Ã— on 300-iteration MCTS) and gives a smoother
         signal than 50-step random playouts.
         """
         return 30
 
-    def chance_outcomes(self, state: KingdominoState) -> List:
+    def chance_outcomes(self, state: KingdominoState) -> list:
         stack = state.tile_stack
         n = len(stack)
         if n == 0:
@@ -339,22 +432,18 @@ class KingdominoGame(Game[KingdominoState, Move]):
         prob = 1.0 / n
         return [(("DRAW_TILE", tile), prob) for tile in stack]
 
-    def chance_outcomes_bucketed(self, state: KingdominoState) -> List:
+    def chance_outcomes_bucketed(self, state: KingdominoState) -> list:
         """Approximate tile draws by (terrain_pair, total_crowns).
 
-        Two Kingdomino tiles with the same pair of terrains and the same
-        total crowns score identically in every downstream placement: the
-        scoring function ``calculate_score`` only sums ``size × crowns``
-        per connected terrain domain, and ``find_domains`` only looks at
-        terrain identity — the tile's ``tile_id`` affects nothing except
-        the SELECT draft order (which is handled by
-        ``move_ordering``, not here).
+        This is an approximation: crown side affects connected-domain scoring,
+        and tile identity affects subsequent draft order. Equal terrain pairs
+        and crown totals do not imply equal downstream values.
 
         Keying by ``(sorted(left.terrain, right.terrain), total_crowns)``
-        collapses duplicate tile types — e.g. the four
+        collapses duplicate tile types â€” e.g. the four
         ``forest/forest, 0 crowns`` tiles in the starter set merge into a
         single bucket with probability 4/n. For a full 48-tile stack the
-        48 outcomes reduce to ~20 buckets (2.4× reduction); mid-round
+        48 outcomes reduce to ~20 buckets (2.4Ã— reduction); mid-round
         stacks collapse further.
 
         Crown-side placement and tile-id draft ordering are lost. Stable
@@ -393,6 +482,7 @@ class KingdominoGame(Game[KingdominoState, Move]):
         visible_ids.update(slot.tile.tile_id for slot in state.draft_slots)
         visible_ids.update(tile.tile_id for _, tile in state.placement_queue)
         visible_ids.update(tile.tile_id for tile in state._drawn_tiles)
+        visible_ids.update(tile_id for p in state.players for tile_id in p.board.discarded_tiles)
 
         hidden_pool = [tile for tile in make_all_tiles() if tile.tile_id not in visible_ids]
         rng.shuffle(hidden_pool)
@@ -403,14 +493,14 @@ class KingdominoGame(Game[KingdominoState, Move]):
     # Observations
     # ------------------------------------------------------------------
 
-    def observation(self, state: KingdominoState, player_id: int) -> Dict:
+    def observation(self, state: KingdominoState, player_id: int) -> dict:
         """Public observation with the future tile stack hidden.
 
         The tile_stack (future draws) is hidden, but all currently
         visible information (boards, draft, scores) is public.
         """
         scores = state.get_scores()
-        obs: Dict = {
+        obs: dict = {
             "current_player": state.current_player_id(),
             "phase": state.phase.value,
             "turn": state.turn,
@@ -418,6 +508,12 @@ class KingdominoGame(Game[KingdominoState, Move]):
             "scores": {pid: s["total"] for pid, s in scores.items()},
             "boards": {},
             "draft_slots": [],
+            "placement_queue": [(pid, tile.tile_id) for pid, tile in state.placement_queue],
+            "placement_idx": state.placement_idx,
+            "pick_idx": state.pick_idx,
+            "pick_order": list(state.pick_order),
+            "drawn_tiles": [tile.tile_id for tile in state._drawn_tiles],
+            "discarded_tiles": {p.player_id: list(p.board.discarded_tiles) for p in state.players},
         }
 
         for p in state.players:
@@ -436,27 +532,27 @@ class KingdominoGame(Game[KingdominoState, Move]):
     def observation_string(self, state: KingdominoState, player_id: int) -> str:
         return self.render_state(state)
 
-    def observation_tensor(self, state: KingdominoState, player_id: int) -> List[float]:
+    def observation_tensor(self, state: KingdominoState, player_id: int) -> list[float]:
         """Numeric observation for neural network input.
 
         Layout:
             Per player (num_players blocks):
-                board_size² cells × 8 features each (7 terrain one-hot + crown/3)
+                (2 * board_size - 1)Â² cells Ã— 8 features each (7 terrain one-hot + crown/3)
             Draft (4 slots):
                 left_half: 7 terrain + crown/3 = 8
                 right_half: 8
                 selected_by one-hot: num_players + 1 (available)  = np+1
-                → 8+8+(np+1) = 17+np per slot
+                â†’ 8+8+(np+1) = 17+np per slot
             Misc:
-                phase one-hot (3)
+                current-row tile/king encodings, pick/placement indexes, phase one-hot (4)
                 scores (num_players, normalized by 150)
                 tile_stack_size / 48
                 current player one-hot (num_players)
         """
         np_ = self._num_players
         bs = self._board_size
-        half = bs // 2
-        t: List[float] = []
+        half = bs - 1
+        t: list[float] = []
 
         for p_idx in range(np_):
             pid = (player_id + p_idx) % np_
@@ -491,14 +587,24 @@ class KingdominoGame(Game[KingdominoState, Move]):
             else:
                 t.extend([0.0] * (8 + 8 + np_ + 1))
 
-        phase_oh = [0.0, 0.0, 0.0]
-        if state.phase == Phase.DRAFT:
-            phase_oh[0] = 1.0
-        elif state.phase == Phase.PLACEMENT:
-            phase_oh[1] = 1.0
-        else:
-            phase_oh[2] = 1.0
-        t.extend(phase_oh)
+        # Current row and king identity remain visible while selecting the next row.
+        for index in range(4):
+            if index < len(state.placement_queue):
+                pid, tile = state.placement_queue[index]
+                for tile_half in (tile.left, tile.right):
+                    t.extend(
+                        float(tile_half.terrain == terrain) for terrain in range(_NUM_TERRAINS)
+                    )
+                    t.append(tile_half.crowns / 3.0)
+                t.extend(float(pid == (player_id + p) % np_) for p in range(np_))
+            else:
+                t.extend([0.0] * (16 + np_))
+        t.extend(float(state.placement_idx == i) for i in range(5))
+        t.extend(float(state.pick_idx == i) for i in range(5))
+        t.extend(float(state.phase == phase) for phase in Phase)
+        for index in range(4):
+            tile_id = state._drawn_tiles[index].tile_id if index < len(state._drawn_tiles) else 0
+            t.append(tile_id / 48.0)
 
         scores = state.get_scores()
         for p_idx in range(np_):
@@ -512,6 +618,14 @@ class KingdominoGame(Game[KingdominoState, Move]):
         cp_oh[(cp_id - player_id) % np_] = 1.0
         t.extend(cp_oh)
 
+        for pick in range(4):
+            t.extend(
+                float(
+                    pick < len(state.pick_order)
+                    and state.pick_order[pick] == (player_id + seat) % np_
+                )
+                for seat in range(np_)
+            )
         return t
 
     # ------------------------------------------------------------------
@@ -524,10 +638,10 @@ class KingdominoGame(Game[KingdominoState, Move]):
 
     def action_to_int(self, state: KingdominoState, action: Move) -> int:
         if action[0] == "SELECT":
-            return action[1]
+            return int(action[1])
         elif action[0] == "PLACE":
             _, x, y, r = action
-            return (
+            return int(
                 _NUM_SELECT
                 + (x + _COORD_OFFSET) * _COORD_RANGE * _NUM_ROTATIONS
                 + (y + _COORD_OFFSET) * _NUM_ROTATIONS
@@ -536,7 +650,7 @@ class KingdominoGame(Game[KingdominoState, Move]):
         else:
             return _NUM_ACTIONS - 1
 
-    def int_to_action(self, state: KingdominoState, action_int: int) -> Optional[Move]:
+    def int_to_action(self, state: KingdominoState, action_int: int) -> Move | None:
         if action_int < _NUM_SELECT:
             return ("SELECT", action_int)
         elif action_int < _NUM_ACTIONS - 1:
@@ -562,6 +676,7 @@ class KingdominoGame(Game[KingdominoState, Move]):
         lines.append(f"Tiles remaining: {len(state.tile_stack)}")
 
         if state.phase == Phase.DRAFT:
+            lines.append(f"Pick order: {state.pick_order}")
             lines.append("\nDraft:")
             for i, slot in enumerate(state.draft_slots):
                 tag = f" [P{slot.selected_by}]" if slot.selected_by is not None else " [available]"
@@ -593,7 +708,7 @@ class KingdominoGame(Game[KingdominoState, Move]):
     def serialize_state(self, state: KingdominoState) -> str:
         return self.render_state(state)
 
-    def parse_action(self, state: KingdominoState, text: str) -> Optional[Move]:
+    def parse_action(self, state: KingdominoState, text: str) -> Move | None:
         text = text.strip().upper()
         parts = text.split()
         try:

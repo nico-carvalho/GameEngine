@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from agents.base import Agent, SearchStats
 from algorithms.search_metadata import search_metadata
@@ -75,19 +76,21 @@ class HeuristicAgent(Agent):
             )
             if score is None:
                 undo = game.apply_action(state, action)
-                score = self._evaluate(game, state, player_id)
-                contextual_score = (
-                    game.action_heuristic_from_context(
-                        state,
-                        player_id,
-                        action,
-                        score,
-                        action_context,
+                try:
+                    score = self._evaluate(game, state, player_id)
+                    contextual_score = (
+                        game.action_heuristic_from_context(
+                            state,
+                            player_id,
+                            action,
+                            score,
+                            action_context,
+                        )
+                        if action_context is not None
+                        else None
                     )
-                    if action_context is not None
-                    else None
-                )
-                game.undo_action(state, undo)
+                finally:
+                    game.undo_action(state, undo)
                 score = (
                     contextual_score
                     if contextual_score is not None

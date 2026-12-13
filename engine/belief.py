@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Generic
 
+from engine.game.base import Game
 from engine.game.types import State
 
 
@@ -29,7 +30,7 @@ class BeliefSample(Generic[State]):
 class BeliefModel(Generic[State]):
     """Uniform belief model backed by ``sample_determinization``."""
 
-    def __init__(self, game: Any, state: State, player_id: int) -> None:
+    def __init__(self, game: Game[State, Any], state: State, player_id: int) -> None:
         self.game = game
         self.state = state
         self.player_id = player_id

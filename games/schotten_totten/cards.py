@@ -10,7 +10,6 @@ from __future__ import annotations
 import random
 from enum import IntEnum
 from functools import lru_cache
-from typing import List, Optional, Tuple, Union
 
 
 class CombinationRank(IntEnum):
@@ -24,7 +23,7 @@ class CombinationRank(IntEnum):
 COLORS = ("red", "green", "blue", "yellow", "purple", "brown")
 NUM_VALUES = 9
 CARDS_PER_SIDE = 3
-ALL_CARD_KEYS: Tuple[Tuple[int, str], ...] = tuple(
+ALL_CARD_KEYS: tuple[tuple[int, str], ...] = tuple(
     (value, color) for color in COLORS for value in range(1, NUM_VALUES + 1)
 )
 
@@ -63,21 +62,21 @@ class ClanCard:
     def __repr__(self) -> str:
         return f"{self.value}{_color_abbrev(self.color)}"
 
-    def to_tuple(self) -> Tuple[int, str]:
+    def to_tuple(self) -> tuple[int, str]:
         return (self.value, self.color)
 
 
 class Deck:
     """A shuffled deck of 54 clan cards."""
 
-    def __init__(self, seed: Optional[int] = None) -> None:
-        self.cards: List[ClanCard] = [
+    def __init__(self, seed: int | None = None) -> None:
+        self.cards: list[ClanCard] = [
             ClanCard(v, c) for c in COLORS for v in range(1, NUM_VALUES + 1)
         ]
         rng = random.Random(seed)
         rng.shuffle(self.cards)
 
-    def draw(self) -> Optional[ClanCard]:
+    def draw(self) -> ClanCard | None:
         return self.cards.pop(0) if self.cards else None
 
     @property
@@ -92,31 +91,16 @@ class Deck:
 # Combination evaluation (with LRU caching for search performance)
 # ---------------------------------------------------------------------------
 
-def cards_to_key(cards: List[ClanCard]) -> Tuple[Tuple[int, str], ...]:
+
+def cards_to_key(cards: list[ClanCard]) -> tuple[tuple[int, str], ...]:
     """Convert cards to a hashable sorted tuple for caching."""
     return tuple(sorted((c.value, c.color) for c in cards))
 
 
-def append_card_to_key(
-    key: Tuple[Tuple[int, str], ...],
-    card: Union[ClanCard, Tuple[int, str]],
-) -> Tuple[Tuple[int, str], ...]:
-    """Return ``key`` plus one card while preserving card-key ordering.
-
-    Schotten Totten search builds many 1-3 card side keys. Calling
-    ``sorted`` for every hypothetical PLAY shows up in MCTS profiles; this
-    helper keeps the same canonical order with a tiny linear insertion over
-    at most three cards.
-    """
-
-    item = card if isinstance(card, tuple) else (card.value, card.color)
-    return append_card_tuple_to_key(key, item)
-
-
 def append_card_tuple_to_key(
-    key: Tuple[Tuple[int, str], ...],
-    item: Tuple[int, str],
-) -> Tuple[Tuple[int, str], ...]:
+    key: tuple[tuple[int, str], ...],
+    item: tuple[int, str],
+) -> tuple[tuple[int, str], ...]:
     """Fast path for adding an already-normalized card tuple to a side key."""
 
     if not key:
@@ -141,7 +125,7 @@ def append_card_tuple_to_key(
 
 
 @lru_cache(maxsize=65_536)
-def combination_power(key: Tuple[Tuple[int, str], ...]) -> Tuple[int, int]:
+def combination_power(key: tuple[tuple[int, str], ...]) -> tuple[int, int]:
     """Compute (rank, sum) for a complete set of 3 cards.
 
     Returns (0, 0) for incomplete sets.

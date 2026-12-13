@@ -17,14 +17,15 @@ five copies of ``MCTSAgent(iterations=500, …)``).
 from __future__ import annotations
 
 import random
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from agents.base import Agent
 from agents.defaults import INTERACTIVE, make_alphabeta, make_mcts
 from agents.defaults import create_agent as _create_framework_agent
 from agents.model_catalog import MODEL_CATALOG
+from algorithms.constants import FAST_SEARCH_TIME_LIMIT_SEC
 from engine.action_policy import ActionPolicyMode
 from engine.game import Game
 from games import registry as game_catalog
@@ -101,8 +102,8 @@ class AgentSpec:
 
     key: str
     display_name: str
-    #: ``(game, label) -> Agent`` factory. ``None`` means "human player".
-    factory: Callable[[Game, str], Agent] | None
+    #: ``(game, label, seed=None) -> Agent``; legacy factories may omit seed.
+    factory: Callable[..., Agent] | None
     #: Optional game-key allow-list. ``None`` means available for every game.
     supported_games: Sequence[str] | None = None
 
@@ -111,29 +112,32 @@ class AgentSpec:
         return self.factory is None
 
 
-def _interactive_agent_factory(kind: str) -> Callable[[Game, str], Agent]:
+def _interactive_agent_factory(kind: str) -> Callable[..., Agent]:
     """Bind :func:`agents.defaults.create_agent` to the ``INTERACTIVE`` profile.
 
     The web shell is always in "human is waiting" mode, so it uses
     the interactive profile (higher MCTS budget, larger PIMC ensemble).
     """
 
-    def _factory(game: Game, label: str) -> Agent:
+    def _factory(game: Game, label: str, seed: int | None = None) -> Agent:
         if game.name == "Solitaire" and kind == "alphabeta":
             return make_alphabeta(
                 game=game,
                 label=label,
                 profile=INTERACTIVE,
+                # Cooperative per-world budget; the UI uses four worlds.
+                time_limit_sec=FAST_SEARCH_TIME_LIMIT_SEC,
                 action_policy_mode=ActionPolicyMode.RULES,
             )
         if game.name == "Solitaire" and kind == "mcts":
             return make_mcts(
                 profile=INTERACTIVE,
                 label=label,
+                seed=seed,
                 action_policy_mode=ActionPolicyMode.RULES,
                 use_game_rollout_policy=False,
             )
-        return _create_framework_agent(kind, game=game, label=label, profile=INTERACTIVE)
+        return _create_framework_agent(kind, game=game, label=label, profile=INTERACTIVE, seed=seed)
 
     return _factory
 
@@ -178,6 +182,7 @@ def _build_view_registry() -> dict[str, GameSpec]:
     live in :mod:`games.registry`; this function only adds what the shell
     needs on top.
     """
+    from interface.adapters.checkers_view import CheckersView
     from interface.adapters.four_in_a_row_view import FourInARowView
     from interface.adapters.kingdomino_view import KingdominoView
     from interface.adapters.odin_view import OdinView
@@ -185,13 +190,16 @@ def _build_view_registry() -> dict[str, GameSpec]:
     from interface.adapters.solitaire_view import SolitaireView
 
     adapters: dict[str, Callable[[], GameViewAdapter]] = {
+        "checkers": CheckersView,
         "four_in_a_row": FourInARowView,
         "schotten_totten": SchottenTottenView,
         "kingdomino": KingdominoView,
         "odin": OdinView,
         "solitaire": SolitaireView,
+        "solitaire_legacy": SolitaireView,
     }
     options: dict[str, dict[str, Any]] = {
+        "checkers": {},
         "four_in_a_row": {},
         "schotten_totten": {},
         "kingdomino": {"board_size": {"type": "int", "default": 5}},
@@ -244,13 +252,13 @@ def list_agents_manifest() -> list[dict[str, Any]]:
             "display_name": spec.display_name,
             "is_human": spec.is_human,
             "supported_games": list(spec.supported_games) if spec.supported_games else None,
-            "experimental": MODEL_CATALOG.get(spec.key).experimental
+            "experimental": MODEL_CATALOG[spec.key].experimental
             if spec.key in MODEL_CATALOG
             else False,
-            "diagnostic": MODEL_CATALOG.get(spec.key).diagnostic
+            "diagnostic": MODEL_CATALOG[spec.key].diagnostic
             if spec.key in MODEL_CATALOG
             else False,
-            "deprecated": MODEL_CATALOG.get(spec.key).deprecated
+            "deprecated": MODEL_CATALOG[spec.key].deprecated
             if spec.key in MODEL_CATALOG
             else False,
         }

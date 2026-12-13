@@ -7,9 +7,13 @@ const { bootstrapDom, loadScript, dispatchClick } = require("./helpers/dom");
 function setupApp() {
     const ctx = bootstrapDom();
     globalThis.location = ctx.window.location;
-    globalThis.fetch = async () => ({
-        json: async () => ({ leaderboard: {} }),
-    });
+    const fetchCalls = [];
+    globalThis.fetch = async (url) => {
+        fetchCalls.push(url);
+        return {
+            json: async () => ({ leaderboard: {} }),
+        };
+    };
     ctx.document.body.innerHTML = `
         <div id="connection-status" data-state="connecting"><span class="label"></span></div>
         <section id="setup-panel">
@@ -83,7 +87,7 @@ function setupApp() {
         games: [{ key: "four_in_a_row", display_name: "4 in a Row", min_players: 2, max_players: 2, default_players: 2 }],
         agents: [{ key: "human", display_name: "Human", is_human: true, supported_games: null }],
     });
-    return { ...ctx, socket };
+    return { ...ctx, socket, fetchCalls };
 }
 
 test("Undo message includes active session id", () => {
@@ -97,10 +101,14 @@ test("Undo message includes active session id", () => {
         agents: ["human", "human"],
     });
 
+    socket.message({type:"state_update", session_id:"session-123", revision:7,turn:1});
+    const before = socket.sent.length;
     dispatchClick(document.querySelector("#undo-btn"));
+    dispatchClick(document.querySelector("#undo-btn"));
+    assert.equal(socket.sent.length, before+1);
 
     assert.deepEqual(socket.sent.at(-1), {
-        type: "undo",
+        type: "undo", revision: 7,
         session_id: "session-123",
     });
 });
@@ -108,7 +116,32 @@ test("Undo message includes active session id", () => {
 test("Agent thinking message uses protocol label field", () => {
     const { document, socket } = setupApp();
 
-    socket.message({ type: "agent_thinking", player_id: 1, label: "MCTS" });
+    socket.message({ type: "game_created", session_id: "active" });
+    socket.message({ type: "agent_thinking", session_id: "active", player_id: 1, label: "MCTS" });
 
     assert.match(document.querySelector("#thinking-label").textContent, /MCTS/);
+});
+
+test("Leaderboard refreshes at game over, not on every state update", () => {
+    const { socket, fetchCalls } = setupApp();
+    assert.equal(fetchCalls.length, 1);
+
+    socket.message({ type: "game_created", session_id: "session-123" });
+    socket.message({ type: "game_over", session_id: "session-123" });
+
+    assert.equal(fetchCalls.length, 2);
+});
+
+test("A late message from the previous session cannot replace the active board", () => {
+    const { document, socket, fetchCalls } = setupApp();
+    socket.message({ type: "game_created", session_id: "old" });
+    socket.message({ type: "game_created", session_id: "new" });
+    socket.message({ type: "state_update", session_id: "new", turn: 1 });
+    socket.message({ type: "state_update", session_id: "old", turn: 77, is_terminal: true });
+    socket.message({ type: "agent_thinking", session_id: "old", player_id: 1 });
+    socket.message({ type: "game_over", session_id: "old" });
+    assert.equal(document.querySelector("#turn-label").textContent, "Turn 1");
+    assert.ok(document.querySelector("#game-over").classList.contains("hidden"));
+    assert.ok(document.querySelector("#thinking-label").classList.contains("hidden"));
+    assert.equal(fetchCalls.length, 1);
 });

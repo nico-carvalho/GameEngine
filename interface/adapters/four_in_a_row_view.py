@@ -36,9 +36,7 @@ class FourInARowView(GameViewAdapter):
             "is_game_over": state.is_over,
         }
 
-    def action_schema(
-        self, game: Game, state: FourInARowState
-    ) -> dict[str, Any]:
+    def action_schema(self, game: Game, state: FourInARowState) -> dict[str, Any]:
         if state.is_over:
             return {"type": "none"}
         return {
@@ -58,9 +56,7 @@ class FourInARowView(GameViewAdapter):
             raise ValueError(f"Column {col} is not a legal move")
         return col
 
-    def legal_actions_payload(
-        self, game: Game, state: FourInARowState
-    ) -> list[dict[str, Any]]:
+    def legal_actions_payload(self, game: Game, state: FourInARowState) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
         for col in game.legal_actions(state):
             out.append(

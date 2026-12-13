@@ -59,10 +59,7 @@ def heuristic_rollout_policy(
     if len(opponent_wins) == 1:
         return next(iter(opponent_wins))
 
-    safe_actions = [
-        action for action in actions
-        if not _opponent_reply_wins(state, action)
-    ]
+    safe_actions = [action for action in actions if not _opponent_reply_wins(state, action)]
     candidates = safe_actions or actions
 
     if len(candidates) > 1 and rng.random() < 0.08:

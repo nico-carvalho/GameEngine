@@ -72,6 +72,14 @@ class ScoredGame:
     clean: bool
     abort_reason: str | None = None
     error: str | None = None
+    terminal_reason: str | None = None
+    state_metrics: dict[str, Any] = field(default_factory=dict)
+    decision_count: int | None = None
+    avg_decision_ms: float | None = None
+    completed: bool | None = None
+    score_eligible: bool | None = None
+    termination_kind: str | None = None
+    failed_seat: int | None = None
 
 
 @dataclass(frozen=True)
@@ -93,6 +101,7 @@ class OpponentScore:
     abort_reasons: dict[str, int]
     last_search_stats: dict[str, Any]
     games: list[ScoredGame]
+    effective_configuration: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -127,6 +136,15 @@ class Scorecard:
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
         payload["passed"] = self.passed
+        if self.metadata.get("metrics_version", 0) >= 2:
+            if not self.metadata.get("decision_count"):
+                payload["avg_decision_ms"] = payload["p95_decision_ms"] = None
+                payload["reward_per_avg_decision_ms"] = None
+            for row in payload["opponents"]:
+                count = sum(game.get("decision_count") or 0 for game in row["games"])
+                row["decision_count"] = count
+                if not count:
+                    row["avg_decision_ms"] = row["p95_decision_ms"] = None
         return payload
 
 

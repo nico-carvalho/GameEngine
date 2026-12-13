@@ -92,8 +92,8 @@ def scorecard_gates(
     *,
     clean_game_rate: float,
     avg_reward: float,
-    avg_decision_ms: float,
-    p95_decision_ms: float,
+    avg_decision_ms: float | None,
+    p95_decision_ms: float | None,
     suite: ScoringSuite,
     max_avg_decision_ms: float | None,
     max_p95_decision_ms: float | None,
@@ -104,9 +104,17 @@ def scorecard_gates(
     if suite.min_avg_reward is not None:
         gates.append(min_gate("avg_reward", avg_reward, suite.min_avg_reward))
     if max_avg_decision_ms is not None:
-        gates.append(max_gate("avg_decision_ms", avg_decision_ms, max_avg_decision_ms))
+        gates.append(
+            max_gate("avg_decision_ms", avg_decision_ms, max_avg_decision_ms)
+            if avg_decision_ms is not None
+            else GateResult("avg_decision_ms", False, None, max_avg_decision_ms, direction="<=")
+        )
     if max_p95_decision_ms is not None:
-        gates.append(max_gate("p95_decision_ms", p95_decision_ms, max_p95_decision_ms))
+        gates.append(
+            max_gate("p95_decision_ms", p95_decision_ms, max_p95_decision_ms)
+            if p95_decision_ms is not None
+            else GateResult("p95_decision_ms", False, None, max_p95_decision_ms, direction="<=")
+        )
     return gates
 
 

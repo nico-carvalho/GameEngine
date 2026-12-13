@@ -33,16 +33,25 @@ STANDARD_OPENINGS: tuple[OpeningPosition, ...] = (
     OpeningPosition("left_right", (2, 4), "Symmetric near-center opening."),
     OpeningPosition("edge_center", (0, 3), "Edge opener against center reply."),
     OpeningPosition("take_horizontal_win", (0, 6, 1, 6, 2, 5), "Side to move can win at column 3."),
-    OpeningPosition("block_horizontal_win", (6, 0, 6, 1, 5, 2), "Side to move must block column 3."),
+    OpeningPosition(
+        "block_horizontal_win", (6, 0, 6, 1, 5, 2), "Side to move must block column 3."
+    ),
     OpeningPosition("take_vertical_win", (3, 2, 3, 2, 3, 1), "Side to move can win vertically."),
-    OpeningPosition("block_vertical_win", (0, 3, 1, 3, 2, 3), "Side to move must block vertical column 3."),
-    OpeningPosition("avoid_reply_win", (3, 2, 4, 2, 6, 2, 0, 5), "Unsafe moves allow an immediate reply win."),
-    OpeningPosition("midgame_pressure", (3, 2, 3, 4, 2, 4, 4, 1, 1, 5), "Balanced non-terminal midgame."),
+    OpeningPosition(
+        "block_vertical_win", (0, 3, 1, 3, 2, 3), "Side to move must block vertical column 3."
+    ),
+    OpeningPosition(
+        "avoid_reply_win", (3, 2, 4, 2, 6, 2, 0, 5), "Unsafe moves allow an immediate reply win."
+    ),
+    OpeningPosition(
+        "midgame_pressure", (3, 2, 3, 4, 2, 4, 4, 1, 1, 5), "Balanced non-terminal midgame."
+    ),
 )
 
 
 OPENING_SUITES: dict[str, tuple[OpeningPosition, ...]] = {
     "standard": STANDARD_OPENINGS,
+    "heuristic_final_v2": STANDARD_OPENINGS[2:],
     "tactical": STANDARD_OPENINGS[4:8],
 }
 

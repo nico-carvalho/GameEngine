@@ -8,6 +8,7 @@ some future hybrid.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Protocol
 
 from algorithms.constants import heuristic_to_reward
@@ -57,7 +58,7 @@ class GameSearchGuidance:
 class TunedLeafGuidance(GameSearchGuidance):
     """Default policy priors plus an explicit config-backed leaf evaluator."""
 
-    def __init__(self, leaf_rewards_fn):
+    def __init__(self, leaf_rewards_fn: Callable[[Game, Any], dict[int, float]]) -> None:
         self._leaf_rewards_fn = leaf_rewards_fn
 
     def leaf_rewards(self, game: Game, state: Any) -> dict[int, float]:

@@ -1,3 +1,5 @@
+> Historical snapshot preserved on 28 September 2026. Dates, metrics, commands and worktree status below describe earlier work, not current instructions. Start with the [documentation index](../../README.md).
+
 # Solitaire Heuristic Optimization Track
 
 Purpose: durable handoff for continuing Solitaire heuristic optimization after
@@ -359,7 +361,7 @@ awareness"; do not switch to `PRUNED`.
 Commands that have passed recently:
 
 ```powershell
-& 'C:\Users\nicol\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe' -m pytest tests\ -q
+python -m pytest tests\ -q
 npm.cmd test
 ```
 

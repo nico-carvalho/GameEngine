@@ -5,7 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from rl.learn.common.metrics import AgentFactory, GameFactory, HeadToHeadResult, evaluate_head_to_head
+from rl.learn.common.metrics import (
+    AgentFactory,
+    GameFactory,
+    HeadToHeadResult,
+    evaluate_head_to_head,
+)
 
 
 @dataclass(frozen=True)
@@ -41,10 +46,7 @@ def run_arena(
     )
     return ArenaResult(
         result=result,
-        promoted=(
-            result.clean_games == result.games
-            and result.win_rate >= cfg.promotion_win_rate
-        ),
+        promoted=(result.clean_games == result.games and result.win_rate >= cfg.promotion_win_rate),
         metadata={
             "promotion_win_rate": cfg.promotion_win_rate,
             "requires_clean_games": True,

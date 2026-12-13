@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 try:  # pragma: no cover - exercised by smoke tests when torch is installed.
     import torch
     import torch.nn as nn
@@ -52,7 +54,7 @@ if nn is not None:
 else:  # pragma: no cover
 
     class FourInARowDQN:  # type: ignore[no-redef]
-        def __init__(self, *args, **kwargs) -> None:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
             require_torch()
 
 
@@ -62,6 +64,6 @@ def build_dqn(
     cols: int = 7,
     channels: int = 32,
     hidden: int = 128,
-):
+) -> FourInARowDQN:
     require_torch()
     return FourInARowDQN(rows=rows, cols=cols, channels=channels, hidden=hidden)

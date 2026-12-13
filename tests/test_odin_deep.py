@@ -22,7 +22,7 @@ from games.odin.cards import (
     combined_value,
     valid_plays,
 )
-from games.odin.evaluation import evaluate
+from games.odin.evaluation import evaluate, evaluate_search
 from games.odin.game import OdinGame
 from games.odin.state import OdinState, Phase
 
@@ -45,6 +45,7 @@ def _resolve_game_chance(game, state, r):
 
 
 # -- Undo fuzz testing ---
+
 
 class TestUndoFuzz:
     """Apply N random moves, then undo them all and verify the state
@@ -102,6 +103,7 @@ class TestUndoFuzz:
 
 # -- Trick-end mechanics ---
 
+
 class TestTrickEnd:
     def test_trick_ends_when_all_pass(self):
         """After a play, if all other players pass, the trick resets."""
@@ -151,6 +153,7 @@ class TestTrickEnd:
 
 # -- Round-end mechanics ---
 
+
 class TestRoundEnd:
     def test_scores_accumulate_across_rounds(self):
         """Play multiple rounds and verify scores accumulate."""
@@ -195,6 +198,7 @@ class TestRoundEnd:
 
 
 # -- KEEP phase ---
+
 
 class TestKeepPhase:
     def test_keep_phase_triggers_with_multiple_old_cards(self):
@@ -244,14 +248,14 @@ class TestKeepPhase:
                 state.apply_move(("KEEP", card_to_keep))
 
                 if not state.is_over and state.phase != Phase.DEALING:
-                    assert card_to_keep in state.hands[pid], \
-                        "Kept card should be in hand"
+                    assert card_to_keep in state.hands[pid], "Kept card should be in hand"
                 break
             else:
                 state.apply_move(r.choice(moves))
 
 
 # -- Valid plays logic ---
+
 
 class TestValidPlays:
     def test_n_plus_one_always_beats_n(self):
@@ -295,6 +299,7 @@ class TestValidPlays:
 
 # -- Heuristic sanity ---
 
+
 class TestHeuristicSanity:
     def test_fewer_cards_scores_higher(self):
         state = OdinState(num_players=2, seed=42)
@@ -302,8 +307,7 @@ class TestHeuristicSanity:
 
         score_p0 = evaluate(state, 0)
         score_p1 = evaluate(state, 1)
-        assert score_p0 > score_p1, \
-            "Player with fewer cards should have higher heuristic"
+        assert score_p0 > score_p1, "Player with fewer cards should have higher heuristic"
 
     def test_uniform_hand_scores_high(self):
         state = OdinState(num_players=2, seed=42)
@@ -335,6 +339,7 @@ class TestHeuristicSanity:
 
 # -- Agent integration ---
 
+
 class TestAgentIntegrationOdin:
     def _check_agent(self, agent, game, state):
         action = agent.select_action(game, state)
@@ -343,24 +348,28 @@ class TestAgentIntegrationOdin:
 
     def test_random_agent(self):
         from agents.random_agent import RandomAgent
+
         game = OdinGame(num_players=2, seed=42)
         state = game.initial_state()
         self._check_agent(RandomAgent(seed=1), game, state)
 
     def test_heuristic_agent(self):
         from agents.heuristic_agent import HeuristicAgent
+
         game = OdinGame(num_players=2, seed=42)
         state = game.initial_state()
         self._check_agent(HeuristicAgent(), game, state)
 
     def test_mcts_agent_low_iterations(self):
         from agents.mcts_agent import MCTSAgent
+
         game = OdinGame(num_players=2, seed=42)
         state = game.initial_state()
         self._check_agent(MCTSAgent(iterations=10, seed=1), game, state)
 
     def test_alphabeta_agent(self):
         from agents.tree_search_agent import AlphaBetaAgent
+
         game = OdinGame(num_players=2, seed=42)
         state = game.initial_state()
         self._check_agent(AlphaBetaAgent(depth=1), game, state)
@@ -368,10 +377,12 @@ class TestAgentIntegrationOdin:
 
 # -- Environment integration ---
 
+
 class TestOdinEnvironment:
     def test_odin_random_via_environment(self):
         from agents.random_agent import RandomAgent
         from engine.environment import Environment
+
         game = OdinGame(num_players=2, point_limit=10, seed=42)
         agents = [RandomAgent(seed=1), RandomAgent(seed=2)]
         env = Environment(game, agents, max_turns=5000, chance_seed=42)
@@ -384,6 +395,7 @@ class TestOdinEnvironment:
     def test_odin_3p_random_via_environment(self):
         from agents.random_agent import RandomAgent
         from engine.environment import Environment
+
         game = OdinGame(num_players=3, point_limit=10, seed=42)
         agents = [RandomAgent(seed=i) for i in range(3)]
         env = Environment(game, agents, max_turns=5000, chance_seed=42)
@@ -394,6 +406,7 @@ class TestOdinEnvironment:
         from agents.heuristic_agent import HeuristicAgent
         from agents.random_agent import RandomAgent
         from engine.environment import Environment
+
         game = OdinGame(num_players=2, point_limit=10, seed=42)
         agents = [HeuristicAgent(), RandomAgent(seed=1)]
         env = Environment(game, agents, max_turns=5000, chance_seed=42)
@@ -403,6 +416,7 @@ class TestOdinEnvironment:
 
 
 # -- Multi-player ---
+
 
 class TestMultiPlayer:
     @pytest.mark.parametrize("num_players", [2, 3, 4, 5, 6])
@@ -424,6 +438,7 @@ class TestMultiPlayer:
     def test_6_player_via_environment(self):
         from agents.random_agent import RandomAgent
         from engine.environment import Environment
+
         game = OdinGame(num_players=6, point_limit=10, seed=42)
         agents = [RandomAgent(seed=i) for i in range(6)]
         env = Environment(game, agents, max_turns=10000, chance_seed=42)
@@ -432,6 +447,7 @@ class TestMultiPlayer:
 
 
 # -- Action parse round-trip ---
+
 
 class TestParseAction:
     def test_parse_pass(self):
@@ -451,3 +467,82 @@ class TestParseAction:
             parse_input = rendered.replace("Play [", "PLAY ").replace("]", "").strip()
             parsed = game.parse_action(state, parse_input)
             assert parsed == action, f"Round-trip failed: {action} -> {rendered} -> {parsed}"
+
+
+@pytest.mark.parametrize("num_players", [2, 3, 4, 6])
+def test_search_value_prices_penalties_without_partial_deal_bonuses(num_players):
+    game = OdinGame(num_players=num_players, seed=42)
+    state = game.initial_state()
+    state._start_dealing()
+    state.scores = [0] + [5] * (num_players - 1)
+    before = repr(state._snapshot())
+    # Five penalty points use the existing .40 / 5 card-count scale.
+    assert evaluate_search(state, 0) == pytest.approx(0.4)
+    assert game.search_leaf_rewards(state)[0] == pytest.approx(0.7)
+    assert repr(state._snapshot()) == before
+    r = rng.Random(900)
+    undos = []
+    for _ in range(5):
+        undos.append(game.apply_action(state, game.sample_chance_action(state, r)))
+        assert state.phase == Phase.DEALING
+        assert evaluate_search(state, 0) == pytest.approx(0.4)
+    for undo in reversed(undos):
+        game.undo_action(state, undo)
+    assert repr(state._snapshot()) == before
+
+
+def test_search_value_is_monotone_and_bounded_in_recorded_penalties():
+    state = OdinState(seed=42)
+    state._start_dealing()
+    state.scores = [0, 5]
+    assert evaluate_search(state, 0) == pytest.approx(0.4)
+    assert evaluate_search(state, 1) == pytest.approx(-0.4)
+    state.scores = [1, 5]
+    assert evaluate_search(state, 0) == pytest.approx(0.32)
+    state.scores = [0, 100]
+    assert evaluate_search(state, 0) == 1.0
+    assert evaluate_search(state, 1) == -1.0
+
+
+def test_ordinary_heuristic_and_custom_weights_keep_their_values():
+    game = OdinGame(seed=42)
+    state = game.initial_state()
+    state._start_dealing()
+    state.scores = [0, 5]
+    assert game.heuristic(state, 0) == pytest.approx(0.6)
+    assert game.heuristic(state, 1) == pytest.approx(0.55)
+    assert evaluate(state, 0, weights={"score_advantage": 1.0}) == pytest.approx(0.25)
+    assert game.heuristic_fast(state, 0) == pytest.approx(0.4)
+
+
+def test_search_value_preserves_terminal_win_loss_and_tie():
+    state = OdinState(seed=42)
+    state.phase = Phase.GAME_OVER
+    state.scores = [4, 15]
+    assert evaluate_search(state, 0) == 1.0
+    assert evaluate_search(state, 1) == -1.0
+    state.scores = [15, 15]
+    assert evaluate_search(state, 0) == 0.0
+    assert evaluate_search(state, 1) == 0.0
+
+
+def test_alphabeta_takes_round_win_without_valuing_partial_next_deal():
+    from agents.tree_search_agent import AlphaBetaAgent
+
+    game = OdinGame(seed=42)
+    state = game.initial_state()
+    state.current_player = 0
+    state.hands = [[(1, 1), (4, 1)], [(2, 2), (6, 2), (8, 2), (8, 4), (8, 5)]]
+    state.table = [(7, 1)]
+    state.table_value = 7
+    state.last_player = 1
+    state.consecutive_passes = 0
+    before = repr(state._snapshot())
+    action = AlphaBetaAgent(depth=3).select_action(game, state)
+    assert action == ("PLAY", ((1, 1), (4, 1)))
+    assert repr(state._snapshot()) == before
+    undo = game.apply_action(state, action)
+    assert state.scores == [0, 5]
+    assert state.phase == Phase.DEALING
+    game.undo_action(state, undo)
+    assert repr(state._snapshot()) == before

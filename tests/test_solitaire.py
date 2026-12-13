@@ -427,9 +427,7 @@ def test_heuristic_forces_only_provably_safe_foundation_progress():
     state.waste = [Card("hearts", 1)]
     actions = game.legal_actions(state)
 
-    assert game.heuristic_forced_action(state, 0, actions) == SolitaireAction(
-        "WASTE_TO_FOUNDATION"
-    )
+    assert game.heuristic_forced_action(state, 0, actions) == SolitaireAction("WASTE_TO_FOUNDATION")
 
     state.waste = [Card("hearts", 3)]
     state.foundations["hearts"] = [Card("hearts", 1), Card("hearts", 2)]
@@ -441,9 +439,7 @@ def test_heuristic_forces_only_provably_safe_foundation_progress():
     state.foundations["spades"] = [Card("spades", 1), Card("spades", 2)]
     state.invalidate_key_caches()
     actions = game.legal_actions(state)
-    assert game.heuristic_forced_action(state, 0, actions) == SolitaireAction(
-        "WASTE_TO_FOUNDATION"
-    )
+    assert game.heuristic_forced_action(state, 0, actions) == SolitaireAction("WASTE_TO_FOUNDATION")
 
 
 def test_solitaire_dominance_removes_column_permutations_and_equivalent_targets():
@@ -486,9 +482,7 @@ def test_solitaire_heuristic_cycle_rejection_and_bounded_lru_table():
     game = SolitaireGame()
     state = _empty_state()
     state.tableau[0] = [TableauCard(Card("spades", 13), True)]
-    action = SolitaireAction(
-        "TABLEAU_TO_TABLEAU", source_col=0, target_col=1, count=1
-    )
+    action = SolitaireAction("TABLEAU_TO_TABLEAU", source_col=0, target_col=1, count=1)
     agent = SolitaireHeuristicAgent(table_size=2)
     agent._generation = 1
     agent._deadline = time.perf_counter() + 1.0
@@ -642,8 +636,9 @@ def test_pruned_solitaire_search_preserves_reveal_when_no_foundation_move_exists
 
 
 def test_pruned_solitaire_search_caps_neutral_tableau_suffixes():
-    game = SolitaireGame()
+    game = SolitaireGame(rules_variant="legacy_any_rank")
     state = _empty_state()
+    state.rules_variant = "legacy_any_rank"
     state.tableau[0] = [
         TableauCard(Card("spades", 13), True),
         TableauCard(Card("hearts", 12), True),
@@ -823,9 +818,10 @@ def test_tableau_requires_descending_alternating_colors():
     assert red_six not in game.legal_actions(state)
 
 
-def test_empty_tableau_column_accepts_any_visible_card_or_sequence():
-    game = SolitaireGame()
+def test_legacy_empty_tableau_column_accepts_any_visible_card_or_sequence():
+    game = SolitaireGame(rules_variant="legacy_any_rank")
     state = _empty_state()
+    state.rules_variant = "legacy_any_rank"
     state.waste = [Card("clubs", 12)]
 
     assert SolitaireAction("WASTE_TO_TABLEAU", target_col=0) in game.legal_actions(state)
@@ -844,8 +840,9 @@ def test_empty_tableau_column_accepts_any_visible_card_or_sequence():
 
 
 def test_tableau_generation_keeps_middle_sequence_starts_for_empty_columns():
-    game = SolitaireGame()
+    game = SolitaireGame(rules_variant="legacy_any_rank")
     state = _empty_state()
+    state.rules_variant = "legacy_any_rank"
     state.tableau[0] = [
         TableauCard(Card("spades", 13), True),
         TableauCard(Card("hearts", 12), True),
@@ -1139,8 +1136,9 @@ def test_alphabeta_rules_scores_full_legal_set_and_penalizes_repeated_stock_cycl
 
 
 def test_alphabeta_pruned_scores_legal_subset_only():
-    game = SolitaireGame()
+    game = SolitaireGame(rules_variant="legacy_any_rank")
     state = _empty_state()
+    state.rules_variant = "legacy_any_rank"
     state.tableau[0] = [
         TableauCard(Card("spades", 13), True),
         TableauCard(Card("hearts", 12), True),
@@ -1279,6 +1277,8 @@ def test_solitaire_ga_candidate_matches_ui_heuristic_action_policy():
 
 
 def test_solitaire_ga_scores_max_turn_abort_below_clean_loss():
+    from dataclasses import replace
+
     from cli.tune_heuristic import FitnessSettings, _match_candidate_score
 
     settings = FitnessSettings(
@@ -1325,6 +1325,7 @@ def test_solitaire_ga_scores_max_turn_abort_below_clean_loss():
         num_turns=100,
         terminated_cleanly=True,
         terminal_reason="win",
+        state_metrics={"foundation_count": 52, "face_down_tableau_count": 0},
     )
 
     abort_score = _match_candidate_score(abort, 0, settings)
@@ -1333,6 +1334,8 @@ def test_solitaire_ga_scores_max_turn_abort_below_clean_loss():
 
     assert abort_score < 0.0
     assert 0.0 < loss_score < win_score
+    assert win_score == pytest.approx(1.05)
+    assert _match_candidate_score(win, 0, replace(settings, win_speed_weight=0)) == 1.0
 
 
 def test_solitaire_ga_seed_rotation_keeps_generation_batches_deterministic():
@@ -1384,3 +1387,167 @@ class _FixedActionAgent(Agent):
 
     def select_action(self, game, state):
         return self.action
+
+
+def test_local_diagnostic_checkpoint_replays_fixed_work(tmp_path):
+    import json
+
+    from experiments.solitaire_diagnostics import diagnose_solitaire, replay_decision
+
+    summary = diagnose_solitaire(
+        output_dir=tmp_path, seed=1810, pimc_worlds=2, max_decisions=3, capture_turn=2
+    )
+    assert summary["status"] == "decision_cutoff"
+    assert summary["reward"] is None
+    events = [json.loads(line) for line in (tmp_path / "decisions.jsonl").read_text().splitlines()]
+    replay = replay_decision(tmp_path / "checkpoint.json")
+    expected = next(
+        row["action"] for row in events if row["event"] == "finish" and row["turn"] == 2
+    )
+    assert replay["action"] == expected
+    assert replay["state_restored"] and replay["sampled_worlds_match"]
+    assert summary["inner_search_count"] > 0
+    assert summary["timeout_count"] == 0
+
+
+def test_canceled_diagnostic_retains_predecision_evidence(monkeypatch, tmp_path):
+    import json
+
+    from agents.tree_search_agent import AlphaBetaAgent
+    from experiments.solitaire_diagnostics import diagnose_solitaire
+
+    def interrupt(*args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(AlphaBetaAgent, "select_action", interrupt)
+    summary = diagnose_solitaire(output_dir=tmp_path, seed=1810, capture_turn=0)
+    assert summary["status"] == "interrupted"
+    assert summary["reward"] is None
+    assert summary["decision_count"] == 0
+    assert json.loads((tmp_path / "checkpoint.json").read_text())["turn"] == 0
+    events = [json.loads(line) for line in (tmp_path / "decisions.jsonl").read_text().splitlines()]
+    assert events[-2]["event"] == "start"
+    assert events[-1]["event"] == "unfinished"
+    assert summary["unfinished_decision_count"] == 1
+    with pytest.raises(FileExistsError):
+        diagnose_solitaire(output_dir=tmp_path, seed=1810)
+
+
+def test_diagnostic_distinguishes_one_slow_call_from_many_calls():
+    from experiments.solitaire_diagnostics import summarize_decisions
+
+    def event(sec):
+        return {"event": "finish", "elapsed_sec": sec, "inner_searches": []}
+
+    one = summarize_decisions([event(10), event(0.01)], 10.1)
+    many = summarize_decisions([event(0.1) for _ in range(100)], 10.1)
+    assert one["slowest_decision_fraction"] > 0.99
+    assert many["slowest_decision_fraction"] == pytest.approx(0.01)
+    assert one["max_ms"] == 10000 and many["max_ms"] == 100
+    assert one["overhead_sec"] == pytest.approx(0.09)
+
+
+def test_solitaire_alpha_injected_deadline_fallback_restores_full_history(monkeypatch):
+    import json
+
+    from agents.tree_search_agent import AlphaBetaAgent
+    from algorithms.minimax.search import _SearchControl, _SearchTimeout
+    from experiments.search_benchmarking import serializable_search_stats
+    from experiments.solitaire_diagnostics import state_payload
+
+    game = SolitaireGame(seed=1810)
+    state = game.initial_state()
+    before = state_payload(state)
+
+    def expire(control):
+        control.timed_out = True
+        raise _SearchTimeout
+
+    monkeypatch.setattr(_SearchControl, "check_deadline", expire)
+    agent = AlphaBetaAgent(depth=2, time_limit_sec=0.01)
+    action = agent.select_action(game, state)
+    assert action in game.legal_actions(state)
+    assert state_payload(state) == before
+    stats = serializable_search_stats(agent)
+    assert stats["extra"]["timed_out"]
+    assert stats["extra"]["completed_depth"] == 0
+    json.dumps(stats, allow_nan=False)
+
+
+@pytest.mark.parametrize("durations", [[5.0, 0.01, 0.01], [0.1, 0.1, 0.1]])
+def test_diagnostic_timing_measures_injected_calls(monkeypatch, tmp_path, durations):
+    import experiments.solitaire_diagnostics as diag
+    from agents.tree_search_agent import AlphaBetaAgent
+
+    now = [0.0]
+    remaining = iter(durations)
+    monkeypatch.setattr(diag.time, "perf_counter", lambda: now[0])
+
+    def select(agent, game, state):
+        now[0] += next(remaining)
+        return game.legal_actions(state)[0]
+
+    monkeypatch.setattr(AlphaBetaAgent, "select_action", select)
+    result = diag.diagnose_solitaire(output_dir=tmp_path, seed=1810, max_decisions=3)
+    assert result["decision_total_sec"] == pytest.approx(sum(durations))
+    assert result["max_ms"] == pytest.approx(max(durations) * 1000)
+    assert result["overhead_sec"] == 0
+
+
+@pytest.mark.parametrize("seed", [1810, 20260929, 20261001])
+@pytest.mark.parametrize("repeat_count", [0, 1, 2])
+def test_single_player_context_matches_fallback_scores_and_restores(seed, repeat_count):
+    from algorithms.minimax.search import alphabeta_root_scores
+    from experiments.solitaire_diagnostics import state_payload
+
+    class WithoutContext(SolitaireGame):
+        def action_heuristic_context(self, state, player_id, actions):
+            return None
+
+    game = SolitaireGame(seed=seed)
+    state = game.initial_state()
+    # Exercise repeat penalties, including a child that reaches the loss threshold.
+    for action in game.legal_actions(state):
+        undo = game.apply_action(state, action)
+        key, public_key = state.position_keys()
+        game.undo_action(state, undo)
+        if repeat_count:
+            state.seen_positions[key] = repeat_count
+            state.seen_public_positions[public_key] = repeat_count
+    state.invalidate_history_key_cache()
+    before = state_payload(state)
+    expected = alphabeta_root_scores(WithoutContext(), state, depth=2, use_transposition_table=True)
+    actual = alphabeta_root_scores(game, state, depth=2, use_transposition_table=True)
+    assert actual.chosen_action == expected.chosen_action
+    assert actual.action_scores == expected.action_scores
+    assert actual.node_count == expected.node_count
+    assert state_payload(state) == before
+
+
+def test_solitaire_ui_alphabeta_has_budget_and_keeps_hidden_sampling():
+    from agents.determinization import DeterminizationWrapper
+    from interface.game_session import build_session
+
+    session = build_session("solitaire", ["alphabeta"], seed=1810)
+    agent = session.agents[0]
+    assert isinstance(agent, DeterminizationWrapper)
+    assert agent.num_worlds == 4
+    assert agent.inner.time_limit_sec == 0.025
+    assert agent.inner.iterative_deepening
+
+
+def test_determinization_forced_move_does_not_reuse_previous_search_stats():
+    from agents.determinization import DeterminizationWrapper
+    from agents.tree_search_agent import AlphaBetaAgent
+
+    class ForcedGame(SolitaireGame):
+        def legal_actions(self, state):
+            return super().legal_actions(state)[:1]
+
+    game = SolitaireGame(seed=1810)
+    state = game.initial_state()
+    agent = DeterminizationWrapper(AlphaBetaAgent(depth=1), num_worlds=1, seed=1)
+    agent.select_action(game, state)
+    assert agent.last_search_stats() is not None
+    assert agent.select_action(ForcedGame(), state) in game.legal_actions(state)
+    assert agent.last_search_stats() is None

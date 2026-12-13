@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import json
 import random
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Sequence
 
 from games.four_in_a_row.game import FourInARowGame
 from games.four_in_a_row.state import FourInARowState
+from rl.provenance import learning_schema, validate_learning_examples
 from rl.search_data import SearchDataExample, read_search_data
-
 
 ROWS = 6
 COLS = 7
@@ -24,6 +24,7 @@ class TrainingExample:
     value: float
     legal_mask: list[int] | None = None
     sample_weight: float = 1.0
+    value_weight: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -63,15 +64,14 @@ def planes_from_observation_tensor(
 
 
 def state_from_planes(planes: list[list[list[float]]]) -> FourInARowState:
-    state = FourInARowState.new_game(rows=ROWS, cols=COLS, connect=4)
+    grid = [[0] * COLS for _ in range(ROWS)]
     for row in range(ROWS):
         for col in range(COLS):
             if planes[0][row][col] > 0.5:
-                state.grid[row][col] = 1
+                grid[row][col] = 1
             elif planes[1][row][col] > 0.5:
-                state.grid[row][col] = 2
-    state.current = 0
-    return state
+                grid[row][col] = 2
+    return FourInARowState(grid=grid, rows=ROWS, cols=COLS, connect=4, current=0)
 
 
 def prepare_search_training_examples(
@@ -81,17 +81,21 @@ def prepare_search_training_examples(
     tactical_oversample: int,
     tactical_target_override: bool,
 ) -> PreparedDataset:
+    validate_learning_examples(examples, "four_in_a_row")
     prepared: list[TrainingExample] = []
     tactical_count = 0
     for example in examples:
-        validate_search_example(example)
-        converted = convert_search_example(example)
+        converted = _convert_validated(example)
         variants = [converted]
         if mirror_augment:
             variants.append(mirror_training_example(converted))
         for variant in variants:
             if tactical_target_override:
                 variant = with_tactical_policy_target(variant)
+            if variant.legal_mask is None or any(
+                p and not legal for p, legal in zip(variant.policy, variant.legal_mask, strict=True)
+            ):
+                raise ValueError(f"turn {example.turn}: illegal transformed target")
             is_tactical = is_tactical_training_example(variant)
             if is_tactical:
                 tactical_count += 1
@@ -102,6 +106,7 @@ def prepare_search_training_examples(
                     value=variant.value,
                     legal_mask=variant.legal_mask,
                     sample_weight=variant.sample_weight * (1.0 + tactical_oversample),
+                    value_weight=variant.value_weight,
                 )
             prepared.append(variant)
     return PreparedDataset(
@@ -127,7 +132,8 @@ def load_prepared_search_dataset(
 
 
 def validate_search_example(example: SearchDataExample) -> None:
-    if example.game != "4 in a Row":
+    validate_learning_examples([example], "four_in_a_row")
+    if example.game not in {"4 in a Row", "four_in_a_row"}:
         raise ValueError(f"Expected 4 in a Row data, got {example.game!r}")
     if len(example.observation) < ROWS * COLS * 3:
         raise ValueError("4IR search example has invalid observation length")
@@ -138,12 +144,20 @@ def validate_search_example(example: SearchDataExample) -> None:
 
 
 def convert_search_example(example: SearchDataExample) -> TrainingExample:
+    validate_search_example(example)
+    return _convert_validated(example)
+
+
+def _convert_validated(example: SearchDataExample) -> TrainingExample:
     return TrainingExample(
         planes=planes_from_observation_tensor(example.observation, ROWS, COLS),
         policy=[float(v) for v in example.policy_target],
         value=float(example.value_target),
         legal_mask=[int(v) for v in example.legal_mask],
-        sample_weight=max(0.0, float(example.sample_weight)),
+        sample_weight=float(example.sample_weight),
+        value_weight=1.0
+        if example.metadata.get("value_source") in {"terminal", "search_bootstrap"}
+        else 0.0,
     )
 
 
@@ -169,18 +183,12 @@ def search_example_with_tactical_policy_target(
 
 def mirror_training_example(example: TrainingExample) -> TrainingExample:
     return TrainingExample(
-        planes=[
-            [list(reversed(row)) for row in plane]
-            for plane in example.planes
-        ],
+        planes=[[list(reversed(row)) for row in plane] for plane in example.planes],
         policy=list(reversed(example.policy)),
         value=example.value,
-        legal_mask=(
-            list(reversed(example.legal_mask))
-            if example.legal_mask is not None
-            else None
-        ),
+        legal_mask=(list(reversed(example.legal_mask)) if example.legal_mask is not None else None),
         sample_weight=example.sample_weight,
+        value_weight=example.value_weight,
     )
 
 
@@ -207,12 +215,10 @@ def with_tactical_policy_target(example: TrainingExample) -> TrainingExample:
             example.value,
             example.legal_mask,
             example.sample_weight,
+            example.value_weight,
         )
 
-    safe = [
-        action for action in legal
-        if not move_allows_reply_win(game, state, action)
-    ]
+    safe = [action for action in legal if not move_allows_reply_win(game, state, action)]
     if safe and len(safe) < len(legal):
         total = sum(example.policy[action] for action in safe)
         policy = [0.0] * COLS
@@ -228,6 +234,7 @@ def with_tactical_policy_target(example: TrainingExample) -> TrainingExample:
             example.value,
             example.legal_mask,
             example.sample_weight,
+            example.value_weight,
         )
 
     return example
@@ -298,9 +305,17 @@ def generate_tactical_search_examples(
                 search_nodes=0,
                 search_simulations=0,
                 search_elapsed_sec=0.0,
-                metadata={"kind": "tactical", "tags": tags},
+                metadata={
+                    **learning_schema("four_in_a_row"),
+                    "kind": "tactical",
+                    "tags": tags,
+                    "value_source": "search_bootstrap",
+                    "value_perspective": "root_player_utility",
+                },
                 action_values=_tactical_action_values(game, state),
-                sample_weight=4.0 if game.forced_action(state, player_id, legal) is not None else 2.0,
+                sample_weight=4.0
+                if game.forced_action(state, player_id, legal) is not None
+                else 2.0,
             )
         )
     if len(examples) < count:
@@ -330,10 +345,7 @@ def _tactical_target(
     forced = game.forced_action(state, game.current_player(state), legal)
     if forced is not None:
         return [forced]
-    safe = [
-        action for action in legal
-        if not move_allows_reply_win(game, state, action)
-    ]
+    safe = [action for action in legal if not move_allows_reply_win(game, state, action)]
     if safe and len(safe) < len(legal):
         center = (state.cols - 1) / 2.0
         return [min(safe, key=lambda action: abs(action - center))]

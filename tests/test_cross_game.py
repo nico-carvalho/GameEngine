@@ -252,9 +252,7 @@ class TestActionEncoding:
         for action in game.legal_actions(state):
             action_int = game.action_to_int(state, action)
             recovered = game.int_to_action(state, action_int)
-            assert recovered == action, (
-                f"Roundtrip failed: {action} -> {action_int} -> {recovered}"
-            )
+            assert recovered == action, f"Roundtrip failed: {action} -> {action_int} -> {recovered}"
 
     @pytest.mark.parametrize("name,cls,kwargs,np", ALL_GAMES, ids=[g[0] for g in ALL_GAMES])
     def test_action_ints_unique(self, name, cls, kwargs, np):

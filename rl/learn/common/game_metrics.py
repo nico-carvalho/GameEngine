@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from games.registry import get_game_keys
 
@@ -27,6 +27,37 @@ class GameMetricProfile:
 
 
 _PROFILES: dict[str, GameMetricProfile] = {
+    "checkers": GameMetricProfile(
+        game_key="checkers",
+        display_name="Checkers (International)",
+        game_type_summary="deterministic, perfect-information, two-player zero-sum board game",
+        primary_metrics=(
+            "avg_reward",
+            "wins/losses/draws",
+            "clean_game_rate",
+            "seat-swapped reward",
+        ),
+        secondary_metrics=("avg_decision_ms", "p95_decision_ms", "search_nodes", "capture depth"),
+        promotion_metrics=(
+            "strict seeded Scorecard with seat-swapped opponents",
+            "promotion_eligible=True in scorecard metadata.integrity",
+            "reward and latency gates against stable opponents",
+        ),
+        diagnostic_only_metrics=(
+            "tiny profile smoke runs",
+            "random-only opponents",
+            "single openings",
+        ),
+        invalid_metrics=(
+            "unrotated seat results",
+            "lenient aborted games",
+            "heuristic score without match reward",
+        ),
+        recommended_score_command=(
+            "python -m rl.learn.experiments.exp_002_metric_matrix --games checkers "
+            "--models heuristic --suite smoke --profile default"
+        ),
+    ),
     "four_in_a_row": GameMetricProfile(
         game_key="four_in_a_row",
         display_name="4 in a Row",
@@ -236,6 +267,8 @@ _PROFILES: dict[str, GameMetricProfile] = {
 def metric_profile_for_game(game_key: str) -> GameMetricProfile:
     """Return metric guidance for a registered game key."""
 
+    if game_key == "solitaire_legacy":
+        return replace(_PROFILES["solitaire"], game_key=game_key, display_name="Legacy Solitaire")
     if game_key not in _PROFILES:
         available = ", ".join(sorted(_PROFILES))
         raise ValueError(f"unknown metric profile for game {game_key!r}; available: {available}")

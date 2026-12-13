@@ -8,21 +8,20 @@ from __future__ import annotations
 
 import math
 import statistics
-from typing import Dict, List, Tuple
 
 from engine.environment import MatchResult
 
 
 def compute_elo(
-    results: List[MatchResult],
+    results: list[MatchResult],
     initial_elo: float = 1500.0,
     k_factor: float = 32.0,
-) -> Dict[str, float]:
+) -> dict[str, float]:
     """Compute Elo ratings from a series of 2-player match results.
 
     Returns a dict mapping agent_label -> Elo rating.
     """
-    elos: Dict[str, float] = {}
+    elos: dict[str, float] = {}
 
     for result in results:
         if len(result.agent_labels) != 2:
@@ -50,12 +49,21 @@ def compute_elo(
 
 def win_rate_confidence_interval(
     wins: int, total: int, confidence: float = 0.95
-) -> Tuple[float, float]:
+) -> tuple[float, float]:
     """Wilson score interval for binomial proportion."""
+    if not 0.0 < confidence < 1.0:
+        raise ValueError("confidence must be between 0 and 1")
+    if total < 0 or not 0 <= wins <= total:
+        raise ValueError("wins and total must satisfy 0 <= wins <= total")
     if total == 0:
         return (0.0, 1.0)
 
-    z = 1.96 if confidence == 0.95 else 2.576  # 95% or 99%
+    # Preserve the rounded 95%/99% intervals in historical callers. Other
+    # confidence levels use their actual normal quantile, rather than 99%.
+    rounded_quantiles = {0.95: 1.96, 0.99: 2.576}
+    z = rounded_quantiles.get(confidence)
+    if z is None:
+        z = statistics.NormalDist().inv_cdf((1.0 + confidence) / 2.0)
     p_hat = wins / total
     denom = 1 + z * z / total
     center = (p_hat + z * z / (2 * total)) / denom
@@ -64,7 +72,7 @@ def win_rate_confidence_interval(
     return (max(0.0, center - spread), min(1.0, center + spread))
 
 
-def score_distribution(results: List[MatchResult], player_label: str) -> Dict[str, float]:
+def score_distribution(results: list[MatchResult], player_label: str) -> dict[str, float]:
     """Compute score distribution statistics for an agent."""
     rewards = []
     for r in results:

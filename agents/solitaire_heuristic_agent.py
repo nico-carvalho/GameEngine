@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from agents.heuristic_agent import HeuristicAgent
 from games.solitaire.state import SolitaireAction, SolitaireState
@@ -100,10 +101,14 @@ class SolitaireHeuristicAgent(HeuristicAgent):
         greedy = max(actions, key=lambda action: score_by_action[action])
         forced = game.heuristic_forced_action(state, player_id, actions)
         if forced is not None:
-            return forced, score_by_action[forced], {
-                "lookahead_forced_action": True,
-                "lookahead_table_entries": len(self._tt),
-            }
+            return (
+                forced,
+                score_by_action[forced],
+                {
+                    "lookahead_forced_action": True,
+                    "lookahead_table_entries": len(self._tt),
+                },
+            )
         if not game.heuristic_should_lookahead(state, greedy):
             return None
         path = {game.heuristic_lookahead_key(state)}
@@ -127,20 +132,23 @@ class SolitaireHeuristicAgent(HeuristicAgent):
 
         lookahead = max(actions, key=lambda action: refined[action])
         overridden = (
-            lookahead != greedy
-            and refined[lookahead] > refined[greedy] + self.override_margin
+            lookahead != greedy and refined[lookahead] > refined[greedy] + self.override_margin
         )
         chosen = lookahead if overridden else greedy
-        return chosen, refined[chosen], {
-            "lookahead_depth": self.depth,
-            "lookahead_nodes": self._nodes,
-            "lookahead_tt_hits": self._tt_hits,
-            "lookahead_tt_stores": self._tt_stores,
-            "lookahead_cycles": self._cycles,
-            "lookahead_overrode_greedy": overridden,
-            "lookahead_table_entries": len(self._tt),
-            "lookahead_budget_exhausted": self._budget_exhausted(),
-        }
+        return (
+            chosen,
+            refined[chosen],
+            {
+                "lookahead_depth": self.depth,
+                "lookahead_nodes": self._nodes,
+                "lookahead_tt_hits": self._tt_hits,
+                "lookahead_tt_stores": self._tt_stores,
+                "lookahead_cycles": self._cycles,
+                "lookahead_overrode_greedy": overridden,
+                "lookahead_table_entries": len(self._tt),
+                "lookahead_budget_exhausted": self._budget_exhausted(),
+            },
+        )
 
     def _root_action_value(
         self,
@@ -160,7 +168,7 @@ class SolitaireHeuristicAgent(HeuristicAgent):
                 self._cycles += 1
                 return -1.0
             if game.is_terminal(state):
-                return game.terminal_utility(state, player_id)
+                return float(game.terminal_utility(state, player_id))
             continuation, _ = self._search_state(
                 game,
                 state,
@@ -233,8 +241,7 @@ class SolitaireHeuristicAgent(HeuristicAgent):
                 elif game.is_terminal(state):
                     value = game.terminal_utility(state, player_id)
                 elif (
-                    remaining_depth <= 1
-                    and not propagate_forced
+                    remaining_depth <= 1 and not propagate_forced
                 ) or action.kind in STOCK_FLOW_ACTIONS:
                     value = immediate
                 else:
@@ -277,10 +284,10 @@ class SolitaireHeuristicAgent(HeuristicAgent):
             context,
         )
         if score is not None:
-            return score
+            return float(score)
         undo = game.apply_action(state, action)
         try:
-            return game.heuristic_agent_value(state, player_id, self._evaluator)
+            return float(game.heuristic_agent_value(state, player_id, self._evaluator))
         finally:
             game.undo_action(state, undo)
 

@@ -139,10 +139,7 @@ def _hard_gate_evidence_passed(
     promotion_passed = payload.get("promotion_passed")
     if isinstance(promotion_passed, bool):
         return promotion_passed
-    return bool(hard_gates) and all(
-        bool(gate.get("passed", False))
-        for gate in hard_gates
-    )
+    return bool(hard_gates) and all(bool(gate.get("passed", False)) for gate in hard_gates)
 
 
 def _validation_metrics(
@@ -162,11 +159,7 @@ def _validation_metrics(
 
 
 def _training_diagnostics(payload: dict[str, Any]) -> dict[str, Any]:
-    diagnostics = {
-        key: payload[key]
-        for key in TRAINING_DIAGNOSTIC_KEYS
-        if key in payload
-    }
+    diagnostics = {key: payload[key] for key in TRAINING_DIAGNOSTIC_KEYS if key in payload}
     metadata = payload.get("metadata", {})
     if isinstance(metadata, dict) and metadata.get("scope") == "learning_ladder":
         diagnostics["learning_ladder_metadata"] = metadata

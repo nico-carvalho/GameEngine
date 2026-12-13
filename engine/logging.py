@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import logging
 import sys
-from typing import IO, Optional
+from typing import IO
 
 #: Framework root logger namespace. All :func:`get_logger` calls
 #: return descendants of this logger, so CLIs can set a single level
@@ -63,7 +63,7 @@ def configure_logging(
     verbose: bool = False,
     quiet: bool = False,
     include_time: bool = False,
-    stream: Optional[IO[str]] = None,
+    stream: IO[str] | None = None,
 ) -> None:
     """Configure framework logging for a CLI entry point.
 
@@ -92,9 +92,7 @@ def configure_logging(
         framework.removeHandler(handler)
 
     handler = logging.StreamHandler(stream if stream is not None else sys.stderr)
-    handler.setFormatter(
-        logging.Formatter(_VERBOSE_FORMAT if include_time else _DEFAULT_FORMAT)
-    )
+    handler.setFormatter(logging.Formatter(_VERBOSE_FORMAT if include_time else _DEFAULT_FORMAT))
     framework.addHandler(handler)
     framework.setLevel(level)
     # Don't propagate to root: prevents the same record appearing twice

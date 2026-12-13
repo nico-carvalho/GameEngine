@@ -140,3 +140,65 @@ def test_odin_pruned_search_actions_ignore_opponent_hidden_hand():
     second = pruned_search_actions(state, 0, legal, max_actions=5)
 
     assert second == first
+
+
+def _combination_response_state(num_players=2, point_limit=15):
+    game = OdinGame(num_players=num_players, point_limit=point_limit, seed=42)
+    state = game.initial_state()
+    state.current_player = 0
+    state.phase = Phase.PLAY_OR_PASS
+    state.hands[0] = [(1, 1), (4, 1)]
+    state.table = [(2, 0), (3, 0)]
+    state.table_value = 32
+    state.last_player = 1
+    state.consecutive_passes = 0
+    return game, state
+
+
+def test_rollout_contests_multi_card_table_with_round_winning_combination():
+    game, state = _combination_response_state()
+    before = repr(state._snapshot())
+    assert game.legal_actions_rollout(state) == [("PLAY", ((1, 1), (4, 1))), ("PASS",)]
+    assert _policy_action(game, state) == ("PLAY", ((1, 1), (4, 1)))
+    assert repr(state._snapshot()) == before
+
+
+def test_combination_rollout_policy_uses_only_own_hand_and_public_table():
+    game, state = _combination_response_state()
+    first = _policy_action(game, state)
+    state.hands[1] = [(5, 2), (6, 3)]
+    assert _policy_action(game, state) == first
+
+
+def test_rollout_keeps_forced_pass_when_no_combination_beats_table():
+    game, state = _combination_response_state()
+    state.hands[0] = [(1, 1), (2, 1)]
+    assert game.legal_actions_rollout(state) == [("PASS",)]
+    assert _policy_action(game, state) == ("PASS",)
+
+
+def test_actual_rollout_can_finish_round_with_combination():
+    from algorithms.mcts.rollout import RolloutConfig, rollout
+
+    game, state = _combination_response_state(point_limit=1)
+    config = RolloutConfig(
+        rng=random.Random(1), rollout_policy=None, max_rollout_depth=20, rollout_truncation_depth=8
+    )
+    assert rollout(game, state, config) == {0: 1.0, 1: 0.0}
+    assert state.phase == Phase.GAME_OVER
+    assert state.scores[0] == 0
+
+
+def test_explicit_rollout_value_function_overrides_game_search_value():
+    from algorithms.mcts.rollout import RolloutConfig, rollout
+
+    game, state = _combination_response_state()
+    values = {0: 0.2, 1: 0.8}
+    config = RolloutConfig(
+        rng=random.Random(1),
+        rollout_policy=None,
+        max_rollout_depth=20,
+        rollout_truncation_depth=0,
+        value_fn=lambda g, s: values,
+    )
+    assert rollout(game, state, config) == values

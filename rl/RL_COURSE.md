@@ -1,13 +1,13 @@
-# RL Course V2
+# Reinforcement learning through Four-in-a-Row
 
-This course teaches reinforcement learning through the 4IR learning ladder while
-respecting the project's hardened scoring model.
+Follow the lessons to train and compare small agents, from value methods to
+search supervision. The exercises use the engine's scoring and data APIs.
+Use the [RL workflow](../RL.md) for installation, training and checkpoint
+evaluation.
 
-The rule for the whole course is simple: educational experiment outputs are not
-promotion evidence. Promotion evidence comes from canonical strict scorecards
-whose `metadata.integrity.promotion_eligible` field is `true`, and supervised RL
-promotion also requires a validation dataset provenance sidecar with a matching
-SHA-256.
+Treat course results as exploratory. Promotion requires an eligible strict
+scorecard, verified training and validation lineage, independent final
+evaluation and all [promotion gates](../RL.md#promotion-gates).
 
 ## Canonical Evaluation
 
@@ -32,7 +32,7 @@ Read the lessons in order:
 3. [Value Methods](course/03_value_methods.md)
 4. [Deep RL](course/04_deep_rl.md)
 5. [Search Supervision](course/05_search_supervision.md)
-6. [MCTS And AlphaZero](course/06_mcts_alphazero.md)
+6. [MCTS and AlphaZero](course/06_mcts_alphazero.md)
 7. [Cross-Game Metrics](course/07_cross_game_metrics.md)
 8. [Glossary](course/GLOSSARY.md)
 9. [Exercises](course/EXERCISES.md)

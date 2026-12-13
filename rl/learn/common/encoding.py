@@ -7,7 +7,6 @@ from typing import Any
 from games.four_in_a_row.game import FourInARowGame
 from games.four_in_a_row.state import EMPTY, FourInARowState
 
-
 FEATURE_NAMES: tuple[str, ...] = (
     "bias",
     "center_preference",
@@ -64,7 +63,16 @@ def absolute_state_key(state: FourInARowState) -> tuple[Any, ...]:
                 p1_mask |= bit
             bit <<= 1
     winner = -1 if state.winner is None else state.winner
-    return (state.rows, state.cols, state.connect, p0_mask, p1_mask, state.current, winner, state.is_draw)
+    return (
+        state.rows,
+        state.cols,
+        state.connect,
+        p0_mask,
+        p1_mask,
+        state.current,
+        winner,
+        state.is_draw,
+    )
 
 
 def encode_board_planes(
@@ -124,9 +132,7 @@ def action_features(
         else:
             creates_threat = 1.0 if _winning_columns_for_player(game, state, actor) else 0.0
             allows_reply_win = (
-                1.0
-                if _winning_columns_for_player(game, state, game.current_player(state))
-                else 0.0
+                1.0 if _winning_columns_for_player(game, state, game.current_player(state)) else 0.0
             )
             line_potential = max(-1.0, min(1.0, game.heuristic(state, actor)))
     finally:
@@ -150,7 +156,9 @@ def action_feature_dict(
     *,
     player_id: int | None = None,
 ) -> dict[str, float]:
-    return dict(zip(FEATURE_NAMES, action_features(game, state, action, player_id=player_id)))
+    return dict(
+        zip(FEATURE_NAMES, action_features(game, state, action, player_id=player_id), strict=False)
+    )
 
 
 def _winning_columns_for_player(

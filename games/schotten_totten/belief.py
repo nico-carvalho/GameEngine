@@ -48,4 +48,3 @@ class SchottenTottenBeliefModel(BeliefModel[SchottenTottenState]):
         if open_frontiers == 0:
             return 1.0
         return min(4.0, 1.0 + pressure / open_frontiers)
-

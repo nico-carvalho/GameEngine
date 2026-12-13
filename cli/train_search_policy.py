@@ -6,8 +6,10 @@ import argparse
 
 from rl.four_in_a_row_cnn import (
     FourInARowSearchTrainingConfig,
-    latest_checkpoint_path as latest_4ir_checkpoint_path,
     train_four_in_a_row_from_search_data,
+)
+from rl.four_in_a_row_cnn import (
+    latest_checkpoint_path as latest_4ir_checkpoint_path,
 )
 from rl.schotten_totten_mlp import (
     SchottenTottenMLPConfig,
@@ -142,10 +144,12 @@ def main() -> None:
                 f"{val}"
             )
         print(f"Latest checkpoint: {latest_4ir_checkpoint_path(args.checkpoint_dir)}")
-        print(f"Best checkpoint: {latest_4ir_checkpoint_path(args.checkpoint_dir).with_name('best.pt')}")
+        print(
+            f"Best checkpoint: {latest_4ir_checkpoint_path(args.checkpoint_dir).with_name('best.pt')}"
+        )
         return
 
-    config = SchottenTottenMLPConfig(
+    schotten_config = SchottenTottenMLPConfig(
         dataset_path=args.data,
         epochs=args.epochs,
         batch_size=args.batch_size,
@@ -155,7 +159,7 @@ def main() -> None:
         checkpoint_dir=args.checkpoint_dir,
         seed=args.seed,
     )
-    history = train_schotten_totten_from_search_data(config)
+    history = train_schotten_totten_from_search_data(schotten_config)
 
     print("\nSearch Policy Training: Schotten Totten")
     print(f"Data: {args.data}")

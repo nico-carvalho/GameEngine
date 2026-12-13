@@ -14,7 +14,7 @@ The action schema differentiates ``SELECT`` (draft), ``PLACE``
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from engine.game import Game
 from games.kingdomino.board import PlacedHalf
@@ -23,14 +23,14 @@ from games.kingdomino.tiles import TERRAIN_NAMES, Tile, TileHalf
 from interface.view_adapter import GameViewAdapter
 
 
-def _half_json(half: TileHalf) -> Dict[str, Any]:
+def _half_json(half: TileHalf) -> dict[str, Any]:
     return {
         "terrain": TERRAIN_NAMES[half.terrain],
         "crowns": half.crowns,
     }
 
 
-def _tile_json(tile: Tile) -> Dict[str, Any]:
+def _tile_json(tile: Tile) -> dict[str, Any]:
     return {
         "tile_id": tile.tile_id,
         "left": _half_json(tile.left),
@@ -38,7 +38,7 @@ def _tile_json(tile: Tile) -> Dict[str, Any]:
     }
 
 
-def _placed_json(cell: PlacedHalf) -> Dict[str, Any]:
+def _placed_json(cell: PlacedHalf) -> dict[str, Any]:
     return {
         "tile_id": cell.tile_id,
         "terrain": TERRAIN_NAMES[cell.half.terrain],
@@ -56,16 +56,13 @@ class KingdominoView(GameViewAdapter):
         game: Game,
         state: KingdominoState,
         viewer_pid: int,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         scores = state.get_scores()
 
-        boards: Dict[str, Any] = {}
+        boards: dict[str, Any] = {}
         for p in state.players:
             board = p.board
-            cells = {
-                f"{x},{y}": _placed_json(cell)
-                for (x, y), cell in board.grid.items()
-            }
+            cells = {f"{x},{y}": _placed_json(cell) for (x, y), cell in board.grid.items()}
             boards[str(p.player_id)] = {
                 "player_id": p.player_id,
                 "name": p.name,
@@ -106,12 +103,10 @@ class KingdominoView(GameViewAdapter):
 
         placement_queue = []
         for pid, tile in state.placement_queue:
-            placement_queue.append(
-                {"player_id": pid, "tile": _tile_json(tile)}
-            )
+            placement_queue.append({"player_id": pid, "tile": _tile_json(tile)})
 
-        current_tile: Optional[Dict[str, Any]] = None
-        valid_placements: List[Dict[str, Any]] = []
+        current_tile: dict[str, Any] | None = None
+        valid_placements: list[dict[str, Any]] = []
         if state.phase == Phase.PLACEMENT and state.placement_queue:
             pid, tile = state.placement_queue[state.placement_idx]
             current_tile = {
@@ -130,6 +125,7 @@ class KingdominoView(GameViewAdapter):
             "viewer_pid": viewer_pid,
             "num_players": state.num_players,
             "draft_size": state.draft_size,
+            "pick_order": list(state.pick_order),
             "tile_stack_size": len(state.tile_stack),
             "boards": boards,
             "draft": draft,
@@ -142,16 +138,12 @@ class KingdominoView(GameViewAdapter):
             "is_game_over": state.phase == Phase.GAME_OVER,
         }
 
-    def action_schema(
-        self, game: Game, state: KingdominoState
-    ) -> Dict[str, Any]:
+    def action_schema(self, game: Game, state: KingdominoState) -> dict[str, Any]:
         if state.phase == Phase.DRAFT:
             return {
                 "type": "select_draft_slot",
                 "num_slots": len(state.draft_slots),
-                "available": [
-                    i for i, s in enumerate(state.draft_slots) if s.available
-                ],
+                "available": [i for i, s in enumerate(state.draft_slots) if s.available],
             }
         if state.phase == Phase.PLACEMENT:
             return {"type": "place_tile"}
@@ -159,17 +151,13 @@ class KingdominoView(GameViewAdapter):
             return {"type": "chance"}
         return {"type": "none"}
 
-    def encode_action(
-        self, state: KingdominoState, raw_action: Dict[str, Any]
-    ) -> Any:
+    def encode_action(self, state: KingdominoState, raw_action: dict[str, Any]) -> Any:
         kind = raw_action.get("kind")
         if kind == "SELECT":
             try:
                 slot_idx = int(raw_action["slot_idx"])
             except (KeyError, TypeError, ValueError) as exc:
-                raise ValueError(
-                    "SELECT requires integer 'slot_idx'"
-                ) from exc
+                raise ValueError("SELECT requires integer 'slot_idx'") from exc
             return ("SELECT", slot_idx)
         if kind == "PLACE":
             try:
@@ -177,18 +165,14 @@ class KingdominoView(GameViewAdapter):
                 y = int(raw_action["y"])
                 r = int(raw_action["rotation"])
             except (KeyError, TypeError, ValueError) as exc:
-                raise ValueError(
-                    "PLACE requires integer 'x', 'y', and 'rotation'"
-                ) from exc
+                raise ValueError("PLACE requires integer 'x', 'y', and 'rotation'") from exc
             return ("PLACE", x, y, r)
         if kind == "DISCARD":
             return ("DISCARD",)
         raise ValueError(f"Unknown Kingdomino action kind: {kind!r}")
 
-    def legal_actions_payload(
-        self, game: Game, state: KingdominoState
-    ) -> List[Dict[str, Any]]:
-        payload: List[Dict[str, Any]] = []
+    def legal_actions_payload(self, game: Game, state: KingdominoState) -> list[dict[str, Any]]:
+        payload: list[dict[str, Any]] = []
         for a in game.legal_actions(state):
             if a[0] == "SELECT":
                 payload.append(

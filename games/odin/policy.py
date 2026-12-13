@@ -7,8 +7,8 @@ They inspect only the acting player's hand plus public table/phase data.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from functools import lru_cache
-from typing import Iterable
 
 from games.odin.cards import (
     NUM_COLORS,
@@ -33,9 +33,7 @@ def structure_score_from_counts(
     value_counts: list[int],
     hand_len: int,
 ) -> float:
-    return _structure_score_from_signature(
-        tuple(color_counts), tuple(value_counts), hand_len
-    )
+    return _structure_score_from_signature(tuple(color_counts), tuple(value_counts), hand_len)
 
 
 @lru_cache(maxsize=4096)
@@ -85,9 +83,7 @@ def policy_prior_scores(
     """
     hand = list(state.hands[player_id])
     base_color_counts, base_value_counts = group_counts(hand)
-    current_structure = structure_score_from_counts(
-        base_color_counts, base_value_counts, len(hand)
-    )
+    current_structure = structure_score_from_counts(base_color_counts, base_value_counts, len(hand))
     has_play = any(action[0] == "PLAY" for action in actions)
 
     scores: dict[Move, float] = {}
@@ -105,9 +101,7 @@ def policy_prior_scores(
             kept = [held for held in hand if held not in state.pending_old_cards]
             kept.append(card)
             scores[action] = (
-                0.75
-                + structure_score(kept)
-                + 0.15 * (NUM_VALUES + 1 - card[0]) / NUM_VALUES
+                0.75 + structure_score(kept) + 0.15 * (NUM_VALUES + 1 - card[0]) / NUM_VALUES
             )
             continue
 

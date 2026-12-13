@@ -28,7 +28,7 @@ class LinearQModel:
         player_id: int | None = None,
     ) -> float:
         features = features_for_action(game, state, action, player_id=player_id)
-        return sum(weight * value for weight, value in zip(self.weights, features))
+        return sum(weight * value for weight, value in zip(self.weights, features, strict=False))
 
     def best_value(
         self,
@@ -60,11 +60,11 @@ class LinearQModel:
         alpha: float,
     ) -> float:
         features = features_for_action(game, state, action)
-        old = sum(weight * value for weight, value in zip(self.weights, features))
+        old = sum(weight * value for weight, value in zip(self.weights, features, strict=False))
         error = target - old
         self.weights = [
             weight + alpha * error * value
-            for weight, value in zip(self.weights, features)
+            for weight, value in zip(self.weights, features, strict=False)
         ]
         return error
 
@@ -101,6 +101,8 @@ class LinearQAgent(Agent):
         self.model = model
 
     def select_action(self, game: Game, state: Any) -> Any:
+        if not isinstance(game, FourInARowGame):
+            raise TypeError("LinearQAgent requires FourInARowGame")
         legal = game.legal_actions(state)
         if not legal:
             return None
@@ -145,7 +147,7 @@ def train_linear_q(config: LinearQConfig | None = None) -> LinearQTrainingSummar
         model_key=cfg.model_key,
         episodes=cfg.episodes,
         avg_value_player0=sum(values_p0) / len(values_p0) if values_p0 else 0.0,
-        weights=dict(zip(FEATURE_NAMES, model.weights)),
+        weights=dict(zip(FEATURE_NAMES, model.weights, strict=False)),
         model=model,
         metadata={
             "rows": cfg.rows,

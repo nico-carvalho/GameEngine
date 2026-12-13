@@ -79,12 +79,15 @@
 
                 const grid = _el("div", "kd-grid");
                 const size = board.bounds.size;
-                grid.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
-                const mx = board.bounds.min_x;
-                const my = board.bounds.min_y;
+                const placements = pid === activePid ? data.valid_placements || [] : [];
+                const mx = Math.min(board.bounds.min_x, ...placements.map(p => p.x));
+                const my = Math.min(board.bounds.min_y, ...placements.map(p => p.y));
+                const endX = Math.max(mx + size, board.bounds.max_x + 1, ...placements.map(p => p.x + 1));
+                const endY = Math.max(my + size, board.bounds.max_y + 1, ...placements.map(p => p.y + 1));
+                grid.style.gridTemplateColumns = `repeat(${endX - mx}, 1fr)`;
 
-                for (let y = my; y < my + size; y++) {
-                    for (let x = mx; x < mx + size; x++) {
+                for (let y = my; y < endY; y++) {
+                    for (let x = mx; x < endX; x++) {
                         const cell = _el("div", "kd-cell");
                         cell.dataset.x = String(x);
                         cell.dataset.y = String(y);
@@ -130,7 +133,7 @@
         _renderDraft(data, ctx) {
             this.sideEl.innerHTML = "";
             const header = _el("div", "kd-side-header");
-            header.textContent = `Draft (phase: ${data.phase})`;
+            header.textContent = `Draft (phase: ${data.phase}) · Pick order: ${(data.pick_order || []).map(p => "P" + p).join(" → ")}`;
             this.sideEl.appendChild(header);
 
             const draft = _el("div", "kd-draft");

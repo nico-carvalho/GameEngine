@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Game Strategy Atlas</title>
+  <link rel="stylesheet" href="/static/style/analysis.css">
+  <script src="https://cdn.jsdelivr.net/npm/vega@5"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-lite@5"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vega-embed@6"></script>
+</head>
+<body>
+  <header class="atlas-header">
+    <div><a href="/">&larr; Game Engine</a><h1>General Game Strategy Atlas</h1></div>
+    <div class="header-actions"><label>Experiment run <select id="run-select"></select></label><label>Compare runs <select id="compare-select" multiple></select></label><button id="export-json">JSON</button><button id="export-csv">Claims CSV</button><button id="print-report">Print</button></div>
+  </header>
+  <main id="strategy-atlas">
+    <section id="empty-state" class="panel">No strategy run found. Run <code>python -m cli.analyze_strategy run --game four_in_a_row</code>.</section>
+    <div id="atlas-content" hidden>
+      <section class="hero-grid">
+        <article class="panel"><h2>Evidence summary</h2><p class="section-help">Checks whether this run contains enough clean, repeated games to support strategic conclusions. Smoke-tests validate the pipeline, not the strategy.</p><div id="evidence-readiness" role="status"></div><div id="summary-cards"></div></article>
+        <article class="panel"><h2>Model bias</h2><p class="section-help">Measures how differently the tested agents explore the game. A high divergence means a conclusion may reflect one model's habits; one model alone cannot estimate this bias.</p><div id="bias-score"></div><div id="bias-chart"></div><h3>Action agreement</h3><p class="section-help">Shows how often two models choose the same action in comparable situations.</p><div id="agreement-chart"></div></article>
+      </section>
+      <section class="panel"><h2>Who benefits from initiative?</h2><p class="section-help">Compares the eventual success rate by starting seat or initiative role. Differences are descriptive until they replicate across paired seeds, models and budgets.</p><div id="initiative-chart"></div></section>
+      <section id="comparison-panel" class="panel" hidden><h2>Cross-run stability</h2><p class="section-help">Checks whether the same conclusions reappear in independent immutable runs of the same game.</p><p id="comparison-summary"></p><div id="comparison-initiative"></div><div id="comparison-claims"></div></section>
+      <section class="panel">
+        <h2>Winnable strategy map</h2>
+        <p class="section-help">Green areas are associated with better outcomes for the acting player; red areas with worse outcomes. A value near zero in a small run usually means “not enough evidence”, not “this position has no importance”.</p>
+        <div class="filters"><label>Player count <select id="player-filter"></select></label><label>Model <select id="model-filter"></select></label><label>Budget <select id="budget-filter"></select></label><label>Phase <select id="phase-filter"></select></label></div>
+        <div class="map-grid">
+          <div><h3>Observed / standardized</h3><p class="map-help">Association seen in played games, adjusted across the selected models and budgets. It can still reflect where agents prefer to play.</p><div id="observed-map"></div></div>
+          <div><h3>Forced-move comparison</h3><p class="map-help">The engine forces different opening choices from the same seed or deal, then compares their continuations. This is the dashboard's causal estimate.</p><div id="causal-map"></div></div>
+          <div><h3>Observed &minus; forced</h3><p class="map-help">Large differences warn that normal play visits positions selectively, so the observed map alone may be misleading.</p><div id="difference-map"></div></div>
+        </div>
+      </section>
+      <section class="panel"><h2>Strategy families and feature evidence</h2><p class="section-help">Groups moves into game-level ideas such as attack, defence, centre control or resource preservation. Feature correlations describe patterns and do not prove that the feature caused the result.</p><div class="map-grid"><div><h3>Action-family effects</h3><div id="family-chart"></div></div><div><h3>Observed feature associations</h3><div id="feature-chart"></div></div></div></section>
+      <section class="panel"><h2>Strategic claims</h2><p class="section-help">A claim is robust only after replication across seeds, strong model families and budgets, with a non-trivial confidence interval and agreement between observed and forced-move evidence.</p><div id="claims"></div></section>
+      <section class="panel"><h2>Decision explorer</h2><p class="section-help">Replays representative decisions. Regret is the estimated value lost versus the best tested alternative; PV is the model's expected continuation sequence.</p><label>Representative match <select id="match-filter"></select></label><div id="decision-explorer"></div></section>
+    </div>
+  </main>
+  <script src="/static/analysis.js"></script>
+</body>
+</html>

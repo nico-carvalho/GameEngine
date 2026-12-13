@@ -50,7 +50,7 @@ def test_schotten_totten_determinization_preserves_public_info():
     assert state.current_player_id == d.current_player_id
     assert [len(h) for h in state.hands] == [len(h) for h in d.hands]
     assert state.hands[pid] == d.hands[pid], "viewer's own hand must be preserved exactly"
-    for fa, fb in zip(state.frontiers, d.frontiers):
+    for fa, fb in zip(state.frontiers, d.frontiers, strict=False):
         assert fa.claimed_by == fb.claimed_by
         assert [c.to_tuple() for c in fa.sides[0].cards] == [
             c.to_tuple() for c in fb.sides[0].cards
@@ -353,56 +353,31 @@ def test_schotten_totten_rollout_policy_does_not_allocate_play_move_list():
     assert action in game.legal_actions(state)
 
 
-def test_schotten_totten_claimable_frontiers_matches_legal_claims():
-    from games.schotten_totten.cards import ClanCard
-
+@pytest.fixture
+def claimable_frontier():
+    """On seed 42 the sixth play completes the winning side on frontier zero."""
     game = _st_game()
     state = game.initial_state()
-    state.current_player_id = 0
-
-    for card in [ClanCard(7, "red"), ClanCard(8, "red"), ClanCard(9, "red")]:
-        state.frontiers[0].sides[0].add_card(card)
-    for card in [ClanCard(4, "blue"), ClanCard(5, "blue"), ClanCard(6, "blue")]:
-        state.frontiers[0].sides[1].add_card(card)
-
-    assert state.claimable_frontiers(0) == [0]
-    state._claim_pending = True
+    for _ in range(5):
+        game.apply_action(state, ("PLAY", 0, 0))
+        game.apply_action(state, ("PASS_CLAIM",))
+        game.apply_action(state, game.chance_outcomes(state)[0][0])
+    game.apply_action(state, ("PLAY", 0, 0))
     assert ("CLAIM", 0) in game.legal_actions(state)
+    return game, state
 
 
-def test_schotten_totten_rollout_prefers_claims_when_available():
-    """If a CLAIM is legal, the rollout policy must pick one."""
+def test_schotten_totten_claimable_frontiers_matches_legal_claims(claimable_frontier):
+    game, state = claimable_frontier
+    claims = [move[1] for move in game.legal_actions(state) if move[0] == "CLAIM"]
+    assert state.claimable_frontiers(state.current_player_id) == claims == [0]
+
+
+def test_schotten_totten_rollout_prefers_claims_when_available(claimable_frontier):
     from games.schotten_totten.rollout import heuristic_rollout_policy
 
-    game = _st_game()
-    state = game.initial_state()
-
-    # Force a claimable frontier: place a straight-flush for player 0 and
-    # an unfinished weak side for player 1, with no 9-card combinations
-    # reachable from the remaining pool.
-    # (Constructing a full synthetic state is more robust than scripting
-    # moves because the deck RNG would interfere. This is a shallow sanity
-    # check: when ``legal_moves`` has a CLAIM, the policy picks it.)
-    rng = random.Random(0)
-    for _ in range(30):
-        moves = state.legal_moves()
-        claims = [m for m in moves if m[0] == "CLAIM"]
-        if claims:
-            assert heuristic_rollout_policy(game, state, rng)[0] == "CLAIM"
-            return
-        # Advance the game via random PLAYs to surface CLAIMs.
-        plays = [m for m in moves if m[0] == "PLAY"]
-        if not plays:
-            break
-        game.apply_action(state, rng.choice(plays))
-        game.apply_action(state, ("PASS_CLAIM",))
-        if game.is_chance_node(state):
-            outcomes = game.chance_outcomes(state)
-            if outcomes:
-                game.apply_action(state, outcomes[0][0])
-    # If 30 plays didn't produce a CLAIM, skip rather than fail (too
-    # seed-dependent). The legality check above is the primary guarantee.
-    pytest.skip("No CLAIM surfaced within 30 random plays for this seed")
+    game, state = claimable_frontier
+    assert heuristic_rollout_policy(game, state, random.Random(0)) == ("CLAIM", 0)
 
 
 # ---------------------------------------------------------------------------

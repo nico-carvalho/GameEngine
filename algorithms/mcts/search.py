@@ -9,7 +9,7 @@ Works with any :class:`Game` implementation. Supports:
 * Chance nodes: bucketed + expanded in the tree, single-draw in rollout
 * Truncated rollouts with heuristic-derived rewards
 
-Module layout (post REFACTOR.md M-C split)
+Module layout (post docs/archive/REFACTOR.md M-C split)
 ------------------------------------------
 
 ``algorithms/mcts/search.py`` – public entry point (:class:`MCTSSearch`).
@@ -26,14 +26,15 @@ from __future__ import annotations
 import math
 import random
 import time
+from collections.abc import Callable
 from math import ceil
-from typing import Any, Callable
+from typing import Any
 
 from algorithms.constants import (
     MCTS_ROLLOUT_SAFETY_CAP,
     UCB_EXPLORATION_DEFAULT,
 )
-from algorithms.mcts.chance import sample_chance_child, tree_chance_outcomes
+from algorithms.mcts.chance import sample_chance_action, tree_chance_outcomes
 from algorithms.mcts.node import MCTSNode
 from algorithms.mcts.rollout import RolloutConfig, RolloutStats, rollout
 from algorithms.search_metadata import search_metadata
@@ -130,7 +131,7 @@ class MCTSSearch:
         then look up a descendant by its state key to seed the next
         search call.
 
-        ``game.state_key`` is called directly (REFACTOR.md N3): the ABC
+        ``game.state_key`` is called directly (docs/archive/REFACTOR.md N3): the ABC
         default returns ``None`` when a game has no canonical state key,
         so no ``getattr`` / ``hasattr`` probing is required.
         """
@@ -143,9 +144,7 @@ class MCTSSearch:
             mode=self.action_policy_mode,
         )
         actions = selection.actions
-        reported_actions = (
-            selection.full_actions if selection.equivalence_applied else actions
-        )
+        reported_actions = selection.full_actions if selection.equivalence_applied else actions
         if not actions:
             if return_result:
                 return SearchResult(
@@ -376,17 +375,23 @@ class MCTSSearch:
         of the same terrain+crown pattern).
         """
         while not game.is_terminal(state):
+            if node.is_chance:
+                previous_children = len(node.children)
+                child = self._expand(game, state, node)
+                if child is node:
+                    return node
+                if len(node.children) > previous_children:
+                    return child
+                node = child
+                continue
             if node.untried_actions and self._can_expand(node):
                 break
             if node.is_leaf:
                 break
             if game.is_terminal(state):
                 break
-            if node.is_chance:
-                node = sample_chance_child(self._rng, node)
-            else:
-                parent_player = game.current_player(state)
-                node = self._best_ucb_child(node, parent_player)
+            parent_player = game.current_player(state)
+            node = self._best_ucb_child(node, parent_player)
             game.apply_action_no_undo(state, node.action)
         return node
 
@@ -396,12 +401,18 @@ class MCTSSearch:
         Chance expansion uses the configured outcome mode. Exact outcomes are
         the default; representative buckets are an explicit approximation.
         """
-        if game.is_terminal(state) or not node.untried_actions:
+        if game.is_terminal(state):
             return node
-        if not self._can_expand(node):
+        if node.is_chance:
+            action = sample_chance_action(self._rng, list(node.chance_probs.items()))
+            for existing in node.children:
+                if existing.action == action:
+                    game.apply_action_no_undo(state, action)
+                    return existing
+            node.untried_actions.remove(action)
+        elif not self._can_expand(node):
             return node
-
-        if self.progressive_widening and not node.is_chance:
+        elif self.progressive_widening:
             action = node.untried_actions.pop()
         else:
             action = node.untried_actions.pop(self._rng.randrange(len(node.untried_actions)))
@@ -427,9 +438,7 @@ class MCTSSearch:
                 mode=self.rollout_action_policy_mode,
             ).actions
             if self.progressive_widening:
-                child_actions = list(
-                    reversed(game.move_ordering(game, state, child_actions))
-                )
+                child_actions = list(reversed(game.move_ordering(game, state, child_actions)))
 
         child = MCTSNode(
             parent=node,
@@ -458,7 +467,7 @@ class MCTSSearch:
         )
         return len(node.children) < min(total_actions, budget)
 
-    def _backpropagate(self, node: MCTSNode, rewards: dict[int, float]) -> None:
+    def _backpropagate(self, node: MCTSNode | None, rewards: dict[int, float]) -> None:
         """Propagate rewards up the tree."""
         while node is not None:
             node.visit_count += 1

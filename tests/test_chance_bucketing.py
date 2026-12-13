@@ -128,8 +128,7 @@ def test_bucketed_representatives_are_real_outcomes(game_key):
 
     for action, _ in bucketed:
         assert action in raw_actions, (
-            f"{game_key}: bucket representative {action!r} is not a "
-            f"legal raw chance outcome"
+            f"{game_key}: bucket representative {action!r} is not a legal raw chance outcome"
         )
 
 

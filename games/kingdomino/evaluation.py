@@ -7,14 +7,14 @@ generic minimax/alphabeta search.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any
 
 from engine.game import Game
 from games.kingdomino.board import Board
 from games.kingdomino.scoring import find_domains
 from games.kingdomino.state import KingdominoState
 
-DEFAULT_WEIGHTS: Dict[str, float] = {
+DEFAULT_WEIGHTS: dict[str, float] = {
     "current_score": 0.50,
     "domain_potential": 0.25,
     "crown_density": 0.10,
@@ -27,7 +27,7 @@ def evaluate(
     game: Game,
     state: Any,
     player_id: int,
-    weights: Optional[Dict[str, float]] = None,
+    weights: dict[str, float] | None = None,
 ) -> float:
     """Evaluate a Kingdomino state from *player_id*'s perspective.
 
@@ -36,15 +36,11 @@ def evaluate(
     """
     s: KingdominoState = state
     if s.is_over:
-        scores = s.get_scores()
-        all_totals = {pid: d["total"] for pid, d in scores.items()}
-        best = max(all_totals.values())
-        if best == 0:
+        reward = game.rewards(s).get(player_id, 0.0)
+        if reward == 1.0:
+            return 1.0
+        if reward == 0.5:
             return 0.0
-        my = all_totals.get(player_id, 0)
-        if my == best:
-            n_winners = sum(1 for v in all_totals.values() if v == best)
-            return 1.0 if n_winners == 1 else 0.5
         return -1.0
 
     w = weights or DEFAULT_WEIGHTS
@@ -56,8 +52,7 @@ def evaluate(
     my_ev = evals[player_id]
     opp_evs = [v for k, v in evals.items() if k != player_id]
     avg_opp = {
-        key: sum(o[key] for o in opp_evs) / len(opp_evs) if opp_evs else 0.0
-        for key in my_ev
+        key: sum(o[key] for o in opp_evs) / len(opp_evs) if opp_evs else 0.0 for key in my_ev
     }
 
     score = 0.0
@@ -68,7 +63,7 @@ def evaluate(
     return max(-1.0, min(1.0, score))
 
 
-def _evaluate_board(board: Board) -> Dict[str, float]:
+def _evaluate_board(board: Board) -> dict[str, float]:
     """Compute normalized evaluation components for a single board."""
     domains = find_domains(board)
     raw_score = sum(d[3] for d in domains)

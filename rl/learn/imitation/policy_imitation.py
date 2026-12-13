@@ -140,10 +140,7 @@ def _write_confidence_weighted_provenance(
     if source_sidecar_path.exists():
         source_provenance = json.loads(source_sidecar_path.read_text(encoding="utf-8"))
     payload = {
-        "generated_by": (
-            "rl.learn.imitation.policy_imitation."
-            "write_confidence_weighted_dataset"
-        ),
+        "generated_by": ("rl.learn.imitation.policy_imitation.write_confidence_weighted_dataset"),
         "role": "train",
         "inputs": [str(source_path)],
         "source_dataset_sha256": file_sha256(source_path),

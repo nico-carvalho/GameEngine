@@ -1,9 +1,7 @@
 """Lightweight rollout policy for Odin.
 
-The rollout action set is deliberately simplified by ``OdinGame``:
-KEEP, single-card PLAY, and PASS. This policy ranks only those legal
-rollout actions, keeping rollouts cheap while avoiding uniformly random
-throws of useful hand structure.
+OdinGame keeps single-card decisions cheap and includes complete combination
+responses on multi-card tables. The policy uses public hand/table information.
 """
 
 from __future__ import annotations
@@ -16,10 +14,11 @@ from games.odin.cards import NUM_VALUES
 from games.odin.policy import (
     group_counts,
     is_uniform_from_counts,
+    policy_prior_scores,
     structure_score,
     structure_score_from_counts,
 )
-from games.odin.state import Move, OdinState
+from games.odin.state import Move, OdinState, Phase
 
 
 def _play_score(
@@ -39,9 +38,7 @@ def _play_score(
         return 10.0
 
     if current_structure is None:
-        current_structure = structure_score_from_counts(
-            color_counts, value_counts, len(hand)
-        )
+        current_structure = structure_score_from_counts(color_counts, value_counts, len(hand))
     remaining_color_counts = color_counts.copy()
     remaining_value_counts = value_counts.copy()
     remaining_color_counts[card[1]] -= 1
@@ -71,7 +68,7 @@ def _play_score(
         overpay = max(0, card[0] - state.table_value)
         score += 0.25 / max(1, overpay)
         score -= 0.12 * overpay
-    return score
+    return float(score)
 
 
 def _keep_score(state: OdinState, action: Move) -> float:
@@ -90,13 +87,22 @@ def heuristic_rollout_policy(
     if not actions:
         return None
 
+    if state.phase == Phase.PLAY_OR_PASS and len(state.table) > 1:
+        scores = policy_prior_scores(state, state.current_player, actions)
+        ranked = sorted(
+            enumerate(actions),
+            key=lambda item: (scores[item[1]], -item[0]),
+            reverse=True,
+        )
+        if len(ranked) > 1 and rng.random() < 0.10:
+            return rng.choice(ranked[:3])[1]
+        return ranked[0][1]
+
     scored: list[tuple[float, Move]] = []
     best_play_score: float | None = None
     hand = state.hands[state.current_player]
     color_counts, value_counts = group_counts(hand)
-    current_structure = structure_score_from_counts(
-        color_counts, value_counts, len(hand)
-    )
+    current_structure = structure_score_from_counts(color_counts, value_counts, len(hand))
     for action in actions:
         kind = action[0]
         if kind == "KEEP":

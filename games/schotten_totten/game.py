@@ -18,9 +18,10 @@ Action encoding (496 total):
 from __future__ import annotations
 
 import random as _random
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable
+from typing import Any
 
-from algorithms.constants import heuristic_to_reward
+from algorithms.constants import ALPHABETA_DEPTH_BY_GAME, heuristic_to_reward
 from engine.game import Game, GameType, bucket_outcomes
 from games.schotten_totten.cards import COLORS, NUM_VALUES
 from games.schotten_totten.state import (
@@ -32,9 +33,9 @@ from games.schotten_totten.state import (
 
 _NUM_CARDS = len(COLORS) * NUM_VALUES  # 54
 _NUM_PLAY = _NUM_CARDS * NUM_FRONTIERS  # 486
-_NUM_CLAIM = NUM_FRONTIERS              # 9
-_PASS_CLAIM_ID = _NUM_PLAY + _NUM_CLAIM # 495
-_NUM_ACTIONS = _PASS_CLAIM_ID + 1       # 496
+_NUM_CLAIM = NUM_FRONTIERS  # 9
+_PASS_CLAIM_ID = _NUM_PLAY + _NUM_CLAIM  # 495
+_NUM_ACTIONS = _PASS_CLAIM_ID + 1  # 496
 
 _COLOR_INDEX = {c: i for i, c in enumerate(COLORS)}
 
@@ -47,7 +48,11 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
     Win by claiming 5 total or 3 adjacent frontiers.
     """
 
-    def __init__(self, seed: Optional[int] = None) -> None:
+    rules_version = 3
+    observation_version = 3
+    action_codec_version = 1
+
+    def __init__(self, seed: int | None = None) -> None:
         self._seed = seed
 
     # ------------------------------------------------------------------
@@ -84,7 +89,7 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
         return 300
 
     def recommended_alphabeta_depth(self) -> int:
-        return 2
+        return ALPHABETA_DEPTH_BY_GAME["schotten_totten"]
 
     # ------------------------------------------------------------------
     # State lifecycle
@@ -96,18 +101,21 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
     def clone_state(self, state: SchottenTottenState) -> SchottenTottenState:
         return state.copy()
 
+    def initial_state_for_seed(self, seed: int) -> SchottenTottenState:
+        return SchottenTottenState(seed=seed)
+
     def current_player(self, state: SchottenTottenState) -> int:
         return state.current_player_id
 
-    def legal_actions(self, state: SchottenTottenState) -> List[Move]:
+    def legal_actions(self, state: SchottenTottenState) -> list[Move]:
         return state.legal_moves()
 
-    def legal_actions_rollout(self, state: SchottenTottenState) -> List[Move]:
+    def legal_actions_rollout(self, state: SchottenTottenState) -> list[Move]:
         """Full legal moves (PLAY + CLAIM) for MCTS rollout.
 
         Historical note: this used to return PLAY-only moves to skip the
         cost of claim detection. That turned out to be catastrophic for
-        rollout quality — random PLAY-only rollouts never trigger
+        rollout quality â€” random PLAY-only rollouts never trigger
         terminal states (which require claims), so MCTS received constant
         0.5 rewards and degenerated to near-random. The
         ``heuristic_rollout_policy`` attached via ``default_rollout_policy``
@@ -139,7 +147,7 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
     def is_terminal(self, state: SchottenTottenState) -> bool:
         return state.is_over
 
-    def rewards(self, state: SchottenTottenState) -> Dict[int, float]:
+    def rewards(self, state: SchottenTottenState) -> dict[int, float]:
         if state.winner == 0:
             return {0: 1.0, 1: 0.0}
         elif state.winner == 1:
@@ -149,14 +157,16 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
 
     def heuristic(self, state: SchottenTottenState, player_id: int) -> float:
         from games.schotten_totten.evaluation import evaluate
+
         return evaluate(self, state, player_id)
 
     def heuristic_fast(self, state: SchottenTottenState, player_id: int) -> float:
         """Lightweight heuristic for tree search (skips _virtual_claimables)."""
         from games.schotten_totten.evaluation import evaluate_fast
+
         return evaluate_fast(self, state, player_id)
 
-    def search_leaf_rewards(self, state: SchottenTottenState) -> Dict[int, float]:
+    def search_leaf_rewards(self, state: SchottenTottenState) -> dict[int, float]:
         """Fast zero-sum leaf rewards for truncated search rollouts."""
 
         if state.is_over:
@@ -175,8 +185,8 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
         self,
         state: SchottenTottenState,
         player_id: int,
-        actions: List[Move],
-    ) -> Dict[Move, float]:
+        actions: list[Move],
+    ) -> dict[Move, float]:
         """Cheap public priors for PUCT root selection.
 
         The priors intentionally use only legal public information plus
@@ -190,11 +200,9 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
 
         hand = state.hands[player_id]
         opp = 1 - player_id
-        scores: Dict[Move, float] = {}
+        scores: dict[Move, float] = {}
         frontiers = state.frontiers
-        my_pressure, opp_pressure, my_live, opp_live = (
-            state.adjacent_claim_pressure(player_id)
-        )
+        my_pressure, opp_pressure, my_live, opp_live = state.adjacent_claim_pressure(player_id)
 
         side_keys = []
         side_synergy = []
@@ -209,8 +217,8 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
             opp_fills.append(len(frontier.sides[opp].cards))
 
         card_keys = [(card.value, card.color) for card in hand]
-        card_flexibility: Dict[int, int] = {}
-        card_best_delta: Dict[int, float] = {}
+        card_flexibility: dict[int, int] = {}
+        card_best_delta: dict[int, float] = {}
         for ci, card_key in enumerate(card_keys):
             flexibility = 0
             best_delta = 0.0
@@ -273,8 +281,8 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
         self,
         state: SchottenTottenState,
         player_id: int,
-        actions: List[Move],
-    ) -> Optional[Move]:
+        actions: list[Move],
+    ) -> Move | None:
         claims = [action for action in actions if action[0] == "CLAIM"]
         if not claims:
             return None
@@ -289,7 +297,7 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
         return None
 
     @staticmethod
-    def move_ordering(game: "Game", state: SchottenTottenState, actions: List[Move]) -> List[Move]:
+    def move_ordering(game: Game, state: SchottenTottenState, actions: list[Move]) -> list[Move]:
         """Order moves for better alpha-beta pruning.
 
         CLAIMs first (immediately decisive), then PLAYs sorted by frontier
@@ -312,7 +320,7 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
             hand = state.hands[pid]
             frontiers = state.frontiers
 
-            def play_key(move):
+            def play_key(move: Move) -> tuple[int, int]:
                 _, ci, fi = move
                 card_val = hand[ci].value if ci < len(hand) else 0
                 fill = len(frontiers[fi].sides[pid].cards)
@@ -327,9 +335,11 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
     # ------------------------------------------------------------------
 
     def is_chance_node(self, state: SchottenTottenState) -> bool:
-        return state._draw_pending
+        return not state.is_over and state._draw_pending
 
-    def chance_outcomes(self, state: SchottenTottenState) -> List:
+    def chance_outcomes(self, state: SchottenTottenState) -> list:
+        if not self.is_chance_node(state):
+            return []
         deck = state.deck.cards
         n = len(deck)
         if n == 0:
@@ -344,25 +354,25 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
     ) -> Move:
         """Sample an exact uniform deck draw without materialising outcomes."""
         deck = state.deck.cards
-        if not deck:
+        if not self.is_chance_node(state) or not deck:
             raise ValueError("Schotten Totten chance node has no deck cards")
         return ("DRAW", rng.choice(deck))
 
-    def chance_outcomes_bucketed(self, state: SchottenTottenState) -> List:
+    def chance_outcomes_bucketed(self, state: SchottenTottenState) -> list:
         """Bucket deck draws by card value, keeping color implicit.
 
         ST's heuristic cares about card *value* for run/straight/flush
         potential and about color only inside ``_card_synergy`` via
         same-color stacking. Since the opponent draws the card (chance
         node fires after the opponent finishes claiming), only the value matters for
-        our leaf evaluation of the resulting hand — the opponent's hand
+        our leaf evaluation of the resulting hand â€” the opponent's hand
         is hidden and the color adds variance we can't exploit.
 
-        Behaviour: 6 colors × 9 values → up to 9 buckets keyed on value.
+        Behaviour: 6 colors Ã— 9 values â†’ up to 9 buckets keyed on value.
         Each bucket picks the first card in that value class as its
         representative; probability is the sum over cards-of-that-value
         still in the deck. For a fresh 48-card mid-game deck this is a
-        ~5× reduction (48 → ≤9 leaves per chance node).
+        ~5Ã— reduction (48 â†’ â‰¤9 leaves per chance node).
         """
         return bucket_outcomes(
             self.chance_outcomes(state),
@@ -370,14 +380,14 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
         )
 
     # ------------------------------------------------------------------
-    # Determinization (GDL: imperfect information → sampled world)
+    # Determinization (GDL: imperfect information â†’ sampled world)
     # ------------------------------------------------------------------
 
     def sample_determinization(
         self,
         state: SchottenTottenState,
         player_id: int,
-        rng: Optional[_random.Random] = None,
+        rng: _random.Random | None = None,
     ) -> SchottenTottenState:
         """Shuffle opponent's hand and the deck from the public pool."""
         return state.determinize(player_id, rng)
@@ -388,10 +398,10 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
         return SchottenTottenBeliefModel(self, state, player_id)
 
     # ------------------------------------------------------------------
-    # Observations (GDL extension — imperfect information)
+    # Observations (GDL extension â€” imperfect information)
     # ------------------------------------------------------------------
 
-    def observation(self, state: SchottenTottenState, player_id: int) -> Dict:
+    def observation(self, state: SchottenTottenState, player_id: int) -> dict:
         """Return player_id's view: own hand + public frontier info.
 
         Hides opponent's hand contents and deck order.
@@ -404,6 +414,7 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
                     "my_cards": list(f.sides[player_id].cards),
                     "opp_cards": list(f.sides[opp].cards),
                     "claimed_by": f.claimed_by,
+                    "first_completed": f.first_completed,
                 }
                 for f in state.frontiers
             ],
@@ -412,6 +423,7 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
             "current_player": state.current_player_id,
             "turn": state.turn,
             "claim_pending": state._claim_pending,
+            "draw_owed": state._draw_owed,
         }
 
     def information_state_key(
@@ -430,7 +442,7 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
         opp = 1 - player_id
 
         def card_id(card: Any) -> int:
-            return (card.value - 1) * len(COLORS) + _COLOR_INDEX[card.color]
+            return int((card.value - 1) * len(COLORS) + _COLOR_INDEX[card.color])
 
         hand_key = tuple(card_id(card) for card in state.hands[player_id])
         frontier_key = tuple(
@@ -438,6 +450,7 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
                 tuple(card_id(card) for card in frontier.sides[player_id].cards),
                 tuple(card_id(card) for card in frontier.sides[opp].cards),
                 -1 if frontier.claimed_by is None else frontier.claimed_by,
+                frontier.first_completed,
             )
             for frontier in state.frontiers
         )
@@ -451,6 +464,7 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
             state._claim_pending,
             state._draw_pending,
             state._draw_player,
+            state._draw_owed,
             -1 if state.winner is None else state.winner,
         )
 
@@ -463,7 +477,7 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
         lines.append("")
 
         for f in state.frontiers:
-            claim = f"  →P{f.claimed_by}" if f.claimed_by is not None else ""
+            claim = f"  â†’P{f.claimed_by}" if f.claimed_by is not None else ""
             p_me = " ".join(repr(c) for c in f.sides[player_id].cards) or "---"
             p_opp = " ".join(repr(c) for c in f.sides[opp].cards) or "---"
             lines.append(f"  F{f.index}: [You: {p_me}] vs [Opp: {p_opp}]{claim}")
@@ -480,20 +494,18 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
 
         return "\n".join(lines)
 
-    def observation_tensor(
-        self, state: SchottenTottenState, player_id: int
-    ) -> List[float]:
+    def observation_tensor(self, state: SchottenTottenState, player_id: int) -> list[float]:
         """Numeric observation encoding for neural network input.
 
-        Layout (1055 floats):
-            [0:54]      — own hand: binary card presence
-            [54:1026]   — 9 frontiers × 2 sides × 54 card indicators
-            [1026:1053] — 9 frontiers × 3 claim one-hot (unclaimed/mine/opp)
-            [1053]      — deck size / 54
-            [1054]      — opponent hand size / 6
+        Layout (1082 floats, observation version 2):
+            [0:54]      â€” own hand: binary card presence
+            [54:1026]   â€” 9 frontiers Ã— 2 sides Ã— 54 card indicators
+            [1026:1053] â€” 9 frontiers Ã— 3 claim one-hot (unclaimed/mine/opp)
+            [1053]      â€” deck size / 54
+            [1054]      â€” opponent hand size / 6
         """
         opp = 1 - player_id
-        t: List[float] = []
+        t: list[float] = []
 
         hand_vec = [0.0] * _NUM_CARDS
         for c in state.hands[player_id]:
@@ -514,6 +526,14 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
             else:
                 t.extend([0.0, 0.0, 1.0])
 
+        for frontier in state.frontiers:
+            t.extend(
+                [
+                    float(frontier.first_completed is None),
+                    float(frontier.first_completed == player_id),
+                    float(frontier.first_completed == opp),
+                ]
+            )
         t.append(len(state.deck) / 54.0)
         t.append(len(state.hands[opp]) / max(HAND_SIZE, 1))
 
@@ -532,16 +552,14 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
             _, ci, fi = action
             card = state.hands[state.current_player_id][ci]
             card_id = (card.value - 1) * len(COLORS) + _COLOR_INDEX[card.color]
-            return card_id * NUM_FRONTIERS + fi
+            return int(card_id * NUM_FRONTIERS + fi)
         if action[0] == "CLAIM":
-            return _NUM_PLAY + action[1]
+            return int(_NUM_PLAY + action[1])
         if action[0] == "PASS_CLAIM":
             return _PASS_CLAIM_ID
         raise ValueError(f"Cannot encode Schotten Totten action: {action!r}")
 
-    def int_to_action(
-        self, state: SchottenTottenState, action_int: int
-    ) -> Optional[Move]:
+    def int_to_action(self, state: SchottenTottenState, action_int: int) -> Move | None:
         if action_int < _NUM_PLAY:
             card_id = action_int // NUM_FRONTIERS
             fi = action_int % NUM_FRONTIERS
@@ -569,7 +587,7 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
         lines.append("")
 
         for f in state.frontiers:
-            claim = f"  →P{f.claimed_by}" if f.claimed_by is not None else ""
+            claim = f"  â†’P{f.claimed_by}" if f.claimed_by is not None else ""
             p0 = " ".join(repr(c) for c in f.sides[0].cards) or "---"
             p1 = " ".join(repr(c) for c in f.sides[1].cards) or "---"
             lines.append(f"  F{f.index}: [{p0}] vs [{p1}]{claim}")
@@ -599,7 +617,7 @@ class SchottenTottenGame(Game[SchottenTottenState, Move]):
     def serialize_state(self, state: SchottenTottenState) -> str:
         return self.render_state(state)
 
-    def parse_action(self, state: SchottenTottenState, text: str) -> Optional[Move]:
+    def parse_action(self, state: SchottenTottenState, text: str) -> Move | None:
         text = text.strip().upper()
         parts = text.split()
         try:

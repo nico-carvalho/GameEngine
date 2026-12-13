@@ -19,8 +19,9 @@ import cProfile
 import pstats
 import random
 import time
+from collections.abc import Callable
 from io import StringIO
-from typing import Any, Dict
+from typing import Any
 
 from cli.argparse_common import add_game_arg, add_seed_arg
 from engine.game import Game
@@ -50,7 +51,7 @@ def _step_game_once(game: Game, state: Any, rng_obj: random.Random) -> bool:
     return True
 
 
-def _time_op(fn, n: int = 100) -> Dict[str, float]:
+def _time_op(fn: Callable[[], Any], n: int = 100) -> dict[str, float]:
     """Time a function n times and return stats in microseconds."""
     times = []
     for _ in range(n):
@@ -68,7 +69,7 @@ def _time_op(fn, n: int = 100) -> Dict[str, float]:
     }
 
 
-def _benchmark_operations(game: Game, seed: int, turns: int) -> Dict[str, Any]:
+def _benchmark_operations(game: Game, seed: int, turns: int) -> dict[str, Any]:
     """Benchmark individual operations on a game mid-play."""
     rng = random.Random(seed)
     state = game.initial_state()
@@ -90,7 +91,7 @@ def _benchmark_operations(game: Game, seed: int, turns: int) -> Dict[str, Any]:
     results["legal_actions"] = _time_op(lambda: game.legal_actions(state), n=500)
 
     # apply_action + undo_action
-    def apply_undo():
+    def apply_undo() -> None:
         actions = game.legal_actions(state)
         if actions:
             undo = game.apply_action(state, actions[0])
@@ -108,7 +109,7 @@ def _benchmark_operations(game: Game, seed: int, turns: int) -> Dict[str, Any]:
     return results
 
 
-def _benchmark_throughput(game: Game, seed: int, num_games: int) -> Dict[str, float]:
+def _benchmark_throughput(game: Game, seed: int, num_games: int) -> dict[str, float]:
     """Measure full random-game throughput."""
     rng_obj = random.Random(seed)
     total_turns = 0
@@ -138,7 +139,7 @@ def _run_cprofile(game: Game, seed: int, turns: int, sort_key: str) -> None:
     """Run cProfile on a random game and print stats."""
     rng_obj = random.Random(seed)
 
-    def play():
+    def play() -> None:
         state = game.initial_state()
         for _ in range(turns):
             if game.is_terminal(state):
@@ -162,15 +163,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Profile game performance")
     add_game_arg(parser)
     parser.add_argument("--num-players", type=int, default=2)
-    parser.add_argument("--turns", type=int, default=500,
-                        help="Max turns per game for profiling")
-    parser.add_argument("--num-games", type=int, default=50,
-                        help="Number of full games for throughput benchmark")
+    parser.add_argument("--turns", type=int, default=500, help="Max turns per game for profiling")
+    parser.add_argument(
+        "--num-games", type=int, default=50, help="Number of full games for throughput benchmark"
+    )
     add_seed_arg(parser, default=42)
-    parser.add_argument("--cprofile", action="store_true",
-                        help="Run cProfile for hotspot analysis")
-    parser.add_argument("--sort", default="cumtime",
-                        help="cProfile sort key (cumtime, tottime, calls)")
+    parser.add_argument("--cprofile", action="store_true", help="Run cProfile for hotspot analysis")
+    parser.add_argument(
+        "--sort", default="cumtime", help="cProfile sort key (cumtime, tottime, calls)"
+    )
     args = parser.parse_args()
 
     game = make_game(args.game, num_players=args.num_players, seed=args.seed)

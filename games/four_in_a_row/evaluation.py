@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import math
 from functools import lru_cache
-from typing import TYPE_CHECKING, Dict, Optional
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from games.four_in_a_row.game import FourInARowGame
+    from engine.game import Game
     from games.four_in_a_row.state import FourInARowState
 
 from games.four_in_a_row.state import EMPTY, FourInARowState
 
-DEFAULT_WEIGHTS: Dict[str, float] = {
+DEFAULT_WEIGHTS: dict[str, float] = {
     "piece_center": 0.35,
     "empty_center": 0.02,
     "own_win": 10000.0,
@@ -66,15 +66,10 @@ def _center_bonuses(cols: int) -> tuple[float, ...]:
     return tuple(1.0 - abs(c - center) / denom for c in range(cols))
 
 
-def _is_playable_empty(state: FourInARowState, row: int, col: int) -> bool:
-    """True when the next disc in *col* would occupy (row, col)."""
-    return state.is_playable_empty(row, col)
-
-
 def _raw_score(
     state: FourInARowState,
     player_id: int,
-    weights: Optional[Dict[str, float]] = None,
+    weights: dict[str, float] | None = None,
 ) -> float:
     w = weights or DEFAULT_WEIGHTS
     my_cell = player_id + 1
@@ -137,17 +132,17 @@ def _raw_score(
 
 
 def evaluate(
-    game: FourInARowGame,
+    game: Game[FourInARowState, Any],
     state: FourInARowState,
     player_id: int,
-    weights: Optional[Dict[str, float]] = None,
+    weights: dict[str, float] | None = None,
 ) -> float:
     if state.is_over:
         if state.is_draw:
             return 0.0
-        w = state.winner
-        assert w is not None
-        if w == player_id:
+        winner = state.winner
+        assert winner is not None
+        if winner == player_id:
             return 1.0
         return -1.0
     w = weights or DEFAULT_WEIGHTS

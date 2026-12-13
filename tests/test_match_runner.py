@@ -1,4 +1,4 @@
-"""Tests for :func:`experiments.match_runner.run_match` (REFACTOR.md §8-C)."""
+"""Tests for :func:`experiments.match_runner.run_match` (docs/archive/REFACTOR.md §8-C)."""
 
 from __future__ import annotations
 

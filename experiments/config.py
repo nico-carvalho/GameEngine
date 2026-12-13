@@ -26,8 +26,9 @@ scope and live in each CLI's ``args`` namespace.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, Optional, Sequence
+from typing import Any
 
 from agents.defaults import TOURNAMENT, AgentProfile
 
@@ -66,14 +67,14 @@ class ExperimentConfig:
 
     game_key: str
     agent_names: Sequence[str]
-    seed: Optional[int] = None
-    num_players: Optional[int] = None
+    seed: int | None = None
+    num_players: int | None = None
     games_per_matchup: int = 50
     parallel: bool = False
-    num_workers: Optional[int] = None
+    num_workers: int | None = None
     strict_reproducible: bool = False
     profile: AgentProfile = TOURNAMENT
-    extra: Dict[str, Any] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
 
     # Freeze constant lists/dicts by default but allow the extra bag to
     # be an ordinary dict — callers may pre-populate it before freezing.
@@ -88,7 +89,7 @@ class ExperimentConfig:
     # Convenience conversions
     # ------------------------------------------------------------------
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serialisable dict for :mod:`experiments.logger`.
 
         The ``profile`` field is collapsed to its ``name`` so the
@@ -100,7 +101,7 @@ class ExperimentConfig:
         d["agent_names"] = list(self.agent_names)
         return d
 
-    def with_overrides(self, **overrides: Any) -> "ExperimentConfig":
+    def with_overrides(self, **overrides: Any) -> ExperimentConfig:
         """Return a copy with selected fields overridden.
 
         Kept as an explicit helper rather than leaning on
@@ -108,6 +109,7 @@ class ExperimentConfig:
         IDE autocomplete.
         """
         import dataclasses
+
         return dataclasses.replace(self, **overrides)
 
 

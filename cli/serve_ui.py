@@ -12,9 +12,26 @@ the printed URL in a web browser to play.
 from __future__ import annotations
 
 import argparse
+import sys
+from collections.abc import Sequence
+
+MIN_PYTHON = (3, 11)
+
+
+def require_supported_python(version_info: Sequence[int] | None = None) -> None:
+    """Fail before importing the web stack when the interpreter is unsupported."""
+    current = sys.version_info if version_info is None else version_info
+    if tuple(current[:2]) < MIN_PYTHON:
+        version = ".".join(str(part) for part in current[:3])
+        raise SystemExit(
+            f"Game Engine requires Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or newer; "
+            f"current interpreter is Python {version}. Create a project environment "
+            "with `conda create -n game-engine python=3.12`."
+        )
 
 
 def main() -> None:
+    require_supported_python()
     parser = argparse.ArgumentParser(
         description="Serve the Game Engine web UI.",
     )
@@ -36,8 +53,7 @@ def main() -> None:
         import uvicorn
     except ImportError as exc:  # pragma: no cover - runtime dep check
         raise SystemExit(
-            "uvicorn is required for cli.serve_ui. Install with "
-            "`pip install uvicorn fastapi`."
+            "uvicorn is required for cli.serve_ui. Install with `pip install uvicorn fastapi`."
         ) from exc
 
     url = f"http://{args.host}:{args.port}"

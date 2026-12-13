@@ -1,6 +1,5 @@
 """Unit tests for the Odin card game implementation."""
 
-
 from games.odin.cards import (
     combined_value,
     is_uniform,
@@ -28,6 +27,7 @@ def _resolve_game_chance(game, state, r):
 
 
 # -- Card utilities ---
+
 
 class TestCards:
     def test_deck_size(self):
@@ -73,24 +73,12 @@ class TestCards:
         for p in plays:
             assert len(p) == 1
 
-    def test_valid_plays_trick_start_multi_card(self):
-        """First play of a trick may include multi-card combos (same color
-        or same value), per Odin's rule ``Jouer une carte ou plusieurs cartes``."""
+    def test_valid_plays_trick_start_requires_single_or_entire_uniform_hand(self):
+        """Publisher rules: ordinary opening is one card; only the full hand is exempt."""
         hand = [(3, 0), (5, 0), (7, 0), (5, 1), (5, 2)]
-        plays = valid_plays(hand, table_count=0, table_value=0)
-        play_sizes = sorted({len(p) for p in plays})
-        assert 1 in play_sizes
-        assert any(len(p) >= 2 for p in plays), "expected multi-card plays at trick start"
-
-        for p in plays:
-            colors = {c[1] for c in p}
-            values = {c[0] for c in p}
-            assert len(colors) == 1 or len(values) == 1
-
-        assert ("PLAY" not in plays)
-        plays_as_sets = {tuple(sorted(p)) for p in plays}
-        assert tuple(sorted([(3, 0), (5, 0), (7, 0)])) in plays_as_sets
-        assert tuple(sorted([(5, 0), (5, 1), (5, 2)])) in plays_as_sets
+        assert all(len(play) == 1 for play in valid_plays(hand, 0, 0))
+        uniform = [(3, 0), (5, 0), (7, 0)]
+        assert {len(play) for play in valid_plays(uniform, 0, 0)} == {1, 3}
 
     def test_valid_plays_same_count_or_plus_one(self):
         hand = [(3, 0), (3, 1), (5, 0), (7, 0)]
@@ -110,6 +98,7 @@ class TestCards:
 
 
 # -- State ---
+
 
 class TestState:
     def test_initial_state(self):
@@ -247,6 +236,7 @@ class TestState:
     def test_game_terminates(self):
         """Play a full game with random moves; verify termination."""
         import random as rng_mod
+
         r = rng_mod.Random(123)
         state = OdinState(num_players=2, point_limit=10, seed=123)
         max_turns = 2000
@@ -264,6 +254,7 @@ class TestState:
 
 
 # -- Game interface ---
+
 
 class TestOdinGame:
     def test_game_properties(self):
@@ -294,6 +285,7 @@ class TestOdinGame:
     def test_full_game_random(self):
         """Full game through the Game interface with random moves."""
         import random as rng_mod
+
         r = rng_mod.Random(77)
         game = OdinGame(num_players=3, point_limit=10, seed=77)
         state = game.initial_state()
@@ -311,8 +303,19 @@ class TestOdinGame:
         rewards = game.rewards(state)
         assert max(rewards.values()) == 1.0
 
+    def test_terminal_rewards_are_win_share_not_score_spread(self):
+        game = OdinGame(num_players=3)
+        state = game.initial_state()
+        state.phase = Phase.GAME_OVER
+        state.scores = [4, 4, 10]
+        assert state.winners == (0, 1)
+        assert state.winner is None
+        assert game.rewards(state) == {0: 0.5, 1: 0.5, 2: 0.0}
+        assert game.state_metrics(state)["score_by_player"] == {0: 4, 1: 4, 2: 10}
+
 
 # -- Evaluation ---
+
 
 class TestEvaluation:
     def test_evaluate_initial(self):
@@ -322,6 +325,7 @@ class TestEvaluation:
 
     def test_evaluate_terminal(self):
         import random as rng_mod
+
         r = rng_mod.Random(99)
         state = OdinState(num_players=2, point_limit=5, seed=99)
         for _ in range(2000):

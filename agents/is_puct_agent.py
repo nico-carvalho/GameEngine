@@ -11,8 +11,9 @@ from __future__ import annotations
 import math
 import random
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from agents.base import Agent, SearchStats
 from algorithms.constants import MCTS_ROLLOUT_SAFETY_CAP, UCB_EXPLORATION_DEFAULT
@@ -135,7 +136,7 @@ class InformationSetPUCTAgent(Agent):
         if forced is not None:
             legal = selection.actions
             priors = self._normalized_priors(game, state, root_player, legal)
-            scores = {
+            scores: dict[Any, ActionScore] = {
                 action: ActionScore(
                     action=action,
                     visits=1 if action == forced else 0,
@@ -159,9 +160,7 @@ class InformationSetPUCTAgent(Agent):
                     effective_rollout_truncation_depth=(self._effective_rollout_truncation(game)),
                     leaf_value_source=self._leaf_value_source(game),
                     chance_outcome_mode="sampled",
-                    compatibility_mode=(
-                        GameType.IMPERFECT_INFORMATION not in game.game_type
-                    ),
+                    compatibility_mode=(GameType.IMPERFECT_INFORMATION not in game.game_type),
                     information_state_key=(
                         root_player,
                         game.information_state_key(state, root_player),
@@ -201,9 +200,7 @@ class InformationSetPUCTAgent(Agent):
                 effective_rollout_truncation_depth=(self._effective_rollout_truncation(game)),
                 leaf_value_source=self._leaf_value_source(game),
                 chance_outcome_mode="sampled",
-                compatibility_mode=(
-                    GameType.IMPERFECT_INFORMATION not in game.game_type
-                ),
+                compatibility_mode=(GameType.IMPERFECT_INFORMATION not in game.game_type),
             )
             result = SearchResult(
                 chosen_action=action,
@@ -272,18 +269,18 @@ class InformationSetPUCTAgent(Agent):
                 break
 
         best_action = max(legal, key=lambda action: root_node.edges[action].visits)
-        scores: dict[Any, ActionScore] = {}
+        scores = {}
         score_actions = full_legal if report_full_legal else legal
         for action in score_actions:
-            edge = root_node.edges.get(action)
-            if edge is None:
+            report_edge = root_node.edges.get(action)
+            if report_edge is None:
                 scores[action] = ActionScore(action=action)
                 continue
             scores[action] = ActionScore(
                 action=action,
-                value=(edge.q(root_player) if edge.visits > 0 else None),
-                visits=edge.visits,
-                prior=edge.prior,
+                value=(report_edge.q(root_player) if report_edge.visits > 0 else None),
+                visits=report_edge.visits,
+                prior=report_edge.prior,
             )
 
         elapsed = time.perf_counter() - t0
@@ -325,9 +322,7 @@ class InformationSetPUCTAgent(Agent):
                 effective_rollout_truncation_depth=(self._effective_rollout_truncation(game)),
                 leaf_value_source=self._leaf_value_source(game),
                 chance_outcome_mode="sampled",
-                compatibility_mode=(
-                    GameType.IMPERFECT_INFORMATION not in game.game_type
-                ),
+                compatibility_mode=(GameType.IMPERFECT_INFORMATION not in game.game_type),
                 root_legal_coverage=root_coverage,
                 rollout_avg_depth=rollout_stats.avg_depth,
                 rollout_max_depth=rollout_stats.depth_max,
@@ -403,9 +398,7 @@ class InformationSetPUCTAgent(Agent):
                 edge.availability += 1
             if self._progressive_widening_active:
                 self._activate_widened_edges(node, legal_edges)
-                legal_edges = {
-                    action: edge for action, edge in legal_edges.items() if edge.active
-                }
+                legal_edges = {action: edge for action, edge in legal_edges.items() if edge.active}
             # Defensive guard for any future game whose information key is
             # coarser than its exact legal set. Search only among actions
             # legal in this sampled world.

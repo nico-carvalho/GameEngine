@@ -15,15 +15,16 @@ to [-1, 1].  Weights are tunable via the genetic optimizer.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any
 
 from games.odin.cards import (
     Card,
     _valid_plays_cached,
     is_uniform,
 )
+from games.odin.state import OdinState, Phase
 
-DEFAULT_WEIGHTS: Dict[str, float] = {
+DEFAULT_WEIGHTS: dict[str, float] = {
     "card_count": 0.40,
     "hand_uniformity": 0.25,
     "playability": 0.15,
@@ -32,7 +33,9 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
 }
 
 
-def _card_count_score(hand: List[Card], num_players: int, all_hands: List[List[Card]], pid: int) -> float:
+def _card_count_score(
+    hand: list[Card], num_players: int, all_hands: list[list[Card]], pid: int
+) -> float:
     """Fewer cards ⇒ higher score."""
     my_count = len(hand)
     if my_count == 0:
@@ -45,7 +48,7 @@ def _card_count_score(hand: List[Card], num_players: int, all_hands: List[List[C
     return max(-1.0, min(1.0, diff / 5.0))
 
 
-def _hand_uniformity_score(hand: List[Card]) -> float:
+def _hand_uniformity_score(hand: list[Card]) -> float:
     """How close the hand is to being all-same-color or all-same-value.
 
     Returns 1.0 for a uniform hand, scaled down otherwise.
@@ -56,8 +59,8 @@ def _hand_uniformity_score(hand: List[Card]) -> float:
         return 1.0
 
     n = len(hand)
-    color_counts: Dict[int, int] = {}
-    value_counts: Dict[int, int] = {}
+    color_counts: dict[int, int] = {}
+    value_counts: dict[int, int] = {}
     for c in hand:
         color_counts[c[1]] = color_counts.get(c[1], 0) + 1
         value_counts[c[0]] = value_counts.get(c[0], 0) + 1
@@ -65,9 +68,7 @@ def _hand_uniformity_score(hand: List[Card]) -> float:
     return (max_group / n) * 2 - 1
 
 
-def _playability_score(
-    hand: List[Card], table_count: int, table_value: int
-) -> float:
+def _playability_score(hand: list[Card], table_count: int, table_value: int) -> float:
     """Number of valid plays available, normalized.
 
     Shares the ``_valid_plays_cached`` LRU with ``valid_plays`` itself,
@@ -80,7 +81,7 @@ def _playability_score(
     return max(-1.0, min(1.0, (n_plays - 3) / 6.0))
 
 
-def _score_advantage(scores: List[int], pid: int) -> float:
+def _score_advantage(scores: list[int], pid: int) -> float:
     """Lower cumulative score is better in Odin."""
     if all(s == 0 for s in scores):
         return 0.0
@@ -90,7 +91,7 @@ def _score_advantage(scores: List[int], pid: int) -> float:
     return max(-1.0, min(1.0, diff / 10.0))
 
 
-def _high_cards_score(hand: List[Card]) -> float:
+def _high_cards_score(hand: list[Card]) -> float:
     """Average card value (higher lets you beat more tables)."""
     if not hand:
         return 0.0
@@ -101,7 +102,7 @@ def _high_cards_score(hand: List[Card]) -> float:
 def evaluate(
     state: Any,
     player_id: int,
-    weights: Dict[str, float] | None = None,
+    weights: dict[str, float] | None = None,
 ) -> float:
     """Evaluate an Odin state for the given player.
 
@@ -110,8 +111,9 @@ def evaluate(
     w = weights or DEFAULT_WEIGHTS
 
     if state.is_over:
-        winner = state.winner
-        if winner == player_id:
+        if player_id in state.winners:
+            if len(state.winners) > 1:
+                return 0.0
             return 1.0
         return -1.0
 
@@ -140,3 +142,23 @@ def evaluate(
     if w.get("high_cards", 0.0):
         raw += w["high_cards"] * _high_cards_score(hand)
     return max(-1.0, min(1.0, raw))
+
+
+def evaluate_search(state: OdinState, player_id: int) -> float:
+    """Value search leaves across rounds on a consistent penalty scale.
+
+    A recorded penalty and a remaining hand card have the same marginal scale.
+    During DEALING, partial hands are neutral rather than artificial empty-hand
+    wins. The ordinary heuristic evaluator and its custom weights stay separate.
+    """
+    if state.is_over:
+        return evaluate(state, player_id)
+    hand_value = 0.0
+    if state.phase != Phase.DEALING:
+        hand_value = evaluate(state, player_id) - (
+            DEFAULT_WEIGHTS["score_advantage"] * _score_advantage(state.scores, player_id)
+        )
+    other_scores = [score for pid, score in enumerate(state.scores) if pid != player_id]
+    advantage = sum(other_scores) / len(other_scores) - state.scores[player_id]
+    value = hand_value + DEFAULT_WEIGHTS["card_count"] * advantage / 5.0
+    return max(-1.0, min(1.0, value))

@@ -24,7 +24,8 @@ from __future__ import annotations
 
 import math
 import random as _random
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from collections.abc import Callable
+from typing import Any
 
 from algorithms.constants import heuristic_to_reward
 from engine.game import Game, GameType, bucket_outcomes
@@ -45,26 +46,21 @@ from games.odin.state import Move, OdinState, Phase
 # ---------------------------------------------------------------------------
 
 _PASS_ID = 0
-_KEEP_OFFSET = 1                                     # [1, 54]
-_PLAY_COLOR_OFFSET = 1 + TOTAL_CARDS                 # 55
-_VALUE_MASKS_PER_COLOR = (1 << NUM_VALUES) - 1       # 511
+_KEEP_OFFSET = 1  # [1, 54]
+_PLAY_COLOR_OFFSET = 1 + TOTAL_CARDS  # 55
+_VALUE_MASKS_PER_COLOR = (1 << NUM_VALUES) - 1  # 511
 _PLAY_VALUE_OFFSET = (
-    _PLAY_COLOR_OFFSET
-    + NUM_COLORS * _VALUE_MASKS_PER_COLOR             # 55 + 3066 = 3121
+    _PLAY_COLOR_OFFSET + NUM_COLORS * _VALUE_MASKS_PER_COLOR  # 55 + 3066 = 3121
 )
 
-_MULTI_COLOR_MASKS: List[int] = sorted(
-    m for m in range(1, 1 << NUM_COLORS)
-    if bin(m).count("1") >= 2
+_MULTI_COLOR_MASKS: list[int] = sorted(
+    m for m in range(1, 1 << NUM_COLORS) if bin(m).count("1") >= 2
 )
-_MULTI_COLOR_MASK_INDEX: Dict[int, int] = {
-    m: i for i, m in enumerate(_MULTI_COLOR_MASKS)
-}
-_MULTI_COLOR_COUNT = len(_MULTI_COLOR_MASKS)         # 57
+_MULTI_COLOR_MASK_INDEX: dict[int, int] = {m: i for i, m in enumerate(_MULTI_COLOR_MASKS)}
+_MULTI_COLOR_COUNT = len(_MULTI_COLOR_MASKS)  # 57
 
 _NUM_ACTIONS = (
-    _PLAY_VALUE_OFFSET
-    + NUM_VALUES * _MULTI_COLOR_COUNT                 # 3121 + 513 = 3634
+    _PLAY_VALUE_OFFSET + NUM_VALUES * _MULTI_COLOR_COUNT  # 3121 + 513 = 3634
 )
 
 _MAX_TABLE_VALUE = 1e9
@@ -79,11 +75,15 @@ class OdinGame(Game[OdinState, Move]):
     Lowest cumulative score wins when someone reaches the point limit.
     """
 
+    rules_version = 3
+    observation_version = 2
+    action_codec_version = 1
+
     def __init__(
         self,
         num_players: int = 2,
         point_limit: int = 15,
-        seed: Optional[int] = None,
+        seed: int | None = None,
     ) -> None:
         self._num_players = num_players
         self._point_limit = point_limit
@@ -136,19 +136,20 @@ class OdinGame(Game[OdinState, Move]):
     def clone_state(self, state: OdinState) -> OdinState:
         return state.copy()
 
+    def initial_state_for_seed(self, seed: int) -> OdinState:
+        return OdinState(num_players=self._num_players, point_limit=self._point_limit, seed=seed)
+
     def current_player(self, state: OdinState) -> int:
         return state.current_player
 
-    def legal_actions(self, state: OdinState) -> List[Move]:
+    def legal_actions(self, state: OdinState) -> list[Move]:
         return state.legal_moves()
 
-    def legal_actions_rollout(self, state: OdinState) -> List[Move]:
+    def legal_actions_rollout(self, state: OdinState) -> list[Move]:
         """Lightweight move generation for MCTS rollout.
 
-        Avoids the expensive ``valid_plays`` combo enumeration by only
-        considering single-card plays and PASS. Multi-card combos are
-        skipped — this trades rollout fidelity for ~2× more iterations
-        at the same time budget, which is net-positive for MCTS.
+        Single-card tables retain the cheap single-card policy. Multi-card
+        tables include complete legal responses so rollouts can contest them.
         """
         if state.phase == Phase.GAME_OVER:
             return []
@@ -157,10 +158,13 @@ class OdinGame(Game[OdinState, Move]):
         if state.phase == Phase.KEEP:
             return [("KEEP", card) for card in state.pending_old_cards]
 
+        if len(state.table) > 1:
+            return state.legal_moves()
+
         hand = state.hands[state.current_player]
         table_count = len(state.table)
         table_value = state.table_value
-        moves: List[Move] = []
+        moves: list[Move] = []
 
         if table_count == 0:
             for card in hand:
@@ -191,23 +195,42 @@ class OdinGame(Game[OdinState, Move]):
     def is_terminal(self, state: OdinState) -> bool:
         return state.is_over
 
-    def rewards(self, state: OdinState) -> Dict[int, float]:
+    def rewards(self, state: OdinState) -> dict[int, float]:
         if not state.is_over:
             return {i: 0.0 for i in range(self._num_players)}
 
-        scores = state.scores
-        min_score = min(scores)
-        max_score = max(scores)
-        spread = max_score - min_score if max_score != min_score else 1
+        winners = state.winners
+        winner_reward = 1.0 if len(winners) == 1 else 0.5
+        return {pid: winner_reward if pid in winners else 0.0 for pid in range(self._num_players)}
 
+    def state_metrics(self, state: OdinState) -> dict[str, Any]:
+        """Expose penalty scores without using them as a win proxy."""
+        if not state.is_over:
+            return {}
+        scores = {player: int(score) for player, score in enumerate(state.scores)}
         return {
-            pid: 1.0 - (scores[pid] - min_score) / spread
-            for pid in range(self._num_players)
+            "winner_ids": list(state.winners),
+            "score_by_player": scores,
+            "score_margin_by_player": {
+                player: min(
+                    (other for opponent, other in scores.items() if opponent != player),
+                    default=score,
+                )
+                - score
+                for player, score in scores.items()
+            },
+            "score_direction": "lower_is_better",
         }
 
     def heuristic(self, state: OdinState, player_id: int) -> float:
         from games.odin.evaluation import evaluate
+
         return evaluate(state, player_id)
+
+    def heuristic_fast(self, state: OdinState, player_id: int) -> float:
+        from games.odin.evaluation import evaluate_search
+
+        return evaluate_search(state, player_id)
 
     def recommended_progressive_widening(self) -> bool:
         return True
@@ -215,7 +238,7 @@ class OdinGame(Game[OdinState, Move]):
     def recommended_maxn_beam_width(self) -> int:
         return 12
 
-    def search_leaf_rewards(self, state: OdinState) -> Dict[int, float]:
+    def search_leaf_rewards(self, state: OdinState) -> dict[int, float]:
         if state.is_over:
             return self.rewards(state)
         return {
@@ -235,8 +258,8 @@ class OdinGame(Game[OdinState, Move]):
         self,
         state: OdinState,
         player_id: int,
-        actions: List[Move],
-    ) -> Dict[Move, float]:
+        actions: list[Move],
+    ) -> dict[Move, float]:
         """Cheap legal-information priors for PUCT root selection.
 
         Odin's search profiles rely on rollouts for tactical detail, so root
@@ -252,7 +275,7 @@ class OdinGame(Game[OdinState, Move]):
         return {action: score / total for action, score in scores.items()}
 
     @staticmethod
-    def move_ordering(game: "Game", state: OdinState, actions: List[Move]) -> List[Move]:
+    def move_ordering(game: Game, state: OdinState, actions: list[Move]) -> list[Move]:
         """Order a MaxN beam by shedding value and remaining hand structure."""
         del game
         from games.odin.policy import policy_prior_scores
@@ -278,17 +301,14 @@ class OdinGame(Game[OdinState, Move]):
     def recommended_mcts_truncation(self) -> int:
         """Truncate rollouts after 30 steps + fall back to ``heuristic``.
 
-        Odin's random-to-terminal rollouts can run for dozens of tricks
-        before a player hits the point limit, and ``legal_actions_rollout``
-        plays only single cards (skipping combo enumeration) for speed —
-        which further delays natural endings. Heuristic evaluation is
-        already calibrated on the mid-game signal (``_playability_score``,
-        ``_score_advantage``, ``_high_cards_score``); 30 steps + heuristic
-        gives ~2× MCTS wall-clock speedup without hurting win rate.
+        Odin matches can span many tricks and rounds. Truncation bounds each
+        simulation's work; the search leaf estimate accounts for cumulative
+        penalties and neutral partial deals. This default is distinct from the
+        shorter rollout budget used by the fast-MCTS profile.
         """
         return 30
 
-    def chance_outcomes(self, state: OdinState) -> List:
+    def chance_outcomes(self, state: OdinState) -> list:
         deck = state._deal_deck
         n = len(deck)
         if n == 0:
@@ -296,7 +316,7 @@ class OdinGame(Game[OdinState, Move]):
         prob = 1.0 / n
         return [(("DEAL", card), prob) for card in deck]
 
-    def chance_outcomes_bucketed(self, state: OdinState) -> List:
+    def chance_outcomes_bucketed(self, state: OdinState) -> list:
         """Bucket deal outcomes by card value (ignore color).
 
         Odin's core mechanic is the combined-value number formed by
@@ -331,7 +351,7 @@ class OdinGame(Game[OdinState, Move]):
         self,
         state: OdinState,
         player_id: int,
-        rng: Optional[_random.Random] = None,
+        rng: _random.Random | None = None,
     ) -> OdinState:
         """Shuffle other players' hands + deal-deck from the public pool."""
         return state.determinize(player_id, rng)
@@ -345,24 +365,26 @@ class OdinGame(Game[OdinState, Move]):
     # Observations (GDL extension — imperfect information)
     # ------------------------------------------------------------------
 
-    def observation(self, state: OdinState, player_id: int) -> Dict:
+    def observation(self, state: OdinState, player_id: int) -> dict:
         """Return player_id's view: own hand + public info.
 
         Hides opponents' hand contents and discard pile order.
         """
         return {
             "hand": list(state.hands[player_id]),
+            "known_hands": [sorted(cards) for cards in state.known_hands],
+            "discards": sorted(state.discard_pile),
+            "last_player": state.last_player,
             "hand_sizes": [len(h) for h in state.hands],
             "scores": list(state.scores),
             "table": list(state.table),
             "table_value": state.table_value,
             "phase": state.phase.value,
             "current_player": state.current_player,
+            "hand_starter": state.hand_starter,
             "consecutive_passes": state.consecutive_passes,
             "pending_old_cards": (
-                list(state.pending_old_cards)
-                if state.current_player == player_id
-                else []
+                list(state.pending_old_cards) if state.current_player == player_id else []
             ),
             "round_num": state.round_num,
             "turn": state.turn,
@@ -407,9 +429,7 @@ class OdinGame(Game[OdinState, Move]):
 
         return "\n".join(lines)
 
-    def observation_tensor(
-        self, state: OdinState, player_id: int
-    ) -> List[float]:
+    def observation_tensor(self, state: OdinState, player_id: int) -> list[float]:
         """Numeric observation for neural network input.
 
         Layout:
@@ -425,7 +445,7 @@ class OdinGame(Game[OdinState, Move]):
             [+1]       — round number / 20
         """
         np_ = state.num_players
-        t: List[float] = []
+        t: list[float] = []
 
         hand_vec = [0.0] * TOTAL_CARDS
         for c in state.hands[player_id]:
@@ -460,6 +480,7 @@ class OdinGame(Game[OdinState, Move]):
         t.extend(pending_vec)
 
         t.append(state.round_num / 20.0)
+        t.extend(float(state.hand_starter == (player_id + offset) % np_) for offset in range(np_))
 
         return t
 
@@ -483,7 +504,7 @@ class OdinGame(Game[OdinState, Move]):
             return _KEEP_OFFSET + card_id
 
         # PLAY
-        combo: Tuple[Card, ...] = action[1]
+        combo: tuple[Card, ...] = action[1]
         if len(combo) == 1:
             c = combo[0]
             value_mask = 1 << (c[0] - 1)
@@ -505,7 +526,7 @@ class OdinGame(Game[OdinState, Move]):
         mask_idx = _MULTI_COLOR_MASK_INDEX[color_mask]
         return _PLAY_VALUE_OFFSET + (value - 1) * _MULTI_COLOR_COUNT + mask_idx
 
-    def int_to_action(self, state: OdinState, action_int: int) -> Optional[Move]:
+    def int_to_action(self, state: OdinState, action_int: int) -> Move | None:
         if action_int == _PASS_ID:
             return ("PASS",)
 
@@ -523,7 +544,7 @@ class OdinGame(Game[OdinState, Move]):
             value_mask = (offset % _VALUE_MASKS_PER_COLOR) + 1
             if color >= NUM_COLORS:
                 return None
-            cards: List[Card] = []
+            cards: list[Card] = []
             for v in range(NUM_VALUES):
                 if value_mask & (1 << v):
                     cards.append((v + 1, color))
@@ -536,7 +557,7 @@ class OdinGame(Game[OdinState, Move]):
             if value > NUM_VALUES or mask_idx >= len(_MULTI_COLOR_MASKS):
                 return None
             color_mask = _MULTI_COLOR_MASKS[mask_idx]
-            cards_list: List[Card] = []
+            cards_list: list[Card] = []
             for c in range(NUM_COLORS):
                 if color_mask & (1 << c):
                     cards_list.append((value, c))
@@ -600,7 +621,7 @@ class OdinGame(Game[OdinState, Move]):
     def serialize_state(self, state: OdinState) -> str:
         return self.render_state(state)
 
-    def parse_action(self, state: OdinState, text: str) -> Optional[Move]:
+    def parse_action(self, state: OdinState, text: str) -> Move | None:
         text = text.strip().upper()
         if text == "PASS":
             return ("PASS",)
@@ -621,7 +642,7 @@ class OdinGame(Game[OdinState, Move]):
         if text.startswith("PLAY "):
             try:
                 parts = text.split()[1:]
-                cards: List[Card] = []
+                cards: list[Card] = []
                 for token in parts:
                     val = int(token[:-1])
                     color_char = token[-1]

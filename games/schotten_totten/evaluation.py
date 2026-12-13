@@ -8,7 +8,7 @@ implementation, refactored as a pluggable evaluator for the framework.
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from engine.game import Game
 from games.schotten_totten.cards import (
@@ -22,7 +22,7 @@ from games.schotten_totten.state import (
     SchottenTottenState,
 )
 
-DEFAULT_WEIGHTS: Dict[str, float] = {
+DEFAULT_WEIGHTS: dict[str, float] = {
     # May 2026 v6 promotion from configs/schotten_totten/heuristic/latest.json.
     # Kept as code defaults because AlphaBeta and truncated search leaves use
     # game.heuristic_fast/search_leaf_rewards, not config-backed HeuristicAgent.
@@ -39,11 +39,12 @@ DEFAULT_WEIGHTS: Dict[str, float] = {
     "color_diversity": 0.076402,
 }
 
+
 def evaluate(
     game: Game,
     state: Any,
     player_id: int,
-    weights: Dict[str, float] | None = None,
+    weights: dict[str, float] | None = None,
     skip_virtual_claimables: bool = False,
 ) -> float:
     """Evaluate a Schotten Totten state for *player_id*.
@@ -102,7 +103,7 @@ def evaluate_fast(
     game: Game,
     state: Any,
     player_id: int,
-    weights: Dict[str, float] | None = None,
+    weights: dict[str, float] | None = None,
 ) -> float:
     """Fast heuristic for tree-search leaves — skips ``_virtual_claimables``.
 
@@ -115,32 +116,27 @@ def evaluate_fast(
     ``evaluate_fast`` is the search-leaf variant: it drops the virtual
     claim term but keeps every other component. This matches the
     pre-April-26 ``heuristic_fast`` behaviour that was measured at 5×
-    faster on depth-3 games (PROFILER.md, session 2, fix AB-ST-HEUR).
+    faster on depth-3 games (docs/archive/PROFILER.md, session 2, fix AB-ST-HEUR).
 
     The full ``evaluate`` is still used by the root HeuristicAgent and
     by the GA tuner (``cli.tune_heuristic``) where claim-aware signal
     matters and leaf volume is low.
     """
-    return evaluate(
-        game, state, player_id, weights=weights, skip_virtual_claimables=True
-    )
+    return evaluate(game, state, player_id, weights=weights, skip_virtual_claimables=True)
 
 
 # ---------------------------------------------------------------------------
 # Component functions (all return values normalized roughly to [-1, 1])
 # ---------------------------------------------------------------------------
 
-def _claimed_frontiers(
-    s: SchottenTottenState, pid: int, opp: int
-) -> float:
+
+def _claimed_frontiers(s: SchottenTottenState, pid: int, opp: int) -> float:
     p = sum(1 for f in s.frontiers if f.claimed_by == pid)
     o = sum(1 for f in s.frontiers if f.claimed_by == opp)
     return (p - o) / NUM_FRONTIERS
 
 
-def _winning_paths(
-    s: SchottenTottenState, pid: int, opp: int
-) -> float:
+def _winning_paths(s: SchottenTottenState, pid: int, opp: int) -> float:
     """Count 3-adjacent frontier windows still open for each player."""
     pp = op = 0
     for i in range(NUM_FRONTIERS - 2):
@@ -157,9 +153,7 @@ def _winning_paths(
     return (pp - op) / denom if denom else 0.0
 
 
-def _imminent_threats(
-    s: SchottenTottenState, pid: int, opp: int
-) -> float:
+def _imminent_threats(s: SchottenTottenState, pid: int, opp: int) -> float:
     """Windows where a player has 2/3 adjacent claimed."""
     pt = ot = 0
     for i in range(NUM_FRONTIERS - 2):
@@ -184,7 +178,7 @@ def _imminent_threats(
 
 
 @lru_cache(maxsize=2048)
-def _card_synergy(key: Tuple[Tuple[int, str], ...]) -> float:
+def _card_synergy(key: tuple[tuple[int, str], ...]) -> float:
     """Score the synergy of 0-3 cards on a frontier side."""
     n = len(key)
     if n == 0:
@@ -218,17 +212,15 @@ def _card_synergy(key: Tuple[Tuple[int, str], ...]) -> float:
 
 @lru_cache(maxsize=8192)
 def _card_synergy_after_add(
-    key: Tuple[Tuple[int, str], ...],
-    card_key: Tuple[int, str],
+    key: tuple[tuple[int, str], ...],
+    card_key: tuple[int, str],
 ) -> float:
     """Cached synergy after hypothetically adding one public/own card."""
 
     return _card_synergy(append_card_tuple_to_key(key, card_key))
 
 
-def _combination_potential(
-    s: SchottenTottenState, pid: int, opp: int
-) -> float:
+def _combination_potential(s: SchottenTottenState, pid: int, opp: int) -> float:
     pp = op = 0.0
     unclaimed = 0
     for f in s.frontiers:
@@ -241,9 +233,7 @@ def _combination_potential(
     return (pp - op) / denom if denom else 0.0
 
 
-def _board_pressure(
-    s: SchottenTottenState, pid: int, opp: int
-) -> float:
+def _board_pressure(s: SchottenTottenState, pid: int, opp: int) -> float:
     diff = 0
     unclaimed = 0
     for f in s.frontiers:
@@ -255,9 +245,7 @@ def _board_pressure(
     return diff / denom if denom else 0.0
 
 
-def _virtual_claimables(
-    s: SchottenTottenState, pid: int, opp: int
-) -> float:
+def _virtual_claimables(s: SchottenTottenState, pid: int, opp: int) -> float:
     """Graded [-1, 1] heuristic on whether each full side is virtually claimed.
 
     Option A from the plan: instead of enumerating C(n, k) opponent
@@ -284,9 +272,7 @@ def _virtual_claimables(
     return (pv - ov) / denom
 
 
-def _side_claim_margin(
-    my_side, opp_side, unrevealed: list
-) -> float:
+def _side_claim_margin(my_side: Any, opp_side: Any, unrevealed: list) -> float:
     """Graded margin in [-1, 1] for a single full side.
 
     +1.0  — opponent provably cannot meet or beat my combination.
@@ -320,9 +306,7 @@ def _side_claim_margin(
     return 1.0
 
 
-def _upper_bound_power(
-    opp_key: Tuple, unrevealed: list, needed: int
-) -> Tuple[int, int]:
+def _upper_bound_power(opp_key: tuple, unrevealed: list, needed: int) -> tuple[int, int]:
     """Best (rank, sum) the opponent could reach by adding *needed* cards.
 
     Cheap upper-bound rather than an exact max: it overestimates power
@@ -335,8 +319,8 @@ def _upper_bound_power(
     existing_colors = [c for _, c in opp_key]
     existing_sum = sum(existing_values)
 
-    pool_by_color: Dict[str, List[int]] = {c: [] for c in COLORS}
-    pool_values: List[int] = []
+    pool_by_color: dict[str, list[int]] = {c: [] for c in COLORS}
+    pool_values: list[int] = []
     for card in unrevealed:
         pool_by_color[card.color].append(card.value)
         pool_values.append(card.value)
@@ -347,12 +331,10 @@ def _upper_bound_power(
     best_rank = int(CombinationRank.HIGH_CARD)
     best_sum = existing_sum + sum(pool_values[:needed])
 
-    def _can_straight_flush() -> Optional[int]:
+    def _can_straight_flush() -> int | None:
         # Need 3 consecutive values in a single color.
         for color in COLORS:
-            have_vals = set(
-                v for v, c in opp_key if c == color
-            ) | set(pool_by_color[color])
+            have_vals = set(v for v, c in opp_key if c == color) | set(pool_by_color[color])
             if len(existing_colors) > 0 and any(c != color for c in existing_colors):
                 continue
             for low in range(1, NUM_VALUES - 1):
@@ -360,11 +342,11 @@ def _upper_bound_power(
                     return low + (low + 1) + (low + 2)
         return None
 
-    def _can_three_of_a_kind() -> Optional[int]:
-        existing_counts: Dict[int, int] = {}
+    def _can_three_of_a_kind() -> int | None:
+        existing_counts: dict[int, int] = {}
         for v in existing_values:
             existing_counts[v] = existing_counts.get(v, 0) + 1
-        pool_counts: Dict[int, int] = {}
+        pool_counts: dict[int, int] = {}
         for v in pool_values:
             pool_counts[v] = pool_counts.get(v, 0) + 1
         best = None
@@ -376,7 +358,7 @@ def _upper_bound_power(
                     best = sum_v
         return best
 
-    def _can_flush() -> Optional[int]:
+    def _can_flush() -> int | None:
         # Need all 3 same color.
         if existing_colors and len(set(existing_colors)) > 1:
             return None
@@ -386,8 +368,7 @@ def _upper_bound_power(
             if target_color is not None and color != target_color:
                 continue
             have_vals = sorted(
-                [v for v, c in opp_key if c == color]
-                + pool_by_color[color],
+                [v for v, c in opp_key if c == color] + pool_by_color[color],
                 reverse=True,
             )
             if len(have_vals) >= CARDS_PER_SIDE:
@@ -398,7 +379,7 @@ def _upper_bound_power(
                     best = sum_v
         return best
 
-    def _can_straight() -> Optional[int]:
+    def _can_straight() -> int | None:
         have_vals_existing = set(existing_values)
         pool_val_set = set(pool_values)
         best = None
@@ -446,6 +427,7 @@ def _upper_bound_power(
 # New heuristic terms (weights default to 0.0 — reserved for GA tuning)
 # ---------------------------------------------------------------------------
 
+
 def _hand_quality(s: SchottenTottenState, pid: int, opp: int) -> float:
     """Best marginal Δ-synergy my hand can contribute to any open frontier.
 
@@ -456,8 +438,7 @@ def _hand_quality(s: SchottenTottenState, pid: int, opp: int) -> float:
     if not hand:
         return 0.0
     open_sides = [
-        f.sides[pid] for f in s.frontiers
-        if f.claimed_by is None and not f.sides[pid].is_full
+        f.sides[pid] for f in s.frontiers if f.claimed_by is None and not f.sides[pid].is_full
     ]
     if not open_sides:
         return 0.0
@@ -473,6 +454,7 @@ def _hand_quality(s: SchottenTottenState, pid: int, opp: int) -> float:
         total += best
     # Normalise: HAND_SIZE * ~1.5 is a generous upper bound on sum-of-deltas.
     from games.schotten_totten.state import HAND_SIZE
+
     return max(-1.0, min(1.0, total / (HAND_SIZE * 1.5)))
 
 
@@ -504,9 +486,7 @@ def _threat_max(s: SchottenTottenState, pid: int, opp: int) -> float:
     return (best_p - best_o) / 3.0
 
 
-def _dead_card_awareness(
-    s: SchottenTottenState, pid: int, opp: int
-) -> float:
+def _dead_card_awareness(s: SchottenTottenState, pid: int, opp: int) -> float:
     """Penalize in-progress same-value pairs whose completion is unreachable.
 
     A pair of 9s on a side is only a future three-of-a-kind if at least
@@ -514,18 +494,19 @@ def _dead_card_awareness(
     played sides or in my own hand elsewhere, the pair is dead weight.
     """
     unrevealed = s.public_unrevealed_pool(pid)
-    unrevealed_values_by_color: Dict[Tuple[int, str], bool] = {}
+    unrevealed_values_by_color: dict[tuple[int, str], bool] = {}
     for c in unrevealed:
         unrevealed_values_by_color[(c.value, c.color)] = True
 
-    def _dead_bonus(side) -> float:
+    def _dead_bonus(side: Any) -> float:
         if len(side.cards) != 2:
             return 0.0
         v0, v1 = side.cards[0].value, side.cards[1].value
         if v0 != v1:
             return 0.0
         remaining = sum(
-            1 for color in {c.color for c in side.cards}.symmetric_difference(
+            1
+            for color in {c.color for c in side.cards}.symmetric_difference(
                 set(c[1] for c in unrevealed_values_by_color if c[0] == v0)
             )
         )
@@ -533,7 +514,7 @@ def _dead_card_awareness(
             return 1.0
         return 0.0
 
-    p_dead = o_dead = 0
+    p_dead = o_dead = 0.0
     for f in s.frontiers:
         if f.claimed_by is not None:
             continue
@@ -548,15 +529,14 @@ def _tempo(s: SchottenTottenState, pid: int, opp: int) -> float:
     return 0.2 if s.current_player_id == pid else -0.2
 
 
-def _color_diversity(
-    s: SchottenTottenState, pid: int, opp: int
-) -> float:
+def _color_diversity(s: SchottenTottenState, pid: int, opp: int) -> float:
     """How many distinct colors remain in my hand (normalised).
 
     Running out of a color kills all straight-flush plans. Higher is
     better up to a saturation point.
     """
     from games.schotten_totten.cards import COLORS
+
     hand = s.hands[pid]
     if not hand:
         return 0.0

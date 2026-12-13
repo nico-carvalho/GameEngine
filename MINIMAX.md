@@ -40,8 +40,8 @@ Available tools:
 - `ChanceSampling(max_samples=K, outcome_mode="exact")`: exact outcomes with
   optional approximate sparse sampling. Set `outcome_mode="bucketed"` only for
   an explicitly approximate experiment.
-- Star1 pruning: exact alpha/beta bounds across chance outcomes when variance
-  allows pruning.
+- Chance children are evaluated with full windows. Star1 pruning is not used
+  by the corrected search path; child bounds cannot be averaged as exact values.
 
 Exact chance distributions are the default. Bucketing and sparse sampling are
 both explicit approximation choices and must be labeled in search metadata.
@@ -87,7 +87,7 @@ AlphaBeta over a true hidden state is a perfect-information relaxation. It is
 not legal play by itself for hidden-information games.
 
 Public entry points must wrap search agents through determinization for
-Schotten Totten and Odin. The search then sees sampled legal worlds instead of
+Schotten Totten, Odin, Solitaire and Kingdomino. The search then sees sampled legal worlds instead of
 the true hidden state.
 
 ## Observability
@@ -130,3 +130,38 @@ metadata surface.
 - Sparse sampling is approximate.
 - Low-variance chance outcomes do not prune much.
 - AlphaBeta strength depends heavily on heuristic quality.
+
+
+## Score and interruption contract
+
+Recursive search undoes each applied action in `finally`, including chance,
+timeout and exception paths. Browser agents search a cloned position.
+
+| Result field | Meaning |
+|---|---|
+| `ActionScore.bound` | Exact value, lower bound or upper bound for a root action. |
+| `root_scores_complete` | Coverage of all legal root actions. |
+| `selected_root_scores_complete` | Coverage of the selected search subset. |
+
+Teachers and belief aggregation require complete, exact root scores.
+Sampling, beam limits and restricted action sets still limit what a
+finite-depth result establishes.
+
+A terminal root returns its utility without a move. If the search times out
+before evaluating a root move, it returns a deterministic legal fallback,
+a null value and no scores. Iterative deepening retains the last complete
+iteration if a deeper search times out.
+
+## Explicit benchmark time limits
+
+Scoring/profiling expose `--alphabeta-time-limit-sec` through the shared search
+profile. Only ordinary AlphaBeta consumes this option; omitted values retain
+unlimited search. Positive finite values use existing iterative deepening and
+retain the last completed iteration or a legal partial/fallback choice. A
+partial result is not an exact training target.
+
+This is a cooperative **per-inner-search** deadline. Determinization with eight
+worlds may spend about eight times the budget plus sampling/evaluation overhead;
+a long helper can overrun a check. It is not a hard per-move or whole-game limit.
+See the [diagnostic commands](docs/BENCHMARKS.md#reproducible-profiling-and-bounded-alphabeta)
+and [measured follow-up](docs/reports/performance-followup-2026-09-30.md).

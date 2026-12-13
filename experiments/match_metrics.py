@@ -7,6 +7,21 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
+def latency_label(value: float | None) -> str:
+    return "unavailable" if value is None else f"{value:.1f}ms"
+
+
+def seat_outcome(rewards: dict[int, float], player_id: int) -> str:
+    """Classify a seat against the top reward, including shared winners and solo play."""
+    reward = rewards.get(player_id, 0.0)
+    if len(rewards) == 1:
+        return "win" if reward > 0 else "loss"
+    best = max(rewards.values(), default=0.0)
+    if reward < best:
+        return "loss"
+    return "draw" if sum(value == best for value in rewards.values()) > 1 else "win"
+
+
 @dataclass
 class MatchMetrics:
     """Per-agent W/L/D, reward, and latency aggregate."""
@@ -63,14 +78,15 @@ class MatchMetrics:
         self.total_games += 1
         reward = result.rewards.get(player_id, 0.0)
         self.total_reward += reward
-        if len(result.rewards) == 1:
-            if reward > 0.0:
-                self.wins += 1
-            else:
-                self.losses += 1
-        elif result.winner == player_id:
+        outcome = (
+            "loss"
+            if not getattr(result, "score_eligible", True)
+            and result.abort_reason != "IllegalActionError"
+            else seat_outcome(result.rewards, player_id)
+        )
+        if outcome == "win":
             self.wins += 1
-        elif result.winner is None:
+        elif outcome == "draw":
             self.draws += 1
         else:
             self.losses += 1

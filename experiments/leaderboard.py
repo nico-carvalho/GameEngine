@@ -26,9 +26,9 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from engine.environment import MatchResult
 
@@ -56,14 +56,14 @@ class AgentRating:
         elo: float = DEFAULT_INITIAL_ELO,
         games_played: int = 0,
         wins: int = 0,
-        last_updated: Optional[str] = None,
+        last_updated: str | None = None,
     ) -> None:
         self.elo = elo
         self.games_played = games_played
         self.wins = wins
-        self.last_updated = last_updated or datetime.now(timezone.utc).isoformat()
+        self.last_updated = last_updated or datetime.now(UTC).isoformat()
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "elo": round(self.elo, 1),
             "games_played": self.games_played,
@@ -72,7 +72,7 @@ class AgentRating:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> AgentRating:
+    def from_dict(cls, data: dict[str, Any]) -> AgentRating:
         return cls(
             elo=data.get("elo", DEFAULT_INITIAL_ELO),
             games_played=data.get("games_played", 0),
@@ -102,7 +102,7 @@ class EloLeaderboard:
         self.file_path = self.log_dir / log_file
         self.initial_elo = initial_elo
         self.k_factor = k_factor
-        self._data: Dict[str, Dict[str, AgentRating]] = {}
+        self._data: dict[str, dict[str, AgentRating]] = {}
         self._load()
 
     # ------------------------------------------------------------------
@@ -148,7 +148,7 @@ class EloLeaderboard:
             r0.elo += self.k_factor * (s0 - e0)
             r1.elo += self.k_factor * (s1 - e1)
 
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
 
         # Always track game counts, even for self-play.
         r0.games_played += 1
@@ -169,7 +169,7 @@ class EloLeaderboard:
     def update_from_matches(
         self,
         game: str,
-        matches: List[MatchResult],
+        matches: list[MatchResult],
     ) -> None:
         """Batch update from multiple matches."""
         for match in matches:
@@ -180,20 +180,20 @@ class EloLeaderboard:
     # Queries
     # ------------------------------------------------------------------
 
-    def get_ratings(self, game: str) -> Dict[str, AgentRating]:
+    def get_ratings(self, game: str) -> dict[str, AgentRating]:
         """Get all agent ratings for a game."""
         return dict(self._data.get(game, {}))
 
-    def get_ranking(self, game: str) -> List[Tuple[str, AgentRating]]:
+    def get_ranking(self, game: str) -> list[tuple[str, AgentRating]]:
         """Get agents ranked by Elo for a game, highest first."""
         ratings = self.get_ratings(game)
         return sorted(ratings.items(), key=lambda x: x[1].elo, reverse=True)
 
-    def get_rating(self, game: str, agent_label: str) -> Optional[AgentRating]:
+    def get_rating(self, game: str, agent_label: str) -> AgentRating | None:
         """Get a specific agent's rating."""
         return self._data.get(game, {}).get(agent_label)
 
-    def list_games(self) -> List[str]:
+    def list_games(self) -> list[str]:
         """List all games with ratings."""
         return sorted(self._data.keys())
 
@@ -201,7 +201,7 @@ class EloLeaderboard:
     # Display
     # ------------------------------------------------------------------
 
-    def display(self, game: Optional[str] = None) -> str:
+    def display(self, game: str | None = None) -> str:
         """Format the leaderboard for display."""
         lines = ["Elo Leaderboard", "=" * 60]
 
@@ -253,7 +253,7 @@ class EloLeaderboard:
 
     def _save(self) -> None:
         self.log_dir.mkdir(parents=True, exist_ok=True)
-        raw: Dict[str, Any] = {}
+        raw: dict[str, Any] = {}
         for game, agents in self._data.items():
             raw[game] = {label: rating.to_dict() for label, rating in agents.items()}
         with open(self.file_path, "w") as f:

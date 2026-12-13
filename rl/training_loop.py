@@ -8,8 +8,9 @@ Orchestrates the full pipeline:
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 from engine.game import Game
 from rl.replay_buffer import ReplayBuffer
@@ -34,26 +35,27 @@ class TrainingLoop:
         self,
         game: Game,
         agent_factory: Callable,
-        train_fn: Callable[[ReplayBuffer], Dict[str, float]],
-        eval_fn: Optional[Callable[[], Dict[str, float]]] = None,
+        train_fn: Callable[[ReplayBuffer], dict[str, float]],
+        eval_fn: Callable[[], dict[str, float]] | None = None,
         iterations: int = 100,
         games_per_iteration: int = 50,
         buffer_capacity: int = 100_000,
-        checkpoint_dir: Optional[str] = None,
+        checkpoint_dir: str | None = None,
+        seed: int | None = None,
     ) -> None:
         self.game = game
         self.agent_factory = agent_factory
         self.train_fn = train_fn
         self.eval_fn = eval_fn
         self.iterations = iterations
-        self.buffer = ReplayBuffer(capacity=buffer_capacity)
+        self.buffer = ReplayBuffer(capacity=buffer_capacity, seed=seed)
         self.self_play = SelfPlayRunner(
-            game, agent_factory, self.buffer, games_per_iteration
+            game, agent_factory, self.buffer, games_per_iteration, seed=seed
         )
         self.checkpoint_dir = Path(checkpoint_dir) if checkpoint_dir else None
-        self.history: List[Dict[str, Any]] = []
+        self.history: list[dict[str, Any]] = []
 
-    def run(self, verbose: bool = True) -> List[Dict[str, Any]]:
+    def run(self, verbose: bool = True) -> list[dict[str, Any]]:
         """Execute the full training loop."""
         if self.checkpoint_dir:
             self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
@@ -63,12 +65,12 @@ class TrainingLoop:
             sp_stats = self.self_play.run_iteration()
 
             # Phase 2: Training
-            train_metrics: Dict[str, float] = {}
+            train_metrics: dict[str, float] = {}
             if self.buffer.is_ready:
                 train_metrics = self.train_fn(self.buffer)
 
             # Phase 3: Evaluation
-            eval_metrics: Dict[str, float] = {}
+            eval_metrics: dict[str, float] = {}
             if self.eval_fn and (i + 1) % 10 == 0:
                 eval_metrics = self.eval_fn()
 

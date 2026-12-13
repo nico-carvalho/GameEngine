@@ -16,20 +16,22 @@ import math
 import random
 from collections import deque
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 from games.four_in_a_row.game import FourInARowGame
 from games.four_in_a_row.state import FourInARowState
+from rl.dataset_split import position_key, require_disjoint, split_positions
+from rl.final_holdout import final_digest, final_examples
 from rl.four_in_a_row_data import (
     TrainingExample,
     encode_state_planes,
-    load_prepared_search_dataset,
     planes_from_observation_tensor,
     prepare_search_training_examples,
 )
 from rl.four_in_a_row_models import MODEL_TINY, build_four_in_a_row_model
+from rl.provenance import learning_schema, validate_learning_examples, validate_learning_schema
 from rl.search_data import SearchDataExample, read_search_data
 
 try:  # pragma: no cover - exercised through skip-aware tests when available.
@@ -93,6 +95,9 @@ def train_four_in_a_row(
 ) -> list[dict[str, Any]]:
     """Train the tiny CNN and return per-iteration metrics."""
     _require_torch()
+    resume_payload = _checkpoint_payload(Path(config.resume_from)) if config.resume_from else None
+    if config.seed is not None:
+        torch.manual_seed(config.seed)
     rng = random.Random(config.seed)
     game = FourInARowGame(seed=config.seed)
     model = build_four_in_a_row_model(MODEL_TINY, rows=6, cols=7)
@@ -100,15 +105,13 @@ def train_four_in_a_row(
     buffer: deque[TrainingExample] = deque(maxlen=config.replay_capacity)
     history: list[dict[str, Any]] = []
     run_dir = Path(config.checkpoint_dir) / "four_in_a_row"
-    run_dir.mkdir(parents=True, exist_ok=True)
     games_path = run_dir / "games.jsonl"
     start_iteration = 0
 
-    if config.resume_from:
-        loaded_history, start_iteration = _load_checkpoint(
-            Path(config.resume_from), model, optimizer
-        )
+    if resume_payload is not None:
+        loaded_history, start_iteration = _load_checkpoint(resume_payload, model, optimizer)
         history.extend(loaded_history)
+    run_dir.mkdir(parents=True, exist_ok=True)
     previous_total_games = (
         int(history[-1].get("total_games", start_iteration * config.games_per_iteration))
         if history
@@ -117,11 +120,7 @@ def train_four_in_a_row(
 
     for local_iteration in range(1, config.iterations + 1):
         iteration = start_iteration + local_iteration
-        source = (
-            "heuristic"
-            if local_iteration <= config.bootstrap_iterations
-            else "self_play"
-        )
+        source = "heuristic" if local_iteration <= config.bootstrap_iterations else "self_play"
         generated = _generate_games(
             game=game,
             model=model,
@@ -168,6 +167,21 @@ def train_four_in_a_row(
     return history
 
 
+def _selection_score(metrics: dict[str, float], metric: str) -> float:
+    if metric not in {
+        "val_policy_top1",
+        "val_policy_top3",
+        "val_loss",
+        "val_value_loss",
+        "val_value_mae",
+        "loss",
+    }:
+        raise ValueError(f"Unknown best_metric {metric}")
+    if metric not in metrics:
+        raise ValueError(f"Unavailable best_metric {metric}")
+    return metrics[metric] if metric.endswith(("top1", "top3")) else -metrics[metric]
+
+
 def train_four_in_a_row_from_search_data(
     config: FourInARowSearchTrainingConfig,
 ) -> list[dict[str, float]]:
@@ -180,15 +194,22 @@ def train_four_in_a_row_from_search_data(
     raw_examples = read_search_data(config.dataset_path)
     if not raw_examples:
         raise ValueError("Search dataset is empty")
+    schema_verified = validate_learning_examples(raw_examples, "four_in_a_row")
+    require_disjoint(raw_examples, final_examples())
     raw_train_examples, raw_validation_examples = _split_raw_search_examples(
         raw_examples,
         rng=rng,
         validation_fraction=(
-            0.0
-            if config.validation_dataset_path is not None
-            else config.validation_fraction
+            0.0 if config.validation_dataset_path is not None else config.validation_fraction
         ),
     )
+
+    validation_verified = schema_verified
+    if config.validation_dataset_path is not None:
+        raw_validation_examples = read_search_data(config.validation_dataset_path)
+        require_disjoint(raw_validation_examples, final_examples())
+        validation_verified = validate_learning_examples(raw_validation_examples, "four_in_a_row")
+        require_disjoint(raw_train_examples, raw_validation_examples)
 
     dataset = prepare_search_training_examples(
         raw_train_examples,
@@ -200,15 +221,7 @@ def train_four_in_a_row_from_search_data(
     if not examples:
         raise ValueError("Search dataset is empty")
     validation_examples: list[TrainingExample] = []
-    if config.validation_dataset_path is not None:
-        validation_dataset = load_prepared_search_dataset(
-            config.validation_dataset_path,
-            mirror_augment=config.mirror_augment,
-            tactical_oversample=0,
-            tactical_target_override=config.tactical_target_override,
-        )
-        validation_examples = validation_dataset.examples
-    elif raw_validation_examples:
+    if raw_validation_examples:
         validation_dataset = prepare_search_training_examples(
             raw_validation_examples,
             mirror_augment=config.mirror_augment,
@@ -227,6 +240,24 @@ def train_four_in_a_row_from_search_data(
         channels=config.channels,
         blocks=config.residual_blocks,
     )
+    model.training_position_keys = sorted({position_key(example) for example in raw_train_examples})
+    model.validation_position_keys = sorted(
+        {position_key(example) for example in raw_validation_examples}
+    )
+    model.validation_lineage_verified = validation_verified
+    model.training_lineage_verified = schema_verified
+    model.training_dataset_sha256 = hashlib.sha256(
+        Path(config.dataset_path).read_bytes()
+    ).hexdigest()
+    model.validation_dataset_sha256 = (
+        hashlib.sha256(Path(config.validation_dataset_path).read_bytes()).hexdigest()
+        if config.validation_dataset_path is not None
+        else None
+    )
+    model.value_supervision_verified = all(
+        ex.metadata.get("value_source") in {"terminal", "search_bootstrap"}
+        for ex in raw_train_examples
+    )
     optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
         optimizer,
@@ -243,9 +274,7 @@ def train_four_in_a_row_from_search_data(
         rng.shuffle(train_examples)
         metrics = _train_search_epoch(model, optimizer, train_examples, config, rng)
         validation_metrics = (
-            _evaluate_search_dataset(model, validation_examples)
-            if validation_examples
-            else {}
+            _evaluate_search_dataset(model, validation_examples) if validation_examples else {}
         )
         row = {
             "epoch": float(epoch),
@@ -253,10 +282,13 @@ def train_four_in_a_row_from_search_data(
             "tactical_examples": float(dataset.tactical_examples),
             **metrics,
             **validation_metrics,
-        "learning_rate": float(optimizer.param_groups[0]["lr"]),
+            "learning_rate": float(optimizer.param_groups[0]["lr"]),
         }
         history.append(row)
-        score = float(row.get(config.best_metric, -metrics["loss"]))
+        metric = config.best_metric
+        if not validation_examples and metric == "val_policy_top1":
+            metric = "loss"
+        score = _selection_score(row, metric)
         scheduler.step(score)
         if score > best_score:
             best_score = score
@@ -276,28 +308,17 @@ def train_four_in_a_row_from_search_data(
     return history
 
 
-def load_four_in_a_row_policy_fn(
-    checkpoint_path: str | Path | None = None,
-    *,
-    checkpoint_dir: str | Path = "checkpoints",
-    temperature: float = 0.0,
-) -> Any:
-    """Load a checkpoint and return an ``RLAgent`` tensor policy callable."""
-    _require_torch()
-    path = (
-        Path(checkpoint_path)
-        if checkpoint_path is not None
-        else latest_checkpoint_path(checkpoint_dir)
-    )
-    if not path.exists():
-        raise FileNotFoundError(
-            f"No 4-in-a-row RL checkpoint found at {path}. "
-            "Train one with: python -m cli.train_rl --game four_in_a_row"
-        )
+@dataclass(frozen=True)
+class InferenceSnapshot:
+    payload: dict[str, Any]
+    model: Any
+    sha256: str
 
-    payload = torch.load(path, map_location="cpu")
-    rows = int(payload.get("rows", 6))
-    cols = int(payload.get("cols", 7))
+
+def load_snapshot(path: Path) -> InferenceSnapshot:
+    _require_torch()
+    payload = _checkpoint_payload(path)
+    rows, cols = 6, 7
     model = build_four_in_a_row_model(
         str(payload.get("model_kind", MODEL_TINY)),
         rows=rows,
@@ -307,6 +328,25 @@ def load_four_in_a_row_policy_fn(
     )
     model.load_state_dict(payload["model_state"])
     model.eval()
+
+    return InferenceSnapshot(payload, model, payload["_sha256"])
+
+
+def load_four_in_a_row_policy_fn(
+    checkpoint_path: str | Path | None = None,
+    *,
+    checkpoint_dir: str | Path = "checkpoints",
+    _snapshot: InferenceSnapshot | None = None,
+    temperature: float = 0.0,
+) -> Any:
+    """Load a checkpoint and return an ``RLAgent`` tensor policy callable."""
+    snapshot = _snapshot or load_snapshot(
+        Path(checkpoint_path)
+        if checkpoint_path is not None
+        else latest_checkpoint_path(checkpoint_dir)
+    )
+    model = snapshot.model
+    rows, cols = 6, 7
 
     def _policy(observation_tensor: Sequence[float], legal_mask: Sequence[int]) -> int:
         planes = planes_from_observation_tensor(observation_tensor, rows, cols)
@@ -328,32 +368,16 @@ def load_four_in_a_row_policy_value_fn(
     checkpoint_path: str | Path | None = None,
     *,
     checkpoint_dir: str | Path = "checkpoints",
+    _snapshot: InferenceSnapshot | None = None,
 ) -> Any:
     """Load a checkpoint and return ``(policy_probs, value)`` inference."""
-    _require_torch()
-    path = (
+    snapshot = _snapshot or load_snapshot(
         Path(checkpoint_path)
         if checkpoint_path is not None
         else latest_checkpoint_path(checkpoint_dir)
     )
-    if not path.exists():
-        raise FileNotFoundError(
-            f"No 4-in-a-row RL checkpoint found at {path}. "
-            "Train one with: python -m cli.train_rl --game four_in_a_row"
-        )
-
-    payload = torch.load(path, map_location="cpu")
-    rows = int(payload.get("rows", 6))
-    cols = int(payload.get("cols", 7))
-    model = build_four_in_a_row_model(
-        str(payload.get("model_kind", MODEL_TINY)),
-        rows=rows,
-        cols=cols,
-        channels=int(payload.get("channels", 64)),
-        blocks=int(payload.get("residual_blocks", 4)),
-    )
-    model.load_state_dict(payload["model_state"])
-    model.eval()
+    model = snapshot.model
+    rows, cols = 6, 7
 
     def _infer(
         observation_tensor: Sequence[float],
@@ -375,6 +399,7 @@ def load_four_in_a_row_state_policy_fn(
     checkpoint_path: str | Path | None = None,
     *,
     checkpoint_dir: str | Path = "checkpoints",
+    _snapshot: InferenceSnapshot | None = None,
     policy_weight: float = 0.10,
 ) -> Any:
     """Load a checkpoint and return a game/state pure-neural selector.
@@ -386,32 +411,17 @@ def load_four_in_a_row_state_policy_fn(
     the acting player; a small root policy log-probability term breaks ties
     and preserves learned priors.
     """
-    _require_torch()
-    path = (
+    snapshot = _snapshot or load_snapshot(
         Path(checkpoint_path)
         if checkpoint_path is not None
         else latest_checkpoint_path(checkpoint_dir)
     )
-    if not path.exists():
-        raise FileNotFoundError(
-            f"No 4-in-a-row RL checkpoint found at {path}. "
-            "Train one with: python -m cli.train_rl --game four_in_a_row"
-        )
-
-    payload = torch.load(path, map_location="cpu")
-    rows = int(payload.get("rows", 6))
-    cols = int(payload.get("cols", 7))
-    model = build_four_in_a_row_model(
-        str(payload.get("model_kind", MODEL_TINY)),
-        rows=rows,
-        cols=cols,
-        channels=int(payload.get("channels", 64)),
-        blocks=int(payload.get("residual_blocks", 4)),
-    )
-    model.load_state_dict(payload["model_state"])
-    model.eval()
+    model = snapshot.model
+    rows, cols = 6, 7
 
     def _selector(game: FourInARowGame, state: FourInARowState) -> int | None:
+        if (state.rows, state.cols) != (rows, cols) or state.connect != 4:
+            raise ValueError("Checkpoint board shape or connect length does not match policy state")
         legal = game.legal_actions(state)
         if not legal:
             return None
@@ -483,9 +493,7 @@ def _generate_games(
             player_id = game.current_player(state)
             planes = encode_state_planes(state, player_id)
             if source == "heuristic":
-                policy = _heuristic_policy(
-                    game, state, player_id, policy_temperature, exploration
-                )
+                policy = _heuristic_policy(game, state, player_id, policy_temperature, exploration)
             else:
                 policy = _model_policy(model, state, player_id, policy_temperature, exploration)
             action = _sample_policy(policy, rng)
@@ -511,6 +519,7 @@ def _generate_games(
             }
         )
     return _GeneratedBatch(examples=examples, games=summaries)
+
 
 def _heuristic_policy(
     game: FourInARowGame,
@@ -563,7 +572,7 @@ def _softmax_legal(
     shift = max(legal_scores)
     weights = [math.exp((s - shift) / temp) for s in legal_scores]
     total = sum(weights)
-    for action, weight in zip(legal_actions, weights):
+    for action, weight in zip(legal_actions, weights, strict=False):
         policy[action] = weight / total
     eps = max(0.0, min(1.0, exploration))
     if eps > 0.0:
@@ -615,7 +624,10 @@ def _train_steps(
         policy_per_item = -(target_policy * F.log_softmax(logits, dim=1)).sum(dim=1)
         value_per_item = F.mse_loss(values, target_value, reduction="none")
         policy_loss = _weighted_mean(policy_per_item, weights)
-        value_loss = _weighted_mean(value_per_item, weights)
+        value_loss = _weighted_mean(
+            value_per_item,
+            weights * torch.tensor([ex.value_weight for ex in batch], dtype=torch.float32),
+        )
         loss = policy_loss + value_loss
 
         optimizer.zero_grad()
@@ -667,7 +679,10 @@ def _train_search_epoch(
         value_per_item = F.mse_loss(values, target_value, reduction="none")
         policy_loss = _weighted_mean(policy_per_item, weights)
         hard_policy_loss = _weighted_mean(hard_policy_per_item, weights)
-        value_loss = _weighted_mean(value_per_item, weights)
+        value_loss = _weighted_mean(
+            value_per_item,
+            weights * torch.tensor([ex.value_weight for ex in batch], dtype=torch.float32),
+        )
         loss = (
             policy_loss
             + config.hard_policy_loss_weight * hard_policy_loss
@@ -698,27 +713,7 @@ def _split_raw_search_examples(
     rng: random.Random,
     validation_fraction: float,
 ) -> tuple[list[SearchDataExample], list[SearchDataExample]]:
-    fraction = max(0.0, min(0.9, validation_fraction))
-    if fraction <= 0.0 or len(examples) < 2:
-        return examples, []
-    salt = str(rng.random())
-    threshold = int(fraction * (2**64 - 1))
-    train: list[SearchDataExample] = []
-    validation: list[SearchDataExample] = []
-    for example in examples:
-        digest = hashlib.sha1(
-            (salt + _raw_search_example_hash(example)).encode("utf-8")
-        ).hexdigest()
-        bucket = int(digest[:16], 16)
-        if bucket <= threshold:
-            validation.append(example)
-        else:
-            train.append(example)
-    if not validation:
-        validation.append(train.pop())
-    if not train:
-        train.append(validation.pop())
-    return train, validation
+    return split_positions(examples, fraction=validation_fraction, salt=str(rng.random()))
 
 
 def _evaluate_search_dataset(
@@ -744,23 +739,33 @@ def _evaluate_search_dataset(
             masked_logits = logits.masked_fill(~legal, -1e9)
             policy_loss = -(target_policy * F.log_softmax(masked_logits, dim=1)).sum(dim=1)
             value_loss = F.mse_loss(values, target_value, reduction="none")
-            losses.extend((policy_loss + value_loss).tolist())
-            value_losses.extend(value_loss.tolist())
+            supervised = torch.tensor([ex.value_weight > 0 for ex in batch])
+            losses.extend(policy_loss.tolist())
+            value_losses.extend(value_loss[supervised].tolist())
             target_actions = torch.argmax(target_policy, dim=1)
             predicted = torch.argmax(masked_logits, dim=1)
             top1 += int((predicted == target_actions).sum().item())
-            topk = torch.topk(masked_logits, k=min(3, masked_logits.shape[1]), dim=1).indices
+            # Stable descending order matches evaluation: lower action ID wins ties.
+            topk = torch.argsort(masked_logits, dim=1, descending=True, stable=True)[:, :3]
             top3 += int((topk == target_actions.unsqueeze(1)).any(dim=1).sum().item())
-            value_abs_errors.extend(torch.abs(values - target_value).tolist())
+            value_abs_errors.extend(torch.abs(values - target_value)[supervised].tolist())
     model.train()
     total = len(examples)
     return {
         "val_examples": float(total),
-        "val_loss": sum(losses) / total,
-        "val_value_loss": sum(value_losses) / total,
+        "val_loss": sum(losses) / total
+        + (sum(value_losses) / len(value_losses) if value_losses else 0.0),
+        "val_value_examples": float(len(value_losses)),
+        **(
+            {
+                "val_value_loss": sum(value_losses) / len(value_losses),
+                "val_value_mae": sum(value_abs_errors) / len(value_losses),
+            }
+            if value_losses
+            else {}
+        ),
         "val_policy_top1": top1 / total,
         "val_policy_top3": top3 / total,
-        "val_value_mae": sum(value_abs_errors) / total,
     }
 
 
@@ -818,16 +823,6 @@ def _weighted_mean(values: Any, weights: Any) -> Any:
     return (values * weights).sum() / total
 
 
-def _raw_search_example_hash(example: SearchDataExample) -> str:
-    payload = {
-        "game": example.game,
-        "player_id": example.player_id,
-        "observation": example.observation,
-        "legal_mask": example.legal_mask,
-    }
-    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
-
-
 def _append_game_summaries(
     path: Path,
     iteration: int,
@@ -851,8 +846,32 @@ def _save_checkpoint(
     filename: str | None = None,
 ) -> None:
     model_kind = MODEL_TINY if config is None else config.model_kind
+    train_keys = getattr(model, "training_position_keys", [])
+    validation_keys = getattr(model, "validation_position_keys", [])
     payload = {
+        "learning_schema": learning_schema("four_in_a_row"),
         "model_state": model.state_dict(),
+        "partition_schema": "model_inputs.v4",
+        "training_position_keys": train_keys,
+        "validation_position_keys": validation_keys,
+        "training_group_count": len(train_keys),
+        "validation_group_count": len(validation_keys),
+        "training_dataset_sha256": getattr(model, "training_dataset_sha256", None),
+        "validation_dataset_sha256": getattr(model, "validation_dataset_sha256", None),
+        "training_configuration": asdict(config) if config is not None else None,
+        "training_group_manifest": hashlib.sha256(json.dumps(train_keys).encode()).hexdigest(),
+        "validation_group_manifest": hashlib.sha256(
+            json.dumps(validation_keys).encode()
+        ).hexdigest(),
+        "evaluation_metrics_version": 3,
+        "actor_inputs_verified": bool(
+            getattr(model, "training_lineage_verified", False)
+            and getattr(model, "validation_lineage_verified", False)
+        ),
+        "final_holdout_manifest": final_digest(),
+        "validation_lineage_verified": bool(getattr(model, "validation_lineage_verified", False)),
+        "training_lineage_verified": bool(getattr(model, "training_lineage_verified", False)),
+        "value_supervision_verified": bool(getattr(model, "value_supervision_verified", False)),
         "optimizer_state": optimizer.state_dict(),
         "rows": 6,
         "cols": game.num_distinct_actions,
@@ -862,9 +881,7 @@ def _save_checkpoint(
         "model_kind": model_kind,
         "channels": 64 if config is None else config.channels,
         "residual_blocks": 4 if config is None else config.residual_blocks,
-        "hard_policy_loss_weight": (
-            0.0 if config is None else config.hard_policy_loss_weight
-        ),
+        "hard_policy_loss_weight": (0.0 if config is None else config.hard_policy_loss_weight),
     }
     if filename is None:
         torch.save(payload, run_dir / f"checkpoint_iter_{iteration:04d}.pt")
@@ -873,14 +890,27 @@ def _save_checkpoint(
         torch.save(payload, run_dir / filename)
 
 
+def _checkpoint_payload(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        raise FileNotFoundError(f"RL checkpoint not found: {path}")
+    import io
+
+    data = path.read_bytes()
+    payload = torch.load(io.BytesIO(data), map_location="cpu")
+    if not isinstance(payload, dict):
+        raise ValueError("RL checkpoint must contain a dictionary payload")
+    validate_learning_schema(payload.get("learning_schema", {}), "four_in_a_row", allow_legacy=True)
+    if (payload.get("rows", 6), payload.get("cols", 7), payload.get("connect", 4)) != (6, 7, 4):
+        raise ValueError("Unsupported checkpoint board shape/connect; expected 6x7 connect 4")
+    payload["_sha256"] = hashlib.sha256(data).hexdigest()
+    return payload
+
+
 def _load_checkpoint(
-    path: Path,
+    payload: dict[str, Any],
     model: Any,
     optimizer: Any,
 ) -> tuple[list[dict[str, Any]], int]:
-    if not path.exists():
-        raise FileNotFoundError(f"Cannot resume RL training; checkpoint not found: {path}")
-    payload = torch.load(path, map_location="cpu")
     model.load_state_dict(payload["model_state"])
     if "optimizer_state" in payload:
         optimizer.load_state_dict(payload["optimizer_state"])

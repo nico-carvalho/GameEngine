@@ -53,9 +53,7 @@ def evaluate_non_terminal(
     mobility = min(1.0, len(game.legal_actions(state)) / 24.0) if mobility_weight else 0.0
     empty_weight = w.get("empty_columns", 0.0)
     empty_columns = (
-        sum(1 for col in state.tableau if not col) / NUM_TABLEAU_COLUMNS
-        if empty_weight
-        else 0.0
+        sum(1 for col in state.tableau if not col) / NUM_TABLEAU_COLUMNS if empty_weight else 0.0
     )
     waste_weight = w.get("waste_access", 0.0)
     waste_access = 0.0
@@ -101,9 +99,7 @@ def evaluate_fast(
     hidden = 1.0 - (face_down_count / 21.0)
     empty_weight = w.get("empty_columns", 0.0)
     empty_columns = (
-        sum(1 for col in state.tableau if not col) / NUM_TABLEAU_COLUMNS
-        if empty_weight
-        else 0.0
+        sum(1 for col in state.tableau if not col) / NUM_TABLEAU_COLUMNS if empty_weight else 0.0
     )
     ordered_weight = w.get("ordered_tableau", 0.0)
     ordered = _ordered_tableau_ratio(state) if ordered_weight else 0.0

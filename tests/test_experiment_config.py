@@ -1,4 +1,4 @@
-"""Tests for :class:`experiments.config.ExperimentConfig` (REFACTOR.md §7)."""
+"""Tests for :class:`experiments.config.ExperimentConfig` (docs/archive/REFACTOR.md §7)."""
 
 from __future__ import annotations
 

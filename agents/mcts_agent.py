@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from agents.base import Agent, SearchStats
 from algorithms.constants import (
@@ -36,7 +37,7 @@ class MCTSAgent(Agent):
             and try to promote the matching subtree on the next move.
             Requires the game to implement :meth:`Game.state_key`.
             **Refused by default on imperfect-information games** (C4
-            in REFACTOR.md): reused subtrees can splice together trees
+            in docs/archive/REFACTOR.md): reused subtrees can splice together trees
             from different sampled worlds. Pass
             ``allow_imperfect_reuse=True`` to opt in with eyes open.
         allow_imperfect_reuse: Escape hatch for the C4 check. Only
@@ -108,12 +109,12 @@ class MCTSAgent(Agent):
         if not self.reuse_tree:
             return False
         return not (
-            GameType.IMPERFECT_INFORMATION in game.game_type
-            and not self.allow_imperfect_reuse
+            GameType.IMPERFECT_INFORMATION in game.game_type and not self.allow_imperfect_reuse
         )
 
     def select_action(self, game: Game, state: Any) -> Any:
         import time
+
         t0 = time.perf_counter()
         self.search.progressive_widening = (
             game.recommended_progressive_widening()
@@ -162,6 +163,7 @@ class MCTSAgent(Agent):
         indicator uses this to display progress.
         """
         import time
+
         elapsed = time.perf_counter() - t0
         action = result.chosen_action
         pv: list[Any] = [action] if action is not None else []

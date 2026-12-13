@@ -1,6 +1,6 @@
 """Tree node for MCTS with UCT.
 
-Extracted from ``algorithms/mcts/search.py`` (REFACTOR.md M-C) so that
+Extracted from ``algorithms/mcts/search.py`` (docs/archive/REFACTOR.md M-C) so that
 the tree data structure, the chance-outcome helpers, the rollout logic
 and the search orchestration each live in a single-responsibility
 module. ``MCTSNode`` is re-exported from ``algorithms.mcts.search`` for
@@ -11,7 +11,7 @@ either location keeps working.
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 class MCTSNode:
@@ -20,7 +20,7 @@ class MCTSNode:
     ``chance_probs`` maps each outcome action to its probability when
     this node is a chance node, and is an empty dict for decision / leaf
     nodes. Keeping it as a plain ``Dict[Any, float]`` (rather than
-    ``Optional[Dict[...]]``, see REFACTOR.md N5) removes a redundant
+    ``Optional[Dict[...]]``, see docs/archive/REFACTOR.md N5) removes a redundant
     discriminator — ``is_chance`` already tells us whether the dict is
     populated — and simplifies the weighted-sampling helper
     :func:`algorithms.mcts.chance.sample_chance_child` which no longer
@@ -34,29 +34,35 @@ class MCTSNode:
     """
 
     __slots__ = (
-        "parent", "action", "children", "visit_count",
-        "total_rewards", "untried_actions", "player_id",
-        "is_chance", "chance_probs",
+        "parent",
+        "action",
+        "children",
+        "visit_count",
+        "total_rewards",
+        "untried_actions",
+        "player_id",
+        "is_chance",
+        "chance_probs",
     )
 
     def __init__(
         self,
-        parent: Optional["MCTSNode"],
+        parent: MCTSNode | None,
         action: Any,
         player_id: int,
-        untried_actions: List[Any],
+        untried_actions: list[Any],
         is_chance: bool = False,
-        chance_probs: Optional[Dict[Any, float]] = None,
+        chance_probs: dict[Any, float] | None = None,
     ) -> None:
         self.parent = parent
         self.action = action
         self.player_id = player_id
-        self.children: List[MCTSNode] = []
+        self.children: list[MCTSNode] = []
         self.visit_count = 0
-        self.total_rewards: Dict[int, float] = {}
+        self.total_rewards: dict[int, float] = {}
         self.untried_actions = list(untried_actions)
         self.is_chance = is_chance
-        self.chance_probs: Dict[Any, float] = chance_probs or {}
+        self.chance_probs: dict[Any, float] = chance_probs or {}
 
     @property
     def is_fully_expanded(self) -> bool:
@@ -78,13 +84,11 @@ class MCTSNode:
         visit count. Callers (``_best_ucb_child``) never invoke this on
         the root because selection only descends from an already-visited
         parent. The assertion below is a contract check (C3 in
-        REFACTOR.md) that makes the invariant explicit.
+        docs/archive/REFACTOR.md) that makes the invariant explicit.
         """
         assert self.parent is not None, "ucb1 called on root MCTSNode (no parent visit count)"
         if self.visit_count == 0:
             return float("inf")
         exploit = self.average_reward(player_id)
-        explore = exploration * math.sqrt(
-            math.log(self.parent.visit_count) / self.visit_count
-        )
+        explore = exploration * math.sqrt(math.log(self.parent.visit_count) / self.visit_count)
         return exploit + explore

@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 
+from engine.game import Game
 from experiments.scoring_types import ScoringCase, ScoringSuite
+from games.four_in_a_row.game import FourInARowGame
+from games.four_in_a_row.openings import OpeningPosition
+from games.four_in_a_row.state import FourInARowState
 
 SCORING_SUITES: dict[str, ScoringSuite] = {
     "smoke": ScoringSuite(
@@ -98,7 +103,7 @@ def build_scoring_cases(game_key: str, suite: ScoringSuite) -> list[ScoringCase]
                     key=key,
                     opening=opening.key,
                     opening_moves=opening.moves,
-                    initial_state_factory=opening.build_state,
+                    initial_state_factory=partial(_build_opening_state, opening),
                 )
             )
     return cases
@@ -110,3 +115,9 @@ __all__ = [
     "get_scoring_suite",
     "override_suite",
 ]
+
+
+def _build_opening_state(opening: OpeningPosition, game: Game) -> FourInARowState:
+    if not isinstance(game, FourInARowGame):
+        raise TypeError("FourInARow opening requires FourInARowGame")
+    return opening.build_state(game)

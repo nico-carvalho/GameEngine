@@ -340,3 +340,20 @@ def test_score_agents_rejects_removed_rules_aliases() -> None:
             ["heuristic_rules", "alphabeta_rules", "mcts_rules"],
             include_diagnostics=False,
         )
+
+
+def test_scorecard_records_effective_budgets_both_sides():
+    card = score_agent_keys(
+        game_key="four_in_a_row",
+        candidate_key="alphabeta",
+        opponent_keys=["alphabeta"],
+        suite_name="smoke",
+        profile_name="tiny",
+        alphabeta_time_limit_sec=0.001,
+        seed=87,
+    )
+    settings = card.opponents[0].effective_configuration
+    assert settings["candidate"]["time_limit_sec"] == 0.001
+    assert settings["opponents"][0]["time_limit_sec"] == 0.001
+    assert card.metadata["provenance"]["source_sha256"]
+    assert card.metadata["integrity"]["requested_profile"]["alphabeta_time_limit_sec"] == 0.001
