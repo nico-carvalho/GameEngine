@@ -1,1 +1,1 @@
-"""Odin Game AI - Algorithm implementations."""
+"""Algorithm implementations."""

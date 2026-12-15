@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Package and command migration
+
+- The Python distribution is now `game-theory-ai-agent`. In an existing
+  environment, uninstall `odin-game-ai` before reinstalling the project with
+  your usual extras. Python module paths are unchanged.
+- Replace the `odin-` prefix with `gt-` in shell scripts, for example
+  `gt-play` and `gt-tournament`. The framework logger now uses `gt`.
+  The game key `odin` still selects the card game.
+
 ### Corrective verification
 
 - Isolate sampled private hands, score caches and physical search roots.

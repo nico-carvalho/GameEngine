@@ -1,4 +1,4 @@
-"""Odin Game AI - Agent implementations."""
+"""Agent implementations."""
 
 from agents.base import Agent, SearchStats
 from agents.belief_alphabeta_agent import BeliefAlphaBetaAgent

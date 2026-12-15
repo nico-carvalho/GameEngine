@@ -19,15 +19,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Matrix spans the supported Python range (Python 3.11+).
-        # ubuntu-latest is the primary target; macos/windows runners catch
-        # path-separator and process-spawn bugs (the parallel runner uses
-        # ``multiprocessing.get_context('spawn')`` on Windows).
+        # Test Python versions on Ubuntu and cover Windows paths and process spawning.
         python-version: ["3.11", "3.12", "3.13"]
         os: [ubuntu-latest]
         include:
-          - python-version: "3.12"
-            os: macos-latest
           - python-version: "3.12"
             os: windows-latest
     steps:

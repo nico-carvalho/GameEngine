@@ -2,7 +2,7 @@
 
 These nail down two invariants:
 
-1. ``get_logger`` returns a logger under the ``odin`` namespace so CLIs
+1. ``get_logger`` returns a logger under the ``gt`` namespace so CLIs
    can toggle the whole framework verbosity with one call.
 2. ``configure_logging`` is idempotent — back-to-back calls do not
    accumulate duplicate handlers (so test suites that invoke several
@@ -17,9 +17,9 @@ import logging
 from engine.logging import ROOT_NAMESPACE, configure_logging, get_logger
 
 
-def test_get_logger_namespaces_under_odin() -> None:
+def test_get_logger_namespaces_under_gt() -> None:
     lg = get_logger("engine.environment")
-    assert lg.name == "odin.engine.environment"
+    assert lg.name == "gt.engine.environment"
     lg_root = get_logger(ROOT_NAMESPACE)
     assert lg_root.name == ROOT_NAMESPACE
 

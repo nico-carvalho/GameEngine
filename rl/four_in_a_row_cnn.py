@@ -186,10 +186,7 @@ def train_four_in_a_row_from_search_data(
     config: FourInARowSearchTrainingConfig,
 ) -> list[dict[str, float]]:
     """Train the 4IR CNN from search-generated JSONL examples."""
-    _require_torch()
     rng = random.Random(config.seed)
-    if config.seed is not None:
-        torch.manual_seed(config.seed)
 
     raw_examples = read_search_data(config.dataset_path)
     if not raw_examples:
@@ -210,6 +207,10 @@ def train_four_in_a_row_from_search_data(
         require_disjoint(raw_validation_examples, final_examples())
         validation_verified = validate_learning_examples(raw_validation_examples, "four_in_a_row")
         require_disjoint(raw_train_examples, raw_validation_examples)
+
+    _require_torch()
+    if config.seed is not None:
+        torch.manual_seed(config.seed)
 
     dataset = prepare_search_training_examples(
         raw_train_examples,

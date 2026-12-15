@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "odin-game-ai"
+name = "game-theory-ai-agent"
 version = "0.1.0"
 description = "A generic board game AI framework for experimentation with search, RL, and LLM agents"
 readme = "README.md"
@@ -27,23 +27,23 @@ dev = [
     "ruff>=0.4.0",
     "hypothesis>=6.80",
 ]
-all = ["odin-game-ai[rl,llm,viz,web,dev]"]
+all = ["game-theory-ai-agent[rl,llm,viz,web,dev]"]
 
 [project.scripts]
-odin-play = "cli.play_game:main"
-odin-serve-ui = "cli.serve_ui:main"
-odin-tournament = "cli.run_tournament:main"
-odin-benchmark = "cli.benchmark_agents:main"
-odin-train = "cli.train_rl:main"
-odin-generate-search-data = "cli.generate_search_data:main"
-odin-train-search-policy = "cli.train_search_policy:main"
-odin-generate-4ir-tactics = "cli.generate_four_in_a_row_tactics:main"
-odin-prepare-rl-dataset = "cli.prepare_rl_dataset:main"
-odin-evaluate-rl = "cli.evaluate_rl:main"
-odin-score-rl-checkpoint = "cli.score_rl_checkpoint:main"
-odin-fair-benchmark-search = "cli.fair_benchmark_search:main"
-odin-profile-search-agents = "cli.profile_search_agents:main"
-odin-strategy = "cli.analyze_strategy:main"
+gt-play = "cli.play_game:main"
+gt-serve-ui = "cli.serve_ui:main"
+gt-tournament = "cli.run_tournament:main"
+gt-benchmark = "cli.benchmark_agents:main"
+gt-train = "cli.train_rl:main"
+gt-generate-search-data = "cli.generate_search_data:main"
+gt-train-search-policy = "cli.train_search_policy:main"
+gt-generate-4ir-tactics = "cli.generate_four_in_a_row_tactics:main"
+gt-prepare-rl-dataset = "cli.prepare_rl_dataset:main"
+gt-evaluate-rl = "cli.evaluate_rl:main"
+gt-score-rl-checkpoint = "cli.score_rl_checkpoint:main"
+gt-fair-benchmark-search = "cli.fair_benchmark_search:main"
+gt-profile-search-agents = "cli.profile_search_agents:main"
+gt-strategy = "cli.analyze_strategy:main"
 
 [tool.setuptools.packages.find]
 include = [

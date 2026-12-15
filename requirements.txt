@@ -1,4 +1,4 @@
-# Runtime dependencies for the Odin Game AI framework.
+# Runtime dependencies for game-theory-ai-agent.
 #
 # This file is a *flat export* of ``pyproject.toml`` ``[project].dependencies``
 # kept for environments that cannot consume PEP 621 metadata directly

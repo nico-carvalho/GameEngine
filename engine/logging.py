@@ -1,4 +1,4 @@
-"""Minimal logging shim for the Odin Game AI framework.
+"""Minimal logging shim for the game engine.
 
 Before this module, every subsystem that wanted to emit progress /
 diagnostic output reached for ``print(...)``. That's fine for a CLI
@@ -38,8 +38,8 @@ from typing import IO
 
 #: Framework root logger namespace. All :func:`get_logger` calls
 #: return descendants of this logger, so CLIs can set a single level
-#: for the whole framework with ``logging.getLogger("odin").setLevel(...)``.
-ROOT_NAMESPACE = "odin"
+#: for the whole framework with ``logging.getLogger("gt").setLevel(...)``.
+ROOT_NAMESPACE = "gt"
 
 _DEFAULT_FORMAT = "%(levelname)s %(name)s: %(message)s"
 _VERBOSE_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"

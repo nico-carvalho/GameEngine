@@ -1,5 +1,5 @@
 """
-Abstract agent interface for the Odin Game AI framework.
+Abstract agent interface for the game engine.
 
 All agents - human, random, heuristic, search-based, RL, and LLM -
 must implement this single-method interface.

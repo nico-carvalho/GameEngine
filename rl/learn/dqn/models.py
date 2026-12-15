@@ -18,7 +18,9 @@ def torch_available() -> bool:
 
 def require_torch() -> None:
     if torch is None:
-        raise RuntimeError("PyTorch is required for DQN experiments. Install odin-game-ai[rl].")
+        raise RuntimeError(
+            "PyTorch is required for DQN experiments. Install game-theory-ai-agent[rl]."
+        )
 
 
 if nn is not None:

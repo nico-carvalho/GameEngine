@@ -1,0 +1,3 @@
+# Match Ruff's LF setting for Python sources and fenced Python in Markdown.
+*.py text eol=lf
+*.md text=auto eol=lf

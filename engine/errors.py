@@ -1,4 +1,4 @@
-"""Typed exception hierarchy for the Odin Game AI framework.
+"""Typed exception hierarchy for the game engine.
 
 All framework-raised exceptions inherit from :class:`GameEngineError` so
 callers can catch *any* framework error with one ``except`` clause

@@ -1,1 +1,1 @@
-"""Odin Game AI - Command-line tools."""
+"""Command-line tools."""

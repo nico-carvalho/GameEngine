@@ -1,1 +1,1 @@
-"""Odin Game AI - Reinforcement learning module."""
+"""Reinforcement learning module."""

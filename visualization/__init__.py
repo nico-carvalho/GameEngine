@@ -1,1 +1,1 @@
-"""Odin Game AI - Visualization tools."""
+"""Visualization tools."""

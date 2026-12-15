@@ -1,1 +1,1 @@
-"""Odin Game AI - LLM agent module."""
+"""LLM agent module."""

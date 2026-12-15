@@ -1,4 +1,4 @@
-"""Odin Game AI - Core engine interfaces."""
+"""Core engine interfaces."""
 
 from engine.belief import BeliefModel, BeliefSample, UniformBeliefModel
 from engine.environment import Environment, MatchResult

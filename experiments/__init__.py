@@ -1,1 +1,1 @@
-"""Odin Game AI - Experimentation framework."""
+"""Experimentation framework."""
