@@ -17,6 +17,7 @@ from abc import ABC, abstractmethod
 from typing import Any
 
 from engine.game import Game
+from interface.render_types import RenderData
 
 
 class GameViewAdapter(ABC):
@@ -46,7 +47,7 @@ class GameViewAdapter(ABC):
         game: Game,
         state: Any,
         viewer_pid: int,
-    ) -> dict[str, Any]:
+    ) -> RenderData:
         """Return a JSON-serializable dict describing the visual state.
 
         Args:

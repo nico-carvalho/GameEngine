@@ -12,10 +12,10 @@ import argparse
 import sys
 
 from agents.base import Agent
-from agents.defaults import INTERACTIVE
-from agents.defaults import create_agent as make_framework_agent
+from agents.defaults import INTERACTIVE, AgentRequest
 from agents.determinization import wrap_if_imperfect
-from agents.human_agent import HumanAgent
+from agents.human_agent import HumanAgent, HumanCancelled
+from agents.profiles import play_worlds
 from cli.argparse_common import (
     add_agent_list_arg,
     add_game_arg,
@@ -34,7 +34,7 @@ def _create_seat_agent(name: str, game: Game, seed: int | None = None) -> Agent:
     """Create an agent for one CLI seat; ``human`` is handled outside defaults."""
     if name.lower() == "human":
         return HumanAgent()
-    return make_framework_agent(name, game=game, profile=INTERACTIVE, seed=seed)
+    return AgentRequest(name, "cli", INTERACTIVE)(seed, game=game)
 
 
 def main() -> None:
@@ -87,7 +87,7 @@ def main() -> None:
                 wrap_if_imperfect(
                     a,
                     game,
-                    num_worlds=INTERACTIVE.pimc_worlds,
+                    num_worlds=play_worlds(game),
                     seed=args.seed + i,
                 )
             )
@@ -106,7 +106,11 @@ def main() -> None:
 
     renderer = CLIRenderer(game)
     env = Environment(game, agents, verbose=has_human, render_fn=display, chance_seed=args.seed)
-    result = env.run()
+    try:
+        result = env.run()
+    except HumanCancelled as exc:
+        print(f"\n{exc}")
+        return
 
     print(f"Game key: {args.game}")
     renderer.render_result(result)

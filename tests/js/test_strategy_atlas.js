@@ -14,6 +14,9 @@ function setup() {
       <section id="comparison-panel" hidden><div id="comparison-summary"></div><div id="comparison-initiative"></div><div id="comparison-claims"></div></section></div>`;
     ctx.document.querySelector("#atlas-content").insertAdjacentHTML("beforeend",'<select id="match-filter"></select><div id="decision-explorer"></div>');
     delete globalThis.vegaEmbed;
+    loadScript("atlas_api.js");
+    loadScript("atlas_charts.js");
+    loadScript("atlas_exports.js");
     loadScript("analysis.js");
     return { ...ctx, atlas: new globalThis.StrategyAtlas(ctx.document) };
 }

@@ -4,64 +4,38 @@ from __future__ import annotations
 
 import random as _random
 from collections.abc import Callable
-from functools import lru_cache
 from typing import Any
 
 from algorithms.constants import ALPHABETA_DEPTH_BY_GAME, heuristic_to_reward
 from engine.game import Game, GameType
-from games.solitaire.cards import DECK_SIZE, SUITS, Card, full_deck
+from games.solitaire import encoding, information, observations, placement, rollout, rules, tactics
+from games.solitaire.cards import DECK_SIZE, SUITS
 from games.solitaire.evaluation import (
     evaluate,
     evaluate_fast,
     evaluate_non_terminal,
-    repeat_penalty_for_counts,
 )
 from games.solitaire.state import (
     DRAW_COUNT,
-    INITIAL_TABLEAU_HIDDEN_CARDS,
-    NUM_TABLEAU_COLUMNS,
-    POSITION_REPEAT_LOSS_THRESHOLD,
     SolitaireAction,
     SolitaireState,
     TableauCard,
     UndoToken,
-    _card_can_move_to_foundation,
 )
 from games.solitaire.strategy import (
-    _PRIORITY_UNLOCK_FOUNDATION,
-    DIRECT_FOUNDATION_ACTIONS,
-    SETUP_ACTIONS,
-    STOCK_FLOW_ACTIONS,
-    _foundation_action_reveals_hidden,
-    _is_safe_foundation_action,
     _tableau_move_creates_empty_column,
-    _tableau_move_exposes_foundation_candidate,
     _tableau_move_reveals_hidden,
-    adjusted_action_score,
-    solitaire_action_priority,
-    solitaire_dominance_actions,
-    solitaire_pruned_search_actions,
+    priority_key,
 )
-
-_DRAW_SLOT = 0
-_RESET_STOCK_SLOT = 1
-_WASTE_TO_FOUNDATION_BASE = 2
-_TABLEAU_TO_FOUNDATION_BASE = _WASTE_TO_FOUNDATION_BASE + len(SUITS)
-_WASTE_TO_TABLEAU_BASE = _TABLEAU_TO_FOUNDATION_BASE + NUM_TABLEAU_COLUMNS
-_FOUNDATION_TO_TABLEAU_BASE = _WASTE_TO_TABLEAU_BASE + NUM_TABLEAU_COLUMNS
-_FOUNDATION_TO_TABLEAU_SLOTS = len(SUITS) * NUM_TABLEAU_COLUMNS
-_TABLEAU_TO_TABLEAU_BASE = _FOUNDATION_TO_TABLEAU_BASE + _FOUNDATION_TO_TABLEAU_SLOTS
-_MAX_MOVE_COUNT = 13
-_TABLEAU_TO_TABLEAU_SLOTS = NUM_TABLEAU_COLUMNS * NUM_TABLEAU_COLUMNS * _MAX_MOVE_COUNT
-_NUM_ACTIONS = _TABLEAU_TO_TABLEAU_BASE + _TABLEAU_TO_TABLEAU_SLOTS
-_DIRECT_FOUNDATION_ACTIONS = DIRECT_FOUNDATION_ACTIONS
-_STOCK_FLOW_ACTIONS = STOCK_FLOW_ACTIONS
-_SETUP_ACTIONS = SETUP_ACTIONS
-_BLOCKED_TABLEAU_TARGET = object()
-_ACTION_INFO_DIRECT = 0
-_ACTION_INFO_REVEALS_HIDDEN = 1
-_ACTION_INFO_CREATES_EMPTY = 2
-_ActionScoreInfo = tuple[bool, bool, bool]
+from games.solitaire.strategy import (
+    solitaire_action_priority as solitaire_action_priority,
+)
+from games.solitaire.strategy import (
+    solitaire_dominance_actions as solitaire_dominance_actions,
+)
+from games.solitaire.strategy import (
+    solitaire_pruned_search_actions as solitaire_pruned_search_actions,
+)
 
 
 class SolitaireGame(Game[SolitaireState, SolitaireAction]):
@@ -125,7 +99,7 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
 
     @property
     def num_distinct_actions(self) -> int:
-        return _NUM_ACTIONS
+        return encoding._NUM_ACTIONS
 
     def initial_state(self) -> SolitaireState:
         return SolitaireState.new_game(seed=self._seed, rules_variant=self.rules_variant)
@@ -155,9 +129,7 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
     def default_rollout_policy(
         self,
     ) -> Callable[[Game, SolitaireState, _random.Random], SolitaireAction | None]:
-        from games.solitaire.rollout import heuristic_rollout_policy
-
-        return heuristic_rollout_policy
+        return rollout.heuristic_rollout_policy
 
     def apply_action(
         self,
@@ -342,224 +314,6 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
             return float(evaluator(self, state, player_id))
         return evaluate_non_terminal(self, state, player_id)
 
-    def heuristic_action_score(
-        self,
-        state: SolitaireState,
-        player_id: int,
-        action: SolitaireAction,
-        evaluator: Any | None,
-        action_context: Any,
-    ) -> float | None:
-        weights = None
-        if evaluator is not None:
-            game_key = getattr(evaluator, "_heuristic_game_key", None)
-            evaluator_weights = getattr(evaluator, "_heuristic_weights", None)
-            if game_key != "solitaire" or not isinstance(evaluator_weights, dict):
-                return None
-            weights = evaluator_weights
-        if not isinstance(action_context, dict):
-            return None
-        before_progress = action_context.get("before_progress")
-        action_info = action_context.get("action_info", {})
-        info = action_info.get(action)
-        if not isinstance(before_progress, set) or not isinstance(info, tuple) or len(info) != 3:
-            return None
-
-        undo = self._apply_action_without_recording(state, action)
-        try:
-            is_won = state.is_won
-            _, _, exact_after, public_after, repeat_loss = self._candidate_repeat_counts(
-                state, is_won=is_won
-            )
-            value_after_action = self._candidate_value_after_unrecorded_action(
-                state,
-                player_id,
-                weights=weights,
-                is_won=is_won,
-                exact_after=exact_after,
-                public_after=public_after,
-                repeat_loss=repeat_loss,
-            )
-            repeated = exact_after > 1 or public_after > 1
-            unlocked_progress: frozenset[tuple] = frozenset()
-            direct = info[_ACTION_INFO_DIRECT]
-            if (
-                not direct
-                and action.kind in _SETUP_ACTIONS
-                and not state.is_lost
-                and not repeat_loss
-            ):
-                after_progress = self._immediate_progress_signatures(state)
-                ignored = self._ignored_inverse_progress_signature(state, action)
-                if ignored is not None:
-                    after_progress.discard(ignored)
-                unlocked_progress = frozenset(after_progress - before_progress)
-            return self._score_action_heuristic(
-                value_after_action,
-                action,
-                repeated=repeated,
-                unlocked_progress=unlocked_progress,
-                info=info,
-            )
-        finally:
-            self.undo_action(state, undo)
-
-    def _candidate_repeat_counts(
-        self,
-        state: SolitaireState,
-        *,
-        is_won: bool,
-    ) -> tuple[int, int, int, int, bool]:
-        key, public_key = state.position_keys()
-        exact_before = state.seen_positions.get(key, 0)
-        public_before = state.seen_public_positions.get(public_key, 0)
-        should_record = not is_won and state.turn < self.max_game_length
-        if not should_record:
-            return exact_before, public_before, exact_before, public_before, False
-        exact_after = exact_before + 1
-        public_after = public_before + 1
-        repeat_loss = exact_after >= POSITION_REPEAT_LOSS_THRESHOLD and state.lost_reason is None
-        return exact_before, public_before, exact_after, public_after, repeat_loss
-
-    def _candidate_value_after_unrecorded_action(
-        self,
-        state: SolitaireState,
-        player_id: int,
-        *,
-        weights: dict[str, float] | None,
-        is_won: bool,
-        exact_after: int,
-        public_after: int,
-        repeat_loss: bool,
-    ) -> float:
-        if is_won:
-            return 1.0
-        if state.is_lost or repeat_loss or state.turn >= self.max_game_length:
-            return -1.0
-        if not self._has_legal_actions_no_terminal_check(state):
-            return -1.0
-        value = evaluate_non_terminal(
-            self,
-            state,
-            player_id,
-            weights=weights,
-            apply_repeat_penalty=False,
-        )
-        value -= repeat_penalty_for_counts(exact_after, public_after)
-        return max(-1.0, min(1.0, value))
-
-    def action_heuristic(
-        self,
-        state: SolitaireState,
-        player_id: int,
-        action: SolitaireAction,
-        value_after_action: float,
-    ) -> float:
-        before_progress = self._immediate_progress_signatures(state)
-        direct = self._is_direct_agent_progress(state, action)
-        repeated, unlocked_progress = self._agent_action_effects(
-            state,
-            action,
-            before_progress,
-            direct,
-        )
-        info = self._action_score_info(state, action, direct=direct)
-        return self._score_action_heuristic(
-            value_after_action,
-            action,
-            repeated=repeated,
-            unlocked_progress=unlocked_progress,
-            info=info,
-        )
-
-    def action_heuristic_context(
-        self,
-        state: SolitaireState,
-        player_id: int,
-        actions: list[SolitaireAction],
-    ) -> dict[str, Any] | None:
-        before_progress = self._immediate_progress_signatures(state)
-        return {
-            "before_progress": before_progress,
-            "action_info": {action: self._action_score_info(state, action) for action in actions},
-        }
-
-    def action_heuristic_from_context(
-        self,
-        state_after_action: SolitaireState,
-        player_id: int,
-        action: SolitaireAction,
-        value_after_action: float,
-        context: Any,
-    ) -> float | None:
-        if not isinstance(context, dict):
-            return None
-        before_progress = context.get("before_progress")
-        action_info = context.get("action_info", {})
-        info = action_info.get(action)
-        if not isinstance(before_progress, set) or not isinstance(info, tuple) or len(info) != 3:
-            return None
-        key, public_key = state_after_action.position_keys()
-        repeated = (
-            state_after_action.seen_positions.get(key, 0) > 1
-            or state_after_action.seen_public_positions.get(public_key, 0) > 1
-        )
-        unlocked_progress: frozenset[tuple] = frozenset()
-        direct = info[_ACTION_INFO_DIRECT]
-        if not direct and action.kind in _SETUP_ACTIONS and not state_after_action.is_lost:
-            after_progress = self._immediate_progress_signatures(state_after_action)
-            ignored = self._ignored_inverse_progress_signature(state_after_action, action)
-            if ignored is not None:
-                after_progress.discard(ignored)
-            unlocked_progress = frozenset(after_progress - before_progress)
-        return self._score_action_heuristic(
-            value_after_action,
-            action,
-            repeated=repeated,
-            unlocked_progress=unlocked_progress,
-            info=info,
-        )
-
-    def _score_action_heuristic(
-        self,
-        value_after_action: float,
-        action: SolitaireAction,
-        *,
-        repeated: bool,
-        unlocked_progress: frozenset[tuple],
-        info: _ActionScoreInfo,
-    ) -> float:
-        direct = info[_ACTION_INFO_DIRECT]
-        reveals_hidden = info[_ACTION_INFO_REVEALS_HIDDEN]
-        creates_empty = info[_ACTION_INFO_CREATES_EMPTY]
-        return adjusted_action_score(
-            value_after_action,
-            action_kind=action.kind,
-            moved_count=action.count,
-            direct=direct,
-            reveals_hidden=reveals_hidden,
-            creates_empty=creates_empty,
-            repeated=repeated,
-            unlocked_progress=bool(unlocked_progress),
-        )
-
-    def _action_score_info(
-        self,
-        state: SolitaireState,
-        action: SolitaireAction,
-        *,
-        direct: bool | None = None,
-    ) -> _ActionScoreInfo:
-        reveals_hidden = self._tableau_move_reveals_hidden(state, action)
-        creates_empty = self._tableau_move_creates_empty_column(state, action)
-        if direct is None:
-            direct = (
-                action.kind in _DIRECT_FOUNDATION_ACTIONS
-                or action.kind == "WASTE_TO_TABLEAU"
-                or reveals_hidden
-            )
-        return (direct, reveals_hidden, creates_empty)
-
     def search_leaf_rewards(self, state: SolitaireState) -> dict[int, float]:
         if state.is_won:
             return {0: 1.0}
@@ -567,80 +321,28 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
             return {0: 0.0}
         return {0: heuristic_to_reward(self.heuristic_fast(state, 0))}
 
-    def policy_priors(
-        self,
-        state: SolitaireState,
-        player_id: int,
-        actions: list[SolitaireAction],
-    ) -> dict[SolitaireAction, float]:
-        if not actions:
-            return {}
-        scores = {
-            action: float(solitaire_action_priority(state, action, game=self)) for action in actions
-        }
-        total = sum(scores.values())
-        if total <= 0.0:
-            p = 1.0 / len(actions)
-            return {action: p for action in actions}
-        return {action: score / total for action, score in scores.items()}
-
-    def heuristic_forced_action(
-        self,
-        state: SolitaireState,
-        player_id: int,
-        actions: list[SolitaireAction],
-    ) -> SolitaireAction | None:
-        """Propagate only heuristic moves that cannot reduce future mobility."""
-        del player_id
-        if len(actions) == 1:
-            return actions[0]
-        safe = [action for action in actions if _is_safe_foundation_action(state, action)]
-        if not safe:
-            return None
-        return max(
-            safe,
-            key=lambda action: (
-                _foundation_action_reveals_hidden(state, action),
-                solitaire_action_priority(state, action, game=self),
-            ),
-        )
-
     @staticmethod
     def heuristic_lookahead_key(state: SolitaireState) -> tuple:
         return state.canonical_public_position_key()
 
-    def heuristic_lookahead_actions(
-        self,
-        state: SolitaireState,
-        actions: list[SolitaireAction],
-    ) -> list[SolitaireAction]:
-        return solitaire_dominance_actions(state, actions, game=self)
-
-    def heuristic_should_lookahead(
-        self,
-        state: SolitaireState,
-        greedy_action: SolitaireAction,
-    ) -> bool:
-        """Refine unsafe foundation commitments and true immediate cycles."""
-        if greedy_action.kind in _DIRECT_FOUNDATION_ACTIONS and not _is_safe_foundation_action(
-            state, greedy_action
-        ):
-            return True
-        if greedy_action.kind != "TABLEAU_TO_TABLEAU":
-            return False
-        source = state.tableau[greedy_action.source_col]
-        target = state.tableau[greedy_action.target_col]
-        # Legal moves to an empty column start with a King. Moving the entire
-        # source pile merely exchanges two interchangeable tableau columns.
-        return len(source) == greedy_action.count and not target
-
-    def search_actions(
-        self,
-        state: SolitaireState,
-        player_id: int,
-        actions: list[SolitaireAction],
-    ) -> list[SolitaireAction]:
-        return solitaire_pruned_search_actions(state, player_id, actions, game=self)
+    # Bind implementation functions without extra calls on search paths.
+    heuristic_action_score = tactics.heuristic_action_score
+    _candidate_repeat_counts = tactics._candidate_repeat_counts
+    _candidate_value_after_unrecorded_action = tactics._candidate_value_after_unrecorded_action
+    action_heuristic = tactics.action_heuristic
+    action_heuristic_context = tactics.action_heuristic_context
+    action_heuristic_from_context = tactics.action_heuristic_from_context
+    _score_action_heuristic = tactics._score_action_heuristic
+    _action_score_info = tactics._action_score_info
+    policy_priors = tactics.policy_priors
+    heuristic_forced_action = tactics.heuristic_forced_action
+    heuristic_lookahead_actions = tactics.heuristic_lookahead_actions
+    heuristic_should_lookahead = tactics.heuristic_should_lookahead
+    search_actions = tactics.search_actions
+    _agent_action_effects = tactics._agent_action_effects
+    _is_direct_agent_progress = tactics._is_direct_agent_progress
+    _immediate_progress_signatures = tactics._immediate_progress_signatures
+    _ignored_inverse_progress_signature = tactics._ignored_inverse_progress_signature
 
     @staticmethod
     def move_ordering(
@@ -651,145 +353,22 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
         solitaire_game = game if isinstance(game, SolitaireGame) else None
         return sorted(
             actions,
-            key=lambda action: solitaire_action_priority(
-                state,
-                action,
-                game=solitaire_game,
-            ),
+            key=priority_key(state, solitaire_game),
             reverse=True,
         )
 
-    def action_to_int(self, state: SolitaireState, action: SolitaireAction) -> int:
-        if action.kind == "DRAW_STOCK":
-            return _DRAW_SLOT
-        if action.kind == "RESET_STOCK":
-            return _RESET_STOCK_SLOT
-        if action.kind == "WASTE_TO_FOUNDATION":
-            card = state.top_waste()
-            suit_idx = SUITS.index(card.suit) if card is not None else 0
-            return _WASTE_TO_FOUNDATION_BASE + suit_idx
-        if action.kind == "TABLEAU_TO_FOUNDATION":
-            return _TABLEAU_TO_FOUNDATION_BASE + action.source_col
-        if action.kind == "WASTE_TO_TABLEAU":
-            return _WASTE_TO_TABLEAU_BASE + action.target_col
-        if action.kind == "FOUNDATION_TO_TABLEAU":
-            return (
-                _FOUNDATION_TO_TABLEAU_BASE
-                + action.source_col * NUM_TABLEAU_COLUMNS
-                + action.target_col
-            )
-        if action.kind == "TABLEAU_TO_TABLEAU":
-            return (
-                _TABLEAU_TO_TABLEAU_BASE
-                + ((action.source_col * NUM_TABLEAU_COLUMNS + action.target_col) * _MAX_MOVE_COUNT)
-                + (action.count - 1)
-            )
-        raise ValueError(f"Cannot encode solitaire action: {action!r}")
-
-    def int_to_action(
-        self,
-        state: SolitaireState,
-        action_int: int,
-    ) -> SolitaireAction | None:
-        if not 0 <= action_int < self.num_distinct_actions:
-            return None
-        for action in self.legal_actions(state):
-            if self.action_to_int(state, action) == action_int:
-                return action
-        return None
-
-    def observation(self, state: SolitaireState, player_id: int) -> dict[str, Any]:
-        return {
-            "current_player": 0,
-            "turn": state.turn,
-            "stock_size": len(state.stock),
-            "stock_order_known": state.stock_order_known,
-            "stock": (
-                [card.to_payload() for card in state.stock] if state.stock_order_known else None
-            ),
-            "lost_reason": state.lost_reason,
-            "waste": [card.to_payload() for card in state.waste],
-            "foundations": {
-                suit: [card.to_payload() for card in state.foundations[suit]] for suit in SUITS
-            },
-            "tableau": [
-                [
-                    {
-                        "face_up": entry.face_up,
-                        "card": entry.card.to_payload() if entry.face_up else None,
-                    }
-                    for entry in col
-                ]
-                for col in state.tableau
-            ],
-        }
+    action_to_int = encoding.action_to_int
+    int_to_action = encoding.int_to_action
+    observation = observations.observation
+    observation_tensor = observations.observation_tensor
 
     def observation_string(self, state: SolitaireState, player_id: int) -> str:
         return self.render_state(state, reveal_hidden=False)
 
-    def observation_tensor(
-        self,
-        state: SolitaireState,
-        player_id: int,
-    ) -> list[float]:
-        t: list[float] = []
-        t.append(len(state.stock) / 24.0)
-        t.append(1.0 if state.stock_order_known else 0.0)
-        t.append(len(state.waste) / 24.0)
-        t.append(state.foundation_count / DECK_SIZE)
-        t.append(state.face_up_tableau_count / 28.0)
-        t.append(state.face_down_tableau_count / INITIAL_TABLEAU_HIDDEN_CARDS)
-        t.append(min(1.0, state.turn / max(1, self.max_game_length)))
-        public_repeats = state.seen_public_positions.get(
-            state.public_position_key(),
-            0,
-        )
-        t.append(min(1.0, public_repeats / 10.0))
-        t.append(1.0 if state.is_lost else 0.0)
-        for slot in range(24):
-            card_id = state.waste[slot].id if slot < len(state.waste) else None
-            _append_card_one_hot(t, card_id)
-        for slot in range(24):
-            card_id = (
-                state.stock[slot].id
-                if state.stock_order_known and slot < len(state.stock)
-                else None
-            )
-            _append_card_one_hot(t, card_id)
-        for suit in SUITS:
-            t.append(len(state.foundations[suit]) / 13.0)
-        for col in state.tableau:
-            for row in range(DECK_SIZE):
-                entry = col[row] if row < len(col) else None
-                if entry is None:
-                    t.extend((1.0, 0.0, 0.0))
-                    _append_card_one_hot(t, None)
-                elif not entry.face_up:
-                    t.extend((0.0, 1.0, 0.0))
-                    _append_card_one_hot(t, None)
-                else:
-                    t.extend((0.0, 0.0, 1.0))
-                    _append_card_one_hot(t, entry.card.id)
-        return t
-
-    def information_state_key(
-        self,
-        state: SolitaireState,
-        player_id: int,
-    ) -> Any:
-        return (
-            tuple(card.id for card in state.stock) if state.stock_order_known else len(state.stock),
-            state.stock_order_known,
-            self.rules_variant,
-            tuple(card.id for card in state.waste),
-            tuple((suit, tuple(card.id for card in state.foundations[suit])) for suit in SUITS),
-            tuple(
-                tuple((entry.card.id if entry.face_up else None, entry.face_up) for entry in col)
-                for col in state.tableau
-            ),
-            state.turn,
-            frozenset(state.seen_public_positions.items()),
-        )
+    information_state_key = information.information_state_key
+    determinization_is_unique = information.determinization_is_unique
+    sample_determinization = information.sample_determinization
+    redact = information.redact
 
     def state_key(self, state: SolitaireState) -> Any:
         """Exact key for local search caches.
@@ -800,70 +379,6 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
         """
 
         return self.rules_variant, state.exact_state_key()
-
-    def determinization_is_unique(self, state: SolitaireState, player_id: int) -> bool:
-        return (
-            state.face_down_tableau_count + (0 if state.stock_order_known else len(state.stock))
-            <= 1
-        )
-
-    def sample_determinization(
-        self,
-        state: SolitaireState,
-        player_id: int,
-        rng: _random.Random | None = None,
-    ) -> SolitaireState:
-        rng = rng or _random.Random()
-        world = state.copy()
-        known_ids = set()
-        for card in world.waste:
-            known_ids.add(card.id)
-        for pile in world.foundations.values():
-            for card in pile:
-                known_ids.add(card.id)
-        for col in world.tableau:
-            for entry in col:
-                if entry.face_up:
-                    known_ids.add(entry.card.id)
-        if world.stock_order_known:
-            for card in world.stock:
-                known_ids.add(card.id)
-
-        hidden_slots: list[tuple[str, int]] = []
-        for col_idx, col in enumerate(world.tableau):
-            for row_idx, entry in enumerate(col):
-                if not entry.face_up:
-                    hidden_slots.append(("tableau", col_idx * 100 + row_idx))
-        stock_size = 0 if world.stock_order_known else len(world.stock)
-
-        hidden_cards = [card for card in full_deck() if card.id not in known_ids]
-        if len(hidden_cards) != len(hidden_slots) + stock_size:
-            raise RuntimeError("Solitaire determinization hidden-card invariant failed")
-        rng.shuffle(hidden_cards)
-
-        cursor = 0
-        for _, packed_idx in hidden_slots:
-            col_idx = packed_idx // 100
-            row_idx = packed_idx % 100
-            world.tableau[col_idx][row_idx] = TableauCard(hidden_cards[cursor], False)
-            cursor += 1
-        if not world.stock_order_known:
-            world.stock = hidden_cards[cursor:]
-        world.restore_sampled_repetition_history()
-        return world
-
-    def redact(self, state: SolitaireState, player_id: int) -> SolitaireState:
-        redacted = state.copy()
-        placeholder = Card("clubs", 1)
-        for col in redacted.tableau:
-            for row_idx, entry in enumerate(col):
-                if not entry.face_up:
-                    col[row_idx] = TableauCard(placeholder, False)
-        if not redacted.stock_order_known:
-            redacted.stock = [placeholder for _ in redacted.stock]
-        redacted.seen_positions = {}
-        redacted.seen_public_positions = {}
-        return redacted
 
     def render_state(self, state: SolitaireState, reveal_hidden: bool = True) -> str:
         top_waste = state.top_waste()
@@ -932,318 +447,18 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
     def serialize_state(self, state: SolitaireState) -> str:
         return self.render_state(state, reveal_hidden=False)
 
-    def _legal_actions_no_terminal_check(
-        self,
-        state: SolitaireState,
-    ) -> list[SolitaireAction]:
-        actions: list[SolitaireAction] = []
-        tableau_targets, empty_targets, target_index = self._tableau_target_context(state)
-        sequence_starts = [self._valid_tableau_sequence_starts(col) for col in state.tableau]
-        if state.stock:
-            actions.append(SolitaireAction("DRAW_STOCK"))
-        elif state.waste:
-            actions.append(SolitaireAction("RESET_STOCK"))
-
-        waste = state.top_waste()
-        if waste is not None:
-            if self._can_move_to_foundation(state, waste):
-                actions.append(SolitaireAction("WASTE_TO_FOUNDATION"))
-            for target_col in _tableau_targets_for_card(
-                waste, empty_targets, target_index, state.rules_variant
-            ):
-                if target_col >= 0:
-                    actions.append(
-                        SolitaireAction(
-                            "WASTE_TO_TABLEAU",
-                            target_col=target_col,
-                        )
-                    )
-
-        for suit_idx, suit in enumerate(SUITS):
-            if not state.foundations[suit]:
-                continue
-            card = state.foundations[suit][-1]
-            for target_col in _tableau_targets_for_card(
-                card, empty_targets, target_index, state.rules_variant
-            ):
-                actions.append(
-                    SolitaireAction(
-                        "FOUNDATION_TO_TABLEAU",
-                        source_col=suit_idx,
-                        target_col=target_col,
-                    )
-                )
-
-        for source_col in range(NUM_TABLEAU_COLUMNS):
-            col = state.tableau[source_col]
-            if not col:
-                continue
-            top = col[-1]
-            if top.face_up and self._can_move_to_foundation(state, top.card):
-                actions.append(
-                    SolitaireAction(
-                        "TABLEAU_TO_FOUNDATION",
-                        source_col=source_col,
-                    )
-                )
-
-            for start_idx in sequence_starts[source_col]:
-                count = len(col) - start_idx
-                moving_card = col[start_idx].card
-                for target_col in _tableau_targets_for_card(
-                    moving_card, empty_targets, target_index, state.rules_variant
-                ):
-                    if target_col == source_col:
-                        continue
-                    actions.append(
-                        SolitaireAction(
-                            "TABLEAU_TO_TABLEAU",
-                            source_col=source_col,
-                            target_col=target_col,
-                            count=count,
-                        )
-                    )
-        return actions
-
-    def _has_legal_actions_no_terminal_check(self, state: SolitaireState) -> bool:
-        if state.stock or state.waste:
-            return True
-
-        tableau_targets, empty_targets, target_index = self._tableau_target_context(state)
-        for pile in state.foundations.values():
-            if pile and _tableau_targets_for_card(
-                pile[-1], empty_targets, target_index, state.rules_variant
-            ):
-                return True
-
-        for source_col, col in enumerate(state.tableau):
-            if not col:
-                continue
-            top = col[-1]
-            if top.face_up and self._can_move_to_foundation(state, top.card):
-                return True
-            for start_idx in self._valid_tableau_sequence_starts(col):
-                moving_card = col[start_idx].card
-                for target_col in _tableau_targets_for_card(
-                    moving_card, empty_targets, target_index, state.rules_variant
-                ):
-                    if target_col != source_col:
-                        return True
-        return False
-
-    def _is_legal_action(
-        self,
-        state: SolitaireState,
-        action: SolitaireAction,
-    ) -> bool:
-        self._require_variant(state)
-        if state.is_won or state.is_lost or state.turn >= self.max_game_length:
-            return False
-        if action.kind == "DRAW_STOCK":
-            return bool(state.stock)
-        if action.kind == "RESET_STOCK":
-            return not state.stock and bool(state.waste)
-        if action.kind == "WASTE_TO_FOUNDATION":
-            waste = state.top_waste()
-            return waste is not None and self._can_move_to_foundation(state, waste)
-        if action.kind == "WASTE_TO_TABLEAU":
-            waste = state.top_waste()
-            return (
-                waste is not None
-                and 0 <= action.target_col < NUM_TABLEAU_COLUMNS
-                and self._can_place_on_tableau(state, waste, action.target_col)
-            )
-        if action.kind == "TABLEAU_TO_FOUNDATION":
-            if not 0 <= action.source_col < NUM_TABLEAU_COLUMNS:
-                return False
-            source = state.tableau[action.source_col]
-            if not source or not source[-1].face_up:
-                return False
-            return self._can_move_to_foundation(state, source[-1].card)
-        if action.kind == "FOUNDATION_TO_TABLEAU":
-            if not 0 <= action.source_col < len(SUITS):
-                return False
-            if not 0 <= action.target_col < NUM_TABLEAU_COLUMNS:
-                return False
-            pile = state.foundations[SUITS[action.source_col]]
-            return bool(pile) and self._can_place_on_tableau(
-                state,
-                pile[-1],
-                action.target_col,
-            )
-        if action.kind == "TABLEAU_TO_TABLEAU":
-            if not 0 <= action.source_col < NUM_TABLEAU_COLUMNS:
-                return False
-            if not 0 <= action.target_col < NUM_TABLEAU_COLUMNS:
-                return False
-            if action.source_col == action.target_col or action.count <= 0:
-                return False
-            source = state.tableau[action.source_col]
-            if action.count > len(source):
-                return False
-            start_idx = len(source) - action.count
-            if start_idx not in self._valid_tableau_sequence_starts(source):
-                return False
-            return self._can_place_on_tableau(
-                state,
-                source[start_idx].card,
-                action.target_col,
-            )
-        return False
-
-    def _can_move_to_foundation(self, state: SolitaireState, card: Card) -> bool:
-        return _card_can_move_to_foundation(state, card)
-
-    def _can_place_on_tableau(
-        self,
-        state: SolitaireState,
-        card: Card,
-        target_col: int,
-    ) -> bool:
-        target = state.tableau[target_col]
-        if not target:
-            return self._can_place_on_tableau_target(card, None, self.rules_variant)
-        top = target[-1]
-        if not top.face_up:
-            return False
-        return self._can_place_on_tableau_target(card, top.card, self.rules_variant)
-
-    @staticmethod
-    def _tableau_targets(state: SolitaireState) -> list[Card | object | None]:
-        targets: list[Card | object | None] = []
-        for col in state.tableau:
-            if not col:
-                targets.append(None)
-                continue
-            top = col[-1]
-            targets.append(top.card if top.face_up else _BLOCKED_TABLEAU_TARGET)
-        return targets
-
-    @staticmethod
-    def _tableau_target_context(
-        state: SolitaireState,
-    ) -> tuple[list[Card | object | None], list[int], dict[tuple[int, str], list[int]]]:
-        targets = SolitaireGame._tableau_targets(state)
-        empty_targets: list[int] = []
-        target_index: dict[tuple[int, str], list[int]] = {}
-        for target_col, target in enumerate(targets):
-            if target is None:
-                empty_targets.append(target_col)
-            elif target is not _BLOCKED_TABLEAU_TARGET:
-                assert isinstance(target, Card)
-                required_rank = target.rank - 1
-                if required_rank >= 1:
-                    key = (required_rank, _opposite_color(target.color))
-                    target_index.setdefault(key, []).append(target_col)
-        return targets, empty_targets, target_index
-
-    @staticmethod
-    def _can_place_on_tableau_target(
-        card: Card,
-        target: Card | object | None,
-        rules_variant: str = "classic_klondike",
-    ) -> bool:
-        if target is None:
-            return _can_open_empty_column(card, rules_variant)
-        if target is _BLOCKED_TABLEAU_TARGET:
-            return False
-        assert isinstance(target, Card)
-        return target.rank == card.rank + 1 and target.color != card.color
-
-    def _agent_action_effects(
-        self,
-        state: SolitaireState,
-        action: SolitaireAction,
-        before_progress: set[tuple],
-        direct: bool,
-    ) -> tuple[bool, frozenset[tuple]]:
-        undo = self._apply_action_without_recording(state, action)
-        try:
-            key, public_key = state.position_keys()
-            count = state.seen_positions.get(key, 0)
-            public_count = state.seen_public_positions.get(public_key, 0)
-            repeated = count > 0 or public_count > 0
-            unlocked_progress: frozenset[tuple] = frozenset()
-            if not direct and action.kind in _SETUP_ACTIONS and not state.is_lost:
-                after_progress = self._immediate_progress_signatures(state)
-                ignored = self._ignored_inverse_progress_signature(state, action)
-                if ignored is not None:
-                    after_progress.discard(ignored)
-                unlocked_progress = frozenset(after_progress - before_progress)
-            return repeated, unlocked_progress
-        finally:
-            self.undo_action(state, undo)
-
-    def _is_direct_agent_progress(
-        self,
-        state: SolitaireState,
-        action: SolitaireAction,
-    ) -> bool:
-        return (
-            action.kind in _DIRECT_FOUNDATION_ACTIONS
-            or action.kind == "WASTE_TO_TABLEAU"
-            or self._tableau_move_reveals_hidden(state, action)
-        )
-
-    def _immediate_progress_signatures(self, state: SolitaireState) -> set[tuple]:
-        if state.is_won or state.is_lost:
-            return set()
-        if state._progress_signatures_cache is not None:
-            return set(state._progress_signatures_cache)
-
-        signatures: set[tuple] = set()
-        _, empty_targets, target_index = self._tableau_target_context(state)
-        waste = state.top_waste()
-        if waste is not None and self._can_move_to_foundation(state, waste):
-            signatures.add(("foundation", "waste", waste.id))
-
-        for source_col, col in enumerate(state.tableau):
-            if not col:
-                continue
-            top = col[-1]
-            if top.face_up and self._can_move_to_foundation(state, top.card):
-                signatures.add(("foundation", "tableau", source_col, top.card.id))
-
-            for start_idx in self._valid_tableau_sequence_starts(col):
-                if start_idx == 0 or col[start_idx - 1].face_up:
-                    continue
-                moving_card = col[start_idx].card
-                count = len(col) - start_idx
-                for target_col in _tableau_targets_for_card(
-                    moving_card, empty_targets, target_index, state.rules_variant
-                ):
-                    if target_col == source_col:
-                        continue
-                    signatures.add(
-                        (
-                            "reveal",
-                            source_col,
-                            target_col,
-                            moving_card.id,
-                            count,
-                        )
-                    )
-        state._progress_signatures_cache = frozenset(signatures)
-        return signatures
-
-    def _ignored_inverse_progress_signature(
-        self,
-        state: SolitaireState,
-        action: SolitaireAction,
-    ) -> tuple | None:
-        if action.kind != "FOUNDATION_TO_TABLEAU":
-            return None
-        if not state.tableau[action.target_col]:
-            return None
-        moved_card = state.tableau[action.target_col][-1].card
-        return ("foundation", "tableau", action.target_col, moved_card.id)
-
+    _legal_actions_no_terminal_check = rules._legal_actions_no_terminal_check
+    _has_legal_actions_no_terminal_check = rules._has_legal_actions_no_terminal_check
+    _is_legal_action = rules._is_legal_action
+    _can_move_to_foundation = rules._can_move_to_foundation
+    _can_place_on_tableau = rules._can_place_on_tableau
     _tableau_move_reveals_hidden = staticmethod(_tableau_move_reveals_hidden)
     _tableau_move_creates_empty_column = staticmethod(_tableau_move_creates_empty_column)
 
-    @staticmethod
-    def _valid_tableau_sequence_starts(col: list[TableauCard]) -> list[int]:
-        return list(_valid_tableau_sequence_starts_cached(_tableau_sequence_key(col)))
+    _tableau_targets = staticmethod(placement._tableau_targets)
+    _tableau_target_context = staticmethod(placement._tableau_target_context)
+    _can_place_on_tableau_target = staticmethod(placement._can_place_on_tableau_target)
+    _valid_tableau_sequence_starts = staticmethod(placement._valid_tableau_sequence_starts)
 
     @staticmethod
     def _flip_exposed_top(state: SolitaireState, col_idx: int) -> None:
@@ -1255,210 +470,5 @@ class SolitaireGame(Game[SolitaireState, SolitaireAction]):
 
 
 def solitaire_rollout_priority_actions(state: SolitaireState) -> list[SolitaireAction]:
-    """Return the highest-priority legal actions without building every move.
-
-    This is the rollout analogue of Kingdomino's "best placement" shortcut:
-    MCTS rollouts only need one high-priority legal move, while full root/tree
-    search still receives the complete legal action set through
-    ``legal_actions``.
-    """
-
-    best_score = -1
-    candidates: list[SolitaireAction] = []
-    scoring_game: SolitaireGame | None = None
-
-    def score_action(action: SolitaireAction) -> int:
-        nonlocal scoring_game
-        if action.kind in {"WASTE_TO_TABLEAU", "FOUNDATION_TO_TABLEAU"}:
-            if scoring_game is None:
-                scoring_game = SolitaireGame(rules_variant=state.rules_variant)
-            return solitaire_action_priority(state, action, game=scoring_game)
-        return solitaire_action_priority(state, action)
-
-    def add(action: SolitaireAction) -> None:
-        nonlocal best_score, candidates
-        score = score_action(action)
-        if score > best_score:
-            best_score = score
-            candidates = [action]
-        elif score == best_score:
-            candidates.append(action)
-
-    waste = state.top_waste()
-    if waste is not None and _card_can_move_to_foundation(state, waste):
-        add(SolitaireAction("WASTE_TO_FOUNDATION"))
-
-    for source_col, col in enumerate(state.tableau):
-        if not col:
-            continue
-        top = col[-1]
-        if top.face_up and _card_can_move_to_foundation(state, top.card):
-            add(SolitaireAction("TABLEAU_TO_FOUNDATION", source_col=source_col))
-
-    tableau_targets, empty_targets, target_index = SolitaireGame._tableau_target_context(state)
-    sequence_starts = [SolitaireGame._valid_tableau_sequence_starts(col) for col in state.tableau]
-
-    for source_col, col in enumerate(state.tableau):
-        for start_idx in sequence_starts[source_col]:
-            if start_idx == 0 or col[start_idx - 1].face_up:
-                continue
-            count = len(col) - start_idx
-            moving_card = col[start_idx].card
-            for target_col in _tableau_targets_for_card(
-                moving_card, empty_targets, target_index, state.rules_variant
-            ):
-                if target_col == source_col:
-                    continue
-                add(
-                    SolitaireAction(
-                        "TABLEAU_TO_TABLEAU",
-                        source_col=source_col,
-                        target_col=target_col,
-                        count=count,
-                    )
-                )
-    if best_score >= 6001:
-        return candidates
-
-    if waste is not None:
-        for target_col in _tableau_targets_for_card(
-            waste, empty_targets, target_index, state.rules_variant
-        ):
-            add(SolitaireAction("WASTE_TO_TABLEAU", target_col=target_col))
-
-    for source_col, col in enumerate(state.tableau):
-        for start_idx in sequence_starts[source_col]:
-            count = len(col) - start_idx
-            action_base = {
-                "source_col": source_col,
-                "count": count,
-            }
-            moving_card = col[start_idx].card
-            for target_col in _tableau_targets_for_card(
-                moving_card, empty_targets, target_index, state.rules_variant
-            ):
-                if target_col == source_col:
-                    continue
-                action = SolitaireAction(
-                    "TABLEAU_TO_TABLEAU",
-                    target_col=target_col,
-                    **action_base,
-                )
-                if _tableau_move_exposes_foundation_candidate(state, action):
-                    add(action)
-    if best_score > _PRIORITY_UNLOCK_FOUNDATION:
-        return candidates
-
-    for source_col, col in enumerate(state.tableau):
-        for start_idx in sequence_starts[source_col]:
-            count = len(col) - start_idx
-            moving_card = col[start_idx].card
-            for target_col in _tableau_targets_for_card(
-                moving_card, empty_targets, target_index, state.rules_variant
-            ):
-                if target_col == source_col:
-                    continue
-                action = SolitaireAction(
-                    "TABLEAU_TO_TABLEAU",
-                    source_col=source_col,
-                    target_col=target_col,
-                    count=count,
-                )
-                if SolitaireGame._tableau_move_creates_empty_column(state, action):
-                    add(action)
-
-    if state.stock:
-        add(SolitaireAction("DRAW_STOCK"))
-    elif state.waste:
-        add(SolitaireAction("RESET_STOCK"))
-    if candidates:
-        return candidates
-
-    for source_col, col in enumerate(state.tableau):
-        for start_idx in sequence_starts[source_col]:
-            count = len(col) - start_idx
-            moving_card = col[start_idx].card
-            for target_col in _tableau_targets_for_card(
-                moving_card, empty_targets, target_index, state.rules_variant
-            ):
-                if target_col == source_col:
-                    continue
-                add(
-                    SolitaireAction(
-                        "TABLEAU_TO_TABLEAU",
-                        source_col=source_col,
-                        target_col=target_col,
-                        count=count,
-                    )
-                )
-    if candidates:
-        return candidates
-
-    for suit_idx, suit in enumerate(SUITS):
-        if not state.foundations[suit]:
-            continue
-        card = state.foundations[suit][-1]
-        for target_col in _tableau_targets_for_card(
-            card, empty_targets, target_index, state.rules_variant
-        ):
-            add(
-                SolitaireAction(
-                    "FOUNDATION_TO_TABLEAU",
-                    source_col=suit_idx,
-                    target_col=target_col,
-                )
-            )
-    return candidates
-
-
-def _tableau_targets_for_card(
-    card: Card,
-    empty_targets: list[int],
-    target_index: dict[tuple[int, str], list[int]],
-    rules_variant: str = "classic_klondike",
-) -> list[int]:
-    indexed = target_index.get((card.rank, card.color), [])
-    if not _can_open_empty_column(card, rules_variant):
-        return list(indexed)
-    if not empty_targets:
-        return list(indexed)
-    if not indexed:
-        return list(empty_targets)
-    return [*empty_targets, *indexed]
-
-
-def _can_open_empty_column(card: Card, rules_variant: str) -> bool:
-    return rules_variant == "legacy_any_rank" or card.rank == 13
-
-
-def _opposite_color(color: str) -> str:
-    return "red" if color == "black" else "black"
-
-
-def _tableau_sequence_key(col: list[TableauCard]) -> tuple[tuple[int, str, bool], ...]:
-    return tuple((entry.card.rank, entry.card.color, entry.face_up) for entry in col)
-
-
-@lru_cache(maxsize=8192)
-def _valid_tableau_sequence_starts_cached(
-    col_key: tuple[tuple[int, str, bool], ...],
-) -> tuple[int, ...]:
-    starts: list[int] = []
-    for idx in range(len(col_key) - 1, -1, -1):
-        rank, color, face_up = col_key[idx]
-        if not face_up:
-            break
-        if idx < len(col_key) - 1:
-            lower_rank, lower_color, _ = col_key[idx + 1]
-            if rank != lower_rank + 1:
-                break
-            if color == lower_color:
-                break
-        starts.append(idx)
-    starts.reverse()
-    return tuple(starts)
-
-
-def _append_card_one_hot(values: list[float], card_id: int | None) -> None:
-    for candidate_id in range(DECK_SIZE):
-        values.append(1.0 if card_id == candidate_id else 0.0)
+    """Compatibility entry point for callers without an existing game."""
+    return rollout.priority_actions(state, SolitaireGame(rules_variant=state.rules_variant))

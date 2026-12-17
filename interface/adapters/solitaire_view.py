@@ -2,25 +2,26 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from engine.game import Game
 from games.solitaire.cards import SUITS
 from games.solitaire.state import SolitaireAction, SolitaireState
+from interface.render_types import SolitaireData
 from interface.view_adapter import GameViewAdapter
 
 
 class SolitaireView(GameViewAdapter):
     """Render Klondike state as public card piles."""
 
-    game_type = "solitaire"
+    game_type: Literal["solitaire"] = "solitaire"
 
     def render_data(
         self,
         game: Game,
         state: SolitaireState,
         viewer_pid: int,
-    ) -> dict[str, Any]:
+    ) -> SolitaireData:
         return {
             "type": self.game_type,
             "rules_variant": getattr(game, "rules_variant", "unknown"),

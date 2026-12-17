@@ -1,0 +1,31 @@
+{
+  "owner": {
+    "type": "state_update", "game": "four_in_a_row", "revision": 0, "turn": 0,
+    "is_terminal": false, "is_chance": false, "is_human_turn": true,
+    "viewer_pid": 0, "current_player": 0, "action_schema": {"type": "drop_column", "cols": 7},
+    "legal_actions": [
+      {"raw": {"kind": "DROP", "column": 0}, "label": "Col 0"},
+      {"raw": {"kind": "DROP", "column": 1}, "label": "Col 1"},
+      {"raw": {"kind": "DROP", "column": 2}, "label": "Col 2"},
+      {"raw": {"kind": "DROP", "column": 3}, "label": "Col 3"},
+      {"raw": {"kind": "DROP", "column": 4}, "label": "Col 4"},
+      {"raw": {"kind": "DROP", "column": 5}, "label": "Col 5"},
+      {"raw": {"kind": "DROP", "column": 6}, "label": "Col 6"}
+    ]
+  },
+  "spectator": {
+    "type": "state_update", "game": "four_in_a_row", "revision": 0, "turn": 0,
+    "viewer_pid": -1, "is_human_turn": false, "legal_actions": [], "action_schema": {"type": "none"}
+  },
+  "chance": {
+    "type": "state_update", "game": "schotten_totten", "turn": 2, "revision": 2,
+    "is_chance": true, "is_human_turn": false, "legal_actions": [], "action_schema": {"type": "none"}
+  },
+  "error": {"type": "error", "message": "This connection cannot control that session"},
+  "terminal": {
+    "type": "state_update", "game": "four_in_a_row", "turn": 7, "revision": 7,
+    "is_terminal": true, "current_player": null, "is_human_turn": false, "legal_actions": [],
+    "num_players": 2, "winner": 0, "rewards": {"0": 1.0, "1": 0.0}
+  },
+  "over": {"type": "game_over", "winner": 0, "rewards": {"0": 1.0, "1": 0.0}}
+}

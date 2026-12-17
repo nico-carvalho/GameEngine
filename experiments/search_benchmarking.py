@@ -15,23 +15,22 @@ import platform
 import subprocess
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass, replace
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, TypedDict
 
 from agents.base import Agent, SearchStats
 from agents.belief_alphabeta_agent import BeliefAlphaBetaAgent
-from agents.defaults import TOURNAMENT, VALID_AGENT_KEYS
+from agents.defaults import TOURNAMENT, VALID_AGENT_KEYS, AgentProfile, AgentRequest
+from agents.factory import Option
 from agents.is_puct_agent import InformationSetPUCTAgent
 from agents.mcts_agent import MCTSAgent
 from agents.model_catalog import model_keys
+from agents.profiles import play_worlds, seat_worlds
 from agents.tree_search_agent import AlphaBetaAgent
 from algorithms.constants import FAST_SEARCH_TIME_LIMIT_SEC
 from engine.game import Game, GameType
-
-TRUNCATED_ROLLOUT_DEPTHS = {"mcts_trunc_8_fast": 8}
-TRUNCATED_ROLLOUT_ITERATIONS: dict[str, int] = {}
 
 
 @dataclass(frozen=True)
@@ -46,23 +45,28 @@ class SearchBenchmarkProfile:
     rollout_truncation_depth: int
     mcts_time_limit_sec: float | None = None
     alphabeta_time_limit_sec: float | None = None
+    reuse_tree: bool | None = None
+
+    def worlds(self, game_key: Game | str, override: int | None = None) -> int:
+        """Named experiments use one outer world unless the caller requests more."""
+        if override is None and self.name != TOURNAMENT.name:
+            return 1
+        return play_worlds(game_key, override)
 
     def __post_init__(self) -> None:
+        if self.reuse_tree is None:
+            object.__setattr__(self, "reuse_tree", self.name == TOURNAMENT.name)
+        elif type(self.reuse_tree) is not bool:
+            raise ValueError("reuse_tree must be a boolean")
         value = self.alphabeta_time_limit_sec
         if value is not None and (not math.isfinite(value) or value <= 0):
             raise ValueError("alphabeta_time_limit_sec must be positive and finite")
 
 
-@dataclass(frozen=True)
-class ISPuctGameProfile:
-    iterations: int
-    rollout_truncation_depth: int
-    c_puct: float | None = None
-
-
 MATRIX_PROFILES: dict[str, SearchBenchmarkProfile] = {
     "tiny": SearchBenchmarkProfile(
         name="tiny",
+        reuse_tree=False,
         games=1,
         mcts_iterations=5,
         alphabeta_depth_offset=-1,
@@ -71,6 +75,7 @@ MATRIX_PROFILES: dict[str, SearchBenchmarkProfile] = {
     ),
     "default": SearchBenchmarkProfile(
         name="default",
+        reuse_tree=False,
         games=1,
         mcts_iterations=50,
         alphabeta_depth_offset=0,
@@ -79,6 +84,7 @@ MATRIX_PROFILES: dict[str, SearchBenchmarkProfile] = {
     ),
     "strong": SearchBenchmarkProfile(
         name="strong",
+        reuse_tree=False,
         games=1,
         mcts_iterations=150,
         alphabeta_depth_offset=1,
@@ -94,7 +100,10 @@ TOURNAMENT_SEARCH_PROFILE = SearchBenchmarkProfile(
     alphabeta_depth_offset=0,
     belief_worlds=8,
     rollout_truncation_depth=-1,
+    reuse_tree=True,
 )
+
+SEARCH_PROFILES = {**MATRIX_PROFILES, TOURNAMENT.name: TOURNAMENT_SEARCH_PROFILE}
 
 CORE_SEARCH_MODEL_KEYS = model_keys(category="core_search")
 EXPERIMENTAL_SEARCH_MODEL_KEYS = model_keys(category="experimental")
@@ -163,7 +172,6 @@ def validate_model_keys(
 
 
 PROFILE_MODEL_KEYS = model_keys(category="profile")
-IS_PUCT_GAME_PROFILES: dict[str, dict[str, ISPuctGameProfile]] = {}
 
 
 def alphabeta_depth_for_profile(game: Game, profile: SearchBenchmarkProfile) -> int:
@@ -179,8 +187,7 @@ def build_search_benchmark_agent(
     profile: SearchBenchmarkProfile,
     seed: int,
     depth: int | None = None,
-    reuse_tree: bool = False,
-    rl_checkpoint_dir: str | Path = "checkpoints",
+    reuse_tree: bool | None = None,
 ) -> Agent:
     """Construct one benchmark/profiler agent by canonical model key."""
 
@@ -188,132 +195,73 @@ def build_search_benchmark_agent(
         known = ", ".join(search_model_keys())
         raise ValueError(f"unknown search model key: {model_key}; known: {known}")
 
-    search_depth = depth if depth is not None else alphabeta_depth_for_profile(game, profile)
-    if model_key == "random":
-        from agents.defaults import make_random
-
-        return make_random(label="Random", seed=seed)
-    if model_key == "heuristic":
-        from agents.defaults import make_heuristic
-
-        return make_heuristic(game=game, label="Heuristic")
-    if model_key == "alphabeta":
-        return AlphaBetaAgent(
-            depth=search_depth,
-            time_limit_sec=profile.alphabeta_time_limit_sec,
-            use_transposition_table=True,
-            label=f"AlphaBeta(d={search_depth})",
-        )
-    if model_key == "belief_alphabeta":
-        return BeliefAlphaBetaAgent(
-            depth=search_depth,
-            num_worlds=profile.belief_worlds,
-            use_transposition_table=True,
-            seed=seed,
-            label=f"BeliefAlphaBeta(d={search_depth},K={profile.belief_worlds})",
-        )
-    if model_key == "mcts":
-        return MCTSAgent(
-            iterations=profile.mcts_iterations,
-            time_limit_sec=profile.mcts_time_limit_sec,
-            rollout_truncation_depth=profile.rollout_truncation_depth,
-            reuse_tree=reuse_tree,
-            seed=seed,
-            label=f"MCTS(n={profile.mcts_iterations})",
-        )
-    if model_key in TRUNCATED_ROLLOUT_DEPTHS:
-        truncation_depth = TRUNCATED_ROLLOUT_DEPTHS[model_key]
-        iterations = TRUNCATED_ROLLOUT_ITERATIONS.get(model_key, profile.mcts_iterations)
-        return MCTSAgent(
-            iterations=iterations,
-            time_limit_sec=(profile.mcts_time_limit_sec or FAST_SEARCH_TIME_LIMIT_SEC),
-            rollout_truncation_depth=truncation_depth,
-            adaptive_stopping=model_key == "mcts_trunc_8_fast",
-            reuse_tree=reuse_tree,
-            seed=seed,
-            label=f"MCTS-Trunc(n={iterations},d={truncation_depth})",
-        )
-    if model_key == "is_puct":
-        return InformationSetPUCTAgent(
-            iterations=profile.mcts_iterations,
-            time_limit_sec=profile.mcts_time_limit_sec,
-            rollout_truncation_depth=profile.rollout_truncation_depth,
-            seed=seed,
-            label=f"IS-PUCT(n={profile.mcts_iterations})",
-        )
-    if model_key == "is_puct_fast":
-        iterations = min(profile.mcts_iterations, 50)
-        return InformationSetPUCTAgent(
-            iterations=iterations,
-            time_limit_sec=(profile.mcts_time_limit_sec or FAST_SEARCH_TIME_LIMIT_SEC),
-            rollout_truncation_depth=8,
-            adaptive_stopping=True,
-            seed=seed,
-            label=f"IS-PUCT-Fast(n={iterations},d=8)",
-        )
-    if model_key == "odin_is_puct_pruned_fast":
-        action_filter = None
-        if game.name == "Odin":
-            from games.odin.policy import pruned_search_actions
-
-            def action_filter(
-                _game: Game, state: Any, player_id: int, legal: list[Any]
-            ) -> list[Any]:
-                return pruned_search_actions(
-                    state,
-                    player_id,
-                    legal,
-                    max_actions=12,
+    if reuse_tree is None:
+        reuse_tree = profile.reuse_tree
+    if profile.name == TOURNAMENT.name:
+        # The profiler reports the model people actually play against. An
+        # explicit limit or depth is still an experiment on that same model.
+        play_options: dict[str, Option] = {}
+        if model_key in {"alphabeta", "belief_alphabeta"}:
+            if depth is not None or profile.alphabeta_depth_offset:
+                play_options["depth"] = (
+                    depth if depth is not None else alphabeta_depth_for_profile(game, profile)
                 )
+            if model_key == "belief_alphabeta":
+                play_options["num_worlds"] = profile.belief_worlds
+        if model_key.startswith("mcts"):
+            play_options["reuse_tree"] = reuse_tree
+        if model_key in {"mcts", "is_puct"} and profile.rollout_truncation_depth != -1:
+            play_options["rollout_truncation_depth"] = profile.rollout_truncation_depth
+        if model_key == "alphabeta" and profile.alphabeta_time_limit_sec is not None:
+            play_options["time_limit_sec"] = profile.alphabeta_time_limit_sec
+        if model_key.startswith(("mcts", "is_puct")) and profile.mcts_time_limit_sec is not None:
+            play_options["time_limit_sec"] = profile.mcts_time_limit_sec
+        return AgentRequest(
+            model_key,
+            "tournament",
+            replace(TOURNAMENT, mcts_iterations=profile.mcts_iterations),
+            overrides=tuple(play_options.items()),
+        )(seed, game=game)
 
-        return InformationSetPUCTAgent(
-            iterations=profile.mcts_iterations,
-            time_limit_sec=profile.mcts_time_limit_sec,
-            rollout_truncation_depth=profile.rollout_truncation_depth,
-            action_filter=action_filter,
-            seed=seed,
-            label=f"Odin-IS-PUCT-Pruned-Fast(n={profile.mcts_iterations})",
-        )
-    if model_key == "is_puct_strong":
-        iterations = max(profile.mcts_iterations, 150)
-        return InformationSetPUCTAgent(
-            iterations=iterations,
-            time_limit_sec=profile.mcts_time_limit_sec,
-            rollout_truncation_depth=-1,
-            seed=seed,
-            label=f"IS-PUCT-Strong(n={iterations})",
-        )
-    if model_key in IS_PUCT_GAME_PROFILES:
-        pg = IS_PUCT_GAME_PROFILES[model_key].get(
-            game.name,
-            ISPuctGameProfile(
-                iterations=profile.mcts_iterations,
+    search_depth = depth if depth is not None else alphabeta_depth_for_profile(game, profile)
+    budget = AgentProfile(
+        profile.name,
+        profile.mcts_iterations,
+        profile.worlds(game),
+        profile.alphabeta_time_limit_sec,
+    )
+    options: dict[str, Option] = {}
+    label = None
+    if model_key == "alphabeta":
+        options["depth"] = search_depth
+        label = f"AlphaBeta(d={search_depth})"
+    elif model_key == "belief_alphabeta":
+        options.update(depth=search_depth, num_worlds=profile.belief_worlds)
+        label = f"BeliefAlphaBeta(d={search_depth},K={profile.belief_worlds})"
+    elif model_key in {"mcts", "is_puct", "is_puct_fast", "mcts_trunc_8_fast"}:
+        iterations = profile.mcts_iterations
+        if model_key == "is_puct_fast":
+            iterations = min(iterations, 50)
+        if model_key in {"mcts", "mcts_trunc_8_fast"}:
+            options["reuse_tree"] = reuse_tree
+        options["iterations"] = iterations
+        if model_key in {"mcts", "is_puct"}:
+            options.update(
                 rollout_truncation_depth=profile.rollout_truncation_depth,
-            ),
-        )
-        kwargs: dict[str, Any] = {}
-        if pg.c_puct is not None:
-            kwargs["c_puct"] = pg.c_puct
-        return InformationSetPUCTAgent(
-            iterations=pg.iterations,
-            time_limit_sec=profile.mcts_time_limit_sec,
-            rollout_truncation_depth=pg.rollout_truncation_depth,
-            seed=seed,
-            label=(f"IS-PUCT-PG(n={pg.iterations},d={pg.rollout_truncation_depth})"),
-            **kwargs,
-        )
-    if model_key == "mcts_pw":
-        return MCTSAgent(
-            iterations=profile.mcts_iterations,
-            time_limit_sec=profile.mcts_time_limit_sec,
-            rollout_truncation_depth=profile.rollout_truncation_depth,
-            progressive_widening=True,
-            chance_outcome_mode="exact",
-            reuse_tree=reuse_tree,
-            seed=seed,
-            label=f"MCTS-PW(n={profile.mcts_iterations})",
-        )
-    raise ValueError(f"unknown search model key: {model_key}")
+                time_limit_sec=profile.mcts_time_limit_sec,
+            )
+            label = f"MCTS(n={iterations})" if model_key == "mcts" else f"IS-PUCT(n={iterations})"
+        else:
+            truncation = 8
+            options.update(
+                rollout_truncation_depth=truncation,
+                time_limit_sec=profile.mcts_time_limit_sec or FAST_SEARCH_TIME_LIMIT_SEC,
+            )
+            prefix = "IS-PUCT-Fast" if model_key == "is_puct_fast" else "MCTS-Trunc"
+            label = f"{prefix}(n={iterations},d={truncation})"
+    return AgentRequest(model_key, "benchmark", budget, label, tuple(options.items()))(
+        seed, game=game
+    )
 
 
 def json_safe(value: Any) -> Any:
@@ -336,12 +284,23 @@ def json_safe(value: Any) -> Any:
     return repr(value)
 
 
-def serializable_search_stats(agent: Agent) -> dict[str, Any]:
+class SearchStatsSource(Protocol):
+    def last_search_stats(self) -> SearchStats | None: ...
+
+
+class StatsPayload(TypedDict, total=False):
+    iterations: int
+    elapsed_sec: float
+    root_value: float | None
+    extra: dict[str, Any]
+
+
+def serializable_search_stats(agent: SearchStatsSource) -> StatsPayload:
     """Return JSON-safe search stats without embedding SearchResult objects."""
     return serialize_search_stats(agent.last_search_stats())
 
 
-def serialize_search_stats(stats: SearchStats | None) -> dict[str, Any]:
+def serialize_search_stats(stats: SearchStats | None) -> StatsPayload:
     """Serialize an already captured decision without a fake agent wrapper."""
     if stats is None:
         return {}
@@ -434,16 +393,23 @@ def collect_benchmark_provenance(root: Path | None = None) -> dict[str, Any]:
     }
 
 
-def resolved_agent_settings(agent: Agent, game: Game, *, pimc_worlds: int = 1) -> dict[str, Any]:
+def resolved_agent_settings(
+    agent: Agent, game: Game, *, pimc_worlds: int | None = None
+) -> dict[str, Any]:
     """Describe actual constructed budgets; outer and internal beliefs differ."""
     from agents.determinization import DeterminizationWrapper
     from agents.heuristic_agent import HeuristicAgent
+    from games.kingdomino.game import KingdominoGame
 
     imperfect = GameType.IMPERFECT_INFORMATION in game.game_type
     outer = (
         agent.num_worlds
         if isinstance(agent, DeterminizationWrapper)
-        else (pimc_worlds if imperfect and not agent.handles_imperfect_information else 0)
+        else (
+            seat_worlds(game, agent, pimc_worlds)
+            if imperfect and not agent.handles_imperfect_information
+            else 0
+        )
     )
     inner = agent.inner if isinstance(agent, DeterminizationWrapper) else agent
     search = getattr(inner, "search", inner)
@@ -479,10 +445,11 @@ def resolved_agent_settings(agent: Agent, game: Game, *, pimc_worlds: int = 1) -
             "action_codec_version": getattr(game, "action_codec_version", 1),
             "rules_variant": getattr(game, "rules_variant", None),
             "num_players": game.num_players,
-            "board_size": getattr(game, "_board_size", None),
-            "point_limit": getattr(game, "_point_limit", None),
-            "middle_kingdom_bonus": True if game.name == "Kingdomino" else None,
-            "harmony_bonus": True if game.name == "Kingdomino" else None,
+            **({"board_rules": dict(game.board_rules)} if hasattr(game, "board_rules") else {}),
+            "board_size": getattr(game, "board_size", None),
+            "point_limit": getattr(game, "point_limit", None),
+            "middle_kingdom_bonus": True if isinstance(game, KingdominoGame) else None,
+            "harmony_bonus": True if isinstance(game, KingdominoGame) else None,
         },
         "num_players": game.num_players,
         "depth": getattr(inner, "depth", None),
@@ -524,6 +491,22 @@ def resolved_agent_settings(agent: Agent, game: Game, *, pimc_worlds: int = 1) -
             else None
         ),
         "adaptive_stopping": getattr(search, "adaptive_stopping", None),
+        **{
+            field: getattr(search, field, None)
+            for field in (
+                "use_game_rollout_policy",
+                "rollout_action_policy_mode",
+                "chance_outcome_mode",
+                "use_transposition_table",
+                "iterative_deepening",
+                "risk_lambda",
+                "branch_width",
+                "max_nodes",
+                "table_size",
+                "continuation_weight",
+                "override_margin",
+            )
+        },
         "tree_reuse_requested": getattr(inner, "reuse_tree", None),
         "tree_reuse_effective": reuse,
         "heuristic_configuration": heuristic,

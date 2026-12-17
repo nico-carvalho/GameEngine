@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from enum import Enum, StrEnum
-from typing import Any
+from typing import Any, cast
+
+from agents.profiles import INTERACTIVE
+from strategy.contracts import Evidence
 
 
 class EvidenceKind(StrEnum):
@@ -59,7 +62,7 @@ class StrategyExperimentSpec:
     questions: tuple[str, ...] = ("initiative", "opening", "strategy_family")
     rotate_seats: bool = True
     holdout_fraction: float = 0.25
-    determinization_worlds: int = 1
+    determinization_worlds: int = INTERACTIVE.pimc_worlds
     max_turns: int = 10_000
     interventions: bool = True
     stopping_min_games: int = 30
@@ -137,12 +140,12 @@ class StrategyClaim:
     limitations: tuple[str, ...] = ()
     sensitivity: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> Evidence:
         payload = asdict(self)
         payload["status"] = self.status.value
         payload["evidence_kind"] = self.evidence_kind.value
         payload["limitations"] = list(self.limitations)
-        return payload
+        return cast(Evidence, payload)
 
 
 @dataclass

@@ -11,18 +11,23 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, cast
 
+from agents.base import Agent
 from agents.defaults import TOURNAMENT, make_random
 from agents.determinization import wrap_if_imperfect
+from agents.model_catalog import get_model_descriptor
 from engine.environment import MatchObserver, MatchResult, MoveRecord
 from engine.errors import MaxTurnsExceeded
+from engine.game import Game
 from experiments.match_runner import run_match
 from experiments.search_benchmarking import (
     TOURNAMENT_SEARCH_PROFILE,
     SearchBenchmarkProfile,
+    StatsPayload,
     build_search_benchmark_agent,
     collect_benchmark_provenance,
     json_safe,
     resolved_agent_settings,
+    search_model_keys,
     serializable_search_stats,
     stable_case_seeds,
 )
@@ -41,11 +46,88 @@ class _ProfileStats(Protocol):
 def validate_profile_settings(game_key: str, num_players: int | None, pimc_worlds: int) -> int:
     spec = get_game_spec(game_key)
     players = spec.default_players if num_players is None else num_players
-    if pimc_worlds < 1:
+    if type(pimc_worlds) is not int or pimc_worlds < 1:
         raise ValueError("pimc_worlds must be >= 1")
-    if not spec.min_players <= players <= spec.max_players:
+    if type(players) is not int or not spec.min_players <= players <= spec.max_players:
         raise ValueError(f"{game_key} supports {spec.min_players}-{spec.max_players} players")
     return players
+
+
+@dataclass(frozen=True)
+class ProfileRequest:
+    """JSON-safe inputs for one benchmark profile, independent of worker state."""
+
+    game_key: str
+    model_key: str
+    seed: int
+    profile: SearchBenchmarkProfile
+    pimc_worlds: int
+    num_players: int | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ProfileRequest:
+        # Older profiler requests always enabled reuse, even for matrix budgets.
+        profile = SearchBenchmarkProfile(**{"reuse_tree": True, **data["profile"]})
+        return cls(**{**data, "profile": profile})
+
+    def resolve(self) -> ResolvedProfile:
+        count = validate_profile_settings(self.game_key, self.num_players, self.pimc_worlds)
+        if type(self.seed) is not int:
+            raise ValueError("A profile requires an integer seed")
+        if self.model_key not in search_model_keys():
+            raise ValueError(f"unknown search model key: {self.model_key}")
+        descriptor = get_model_descriptor(self.model_key)
+        if (
+            descriptor.supported_games is not None
+            and self.game_key not in descriptor.supported_games
+        ):
+            raise ValueError(f"{self.model_key} does not support {self.game_key}")
+        seeds = stable_case_seeds(self.seed, self.game_key, count)
+        return ResolvedProfile(
+            self,
+            count,
+            0 if count == 1 else 1,
+            seeds["case_id"],
+            seeds["deal_seed"],
+            seeds["chance_seed"],
+            tuple(seeds["agent_seeds"][i] for i in range(count)),
+            tuple(seeds["determinization_seeds"][i] for i in range(count)),
+        )
+
+
+@dataclass(frozen=True)
+class ResolvedProfile:
+    """Seat assignments and independent streams. Live agents and caches stay local."""
+
+    request: ProfileRequest
+    players: int
+    model_pid: int
+    case_id: str
+    deal_seed: int
+    chance_seed: int
+    agent_seeds: tuple[int, ...]
+    determinization_seeds: tuple[int, ...]
+
+    def seed_metadata(self) -> dict[str, Any]:
+        return {
+            "case_id": self.case_id,
+            "base_seed": self.request.seed,
+            "deal_seed": self.deal_seed,
+            "chance_seed": self.chance_seed,
+            "agent_seeds": dict(enumerate(self.agent_seeds)),
+            "determinization_seeds": dict(enumerate(self.determinization_seeds)),
+        }
+
+    def build(self) -> tuple[Game, list[Agent]]:
+        """Build raw agents. The runner records their settings before sampling."""
+        game = make_game(self.request.game_key, num_players=self.players, seed=self.deal_seed)
+        model = make_profile_model(
+            self.request.model_key, game, self.agent_seeds[self.model_pid], self.request.profile
+        )
+        return game, [
+            model if seat == self.model_pid else make_random(label="Random", seed=seed)
+            for seat, seed in enumerate(self.agent_seeds)
+        ]
 
 
 @dataclass
@@ -85,7 +167,7 @@ class ProfileRun:
     model_p50_ms: float = 0.0
     model_p95_ms: float = 0.0
     model_max_ms: float = 0.0
-    search_stats: dict[str, Any] = field(default_factory=dict)
+    search_stats: StatsPayload = field(default_factory=StatsPayload)
     top_cumulative: list[ProfileEntry] = field(default_factory=list)
     top_self: list[ProfileEntry] = field(default_factory=list)
     error: str | None = None
@@ -149,10 +231,10 @@ def _top_entries(
 
 def make_profile_model(
     model_key: str,
-    game: Any,
+    game: Game,
     seed: int,
     profile: SearchBenchmarkProfile,
-) -> Any:
+) -> Agent:
     """Construct one profiled search/model agent."""
 
     return build_search_benchmark_agent(
@@ -160,7 +242,6 @@ def make_profile_model(
         game=game,
         profile=profile,
         seed=seed,
-        reuse_tree=True,
     )
 
 
@@ -172,32 +253,26 @@ def profile_random_vs_model(
     top: int,
     profile: SearchBenchmarkProfile = TOURNAMENT_SEARCH_PROFILE,
     max_model_moves: int | None = None,
-    pimc_worlds: int = TOURNAMENT.pimc_worlds,
+    pimc_worlds: int | None = None,
     num_players: int | None = None,
     provenance: dict[str, Any] | None = None,
     observer: MatchObserver | None = None,
 ) -> ProfileRun:
     """Profile a match, optionally stopping after a bounded number of model moves."""
 
-    players = validate_profile_settings(game_key, num_players, pimc_worlds)
+    pimc_worlds = profile.worlds(game_key, pimc_worlds)
+    plan = ProfileRequest(game_key, model_key, seed, profile, pimc_worlds, num_players).resolve()
     if max_model_moves is not None and max_model_moves < 1:
         raise ValueError("max_model_moves must be >= 1")
-    seeds = stable_case_seeds(seed, game_key, players)
+    players, model_pid = plan.players, plan.model_pid
     root = Path.cwd().resolve()
     provenance = provenance if provenance is not None else collect_benchmark_provenance()
-    game = make_game(game_key, num_players=players, seed=seeds["deal_seed"])
-    model_pid = 0 if players == 1 else 1
-    model_agent = make_profile_model(model_key, game, seeds["agent_seeds"][model_pid], profile)
-    agents = [
-        model_agent
-        if seat == model_pid
-        else make_random(label="Random", seed=seeds["agent_seeds"][seat])
-        for seat in range(players)
-    ]
+    game, agents = plan.build()
+    model_agent = agents[model_pid]
     effective = [resolved_agent_settings(agent, game, pimc_worlds=pimc_worlds) for agent in agents]
     agents = [
         wrap_if_imperfect(
-            agent, game, num_worlds=pimc_worlds, seed=seeds["determinization_seeds"][seat]
+            agent, game, num_worlds=pimc_worlds, seed=plan.determinization_seeds[seat]
         )
         for seat, agent in enumerate(agents)
     ]
@@ -210,7 +285,7 @@ def profile_random_vs_model(
             result_holder["match"] = run_match(
                 game,
                 agents,
-                chance_seed=seeds["chance_seed"],
+                chance_seed=plan.chance_seed,
                 strict=True,
                 strict_reproducible=True,
                 pimc_worlds=pimc_worlds,
@@ -221,42 +296,33 @@ def profile_random_vs_model(
             result_holder["match"] = _run_bounded_profile_match(
                 game,
                 agents,
-                seed=seeds["chance_seed"],
+                seed=plan.chance_seed,
                 max_model_moves=max_model_moves,
                 pimc_worlds=pimc_worlds,
                 observer=observer,
             )
         profiler.disable()
         match = result_holder["match"]
-        status = (
-            "ok"
-            if match.terminated_cleanly
-            else (
-                "step_limit"
-                if match.abort_reason == "profile_model_move_limit"
-                else (
-                    "max_turns_loss"
-                    if players == 1 and match.abort_reason == "MaxTurnsExceeded"
-                    else "error"
-                )
-            )
-        )
+        if match.capped:
+            status = "capped"
+        elif match.terminated_cleanly:
+            status = "ok"
+        elif match.abort_reason == "profile_model_move_limit":
+            status = "step_limit"
+        else:
+            status = "error"
         error = match.abort_reason if status == "error" else None
     except MaxTurnsExceeded as exc:
         profiler.disable()
-        if game.num_players == 1:
-            result_holder["match"] = MatchResult(
-                game_name=game.name,
-                rewards={0: 0.0},
-                num_turns=exc.max_turns,
-                terminated_cleanly=False,
-                abort_reason=type(exc).__name__,
-            )
-            status = "max_turns_loss"
-            error = None
-        else:
-            status = "error"
-            error = repr(exc)
+        result_holder["match"] = getattr(exc, "partial_result", None) or MatchResult(
+            game_name=game.name,
+            rewards={},
+            num_turns=exc.max_turns,
+            terminated_cleanly=False,
+            abort_reason=type(exc).__name__,
+        )
+        status = "capped"
+        error = None
     except Exception as exc:
         profiler.disable()
         status = "error"
@@ -314,7 +380,7 @@ def profile_random_vs_model(
             "effective": {
                 "num_players": players,
                 "max_turns": game.max_game_length,
-                "seeds": seeds,
+                "seeds": plan.seed_metadata(),
                 "agents": effective,
             },
             "provenance": provenance,
@@ -325,11 +391,10 @@ def profile_random_vs_model(
     if match is not None:
         model_pid = 0 if game.num_players == 1 else 1
         model_times = [move.elapsed_sec for move in match.moves if move.player_id == model_pid]
-        run.winner = match.winner
-        run.reward_random = (
-            None if game.num_players == 1 or status == "step_limit" else match.rewards.get(0)
-        )
-        run.reward_model = None if status == "step_limit" else match.rewards.get(model_pid)
+        if match.score_eligible:
+            run.winner = match.winner
+            run.reward_random = None if game.num_players == 1 else match.rewards.get(0)
+            run.reward_model = match.rewards.get(model_pid)
         run.turns = match.num_turns
         run.model_moves = len(model_times)
         run.model_avg_ms = statistics.mean(model_times) * 1000.0 if model_times else 0.0
@@ -342,7 +407,7 @@ def profile_random_vs_model(
         if match is not None and match.terminated_cleanly
         else (match.abort_reason if match is not None else error)
     )
-    run.metadata["strength_result"] = status in {"ok", "max_turns_loss"}
+    run.metadata["strength_result"] = match is not None and match.score_eligible
     run.search_stats = serializable_search_stats(model_agent)
 
     return run

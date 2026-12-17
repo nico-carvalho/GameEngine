@@ -8,7 +8,10 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from strategy.analysis import _load_matches, _summary, analyze_store
+from strategy.analysis import analyze_store
+from strategy.contracts import Comparison
+from strategy.outcomes import summary as summarize_matches
+from strategy.queries import load_match_details, load_matches
 from strategy.replay import replay_match
 from strategy.store import StrategyStore, discover_runs
 from strategy.types import require_supported_run
@@ -44,7 +47,7 @@ class StrategyCatalog:
                             "summary", {}
                         )
                     else:
-                        summary = _summary(_load_matches(store))
+                        summary = summarize_matches(load_matches(store))
                     payload["summary"] = summary
                     runs.append(payload)
             except (OSError, ValueError, json.JSONDecodeError, sqlite3.DatabaseError):
@@ -76,10 +79,13 @@ class StrategyCatalog:
                 supported = True
             except ValueError:
                 supported = False
+            payload: dict[str, Any]
             if scoped:
                 require_supported_run(run)
-                payload = analyze_store(
-                    store, model=model, profile=profile, phase=phase, player_count=player_count
+                payload = dict(
+                    analyze_store(
+                        store, model=model, profile=profile, phase=phase, player_count=player_count
+                    )
                 )
                 payload["filter_scope"] = {
                     "model": model,
@@ -94,11 +100,11 @@ class StrategyCatalog:
             ):
                 payload = json.loads(analysis_path.read_text(encoding="utf-8"))
             elif supported:
-                payload = analyze_store(store)
+                payload = dict(analyze_store(store))
             else:
                 payload = {
                     "run": run,
-                    "summary": _summary(_load_matches(store)),
+                    "summary": summarize_matches(load_matches(store)),
                     "maps": {
                         "observed": [],
                         "standardized": [],
@@ -133,67 +139,28 @@ class StrategyCatalog:
     def get_match(self, run_id: str, match_id: str) -> dict[str, Any]:
         path = self._path(run_id)
         with StrategyStore(path) as store:
+            run = store.run_payload()
             try:
-                require_supported_run(store.run_payload())
+                require_supported_run(run)
                 supported = True
             except ValueError:
                 supported = False
-            matches = store.rows("SELECT * FROM matches WHERE match_id=?", (match_id,))
-            if not matches:
-                raise KeyError(match_id)
-            decisions = store.rows(
-                "SELECT * FROM decisions WHERE match_id=? ORDER BY turn", (match_id,)
+            aliases = (
+                run.get("provenance", {}).get("evidence_policy", {}).get("profile_aliases", {})
             )
-            chance = store.rows(
-                "SELECT * FROM chance_events WHERE match_id=? ORDER BY turn", (match_id,)
+            details = load_match_details(
+                store, match_id, supported=supported, profile_aliases=aliases
             )
-            continuation_rows = (
-                store.rows(
-                    "WITH target_positions AS ("
-                    "SELECT DISTINCT position_key FROM decisions WHERE match_id=?"
-                    ") SELECT d.position_key,d.action_json,d.player_id,m.rewards_json,"
-                    "m.profile,m.model_by_seat_json "
-                    "FROM decisions d JOIN matches m ON m.match_id=d.match_id "
-                    "JOIN target_positions t ON t.position_key=d.position_key "
-                    "WHERE m.clean=1",
-                    (match_id,),
-                )
-                if decisions and supported
-                else []
-            )
-        continuations: dict[tuple[str, str], list[float]] = {}
-        instrument_continuations: dict[tuple[str, str, str], list[float]] = {}
-        for row in continuation_rows:
-            rewards = json.loads(row["rewards_json"])
-            key = (row["position_key"], row["action_json"])
-            reward = float(rewards.get(str(row["player_id"]), 0.0))
-            continuations.setdefault(key, []).append(reward)
-            models = json.loads(row["model_by_seat_json"])
-            instrument = f"{models[str(row['player_id'])]}@{row['profile']}"
-            instrument_continuations.setdefault((*key, instrument), []).append(reward)
-        match_models = json.loads(matches[0]["model_by_seat_json"])
-        for decision in decisions:
-            decision["legal_actions"] = json.loads(decision["legal_actions_json"])
-            decision["post_state_features"] = json.loads(decision["post_state_features_json"])
-            decision["search"] = json.loads(decision["search_json"])
-            # Older PIMC captures reused the preceding search on forced moves.
-            # Preserve the stored artifact, but do not display that stale PV.
-            if decision["legal_count"] == 1:
-                search = decision["search"]
-                variation = search.get("principal_variation") or []
-                chosen = json.loads(decision["action_json"])
-                scores = search.get("action_scores", [])
-                if (variation and variation[0] != chosen) or any(
-                    score.get("action") != chosen for score in scores
-                ):
-                    decision["search"] = {"unavailable_reason": "stale forced-move capture"}
-            instrument = f"{match_models[str(decision['player_id'])]}@{matches[0]['profile']}"
+        continuations = details.continuations
+        instrument_continuations = details.instrument_continuations
+        for decision in details.decisions:
+            instrument = f"{details.models[str(decision['player_id'])]}@{details.match['profile']}"
             chosen_action = json.loads(decision["action_json"])
             estimates = [
                 {
                     "action": json.loads(action_json),
                     "visits": len(values),
-                    "avg_reward": sum(values) / len(values),
+                    "avg_reward": sum(values) / len(values) if values else None,
                     "model_visits": len(
                         instrument_continuations.get((position_key, action_json, instrument), ())
                     ),
@@ -213,13 +180,13 @@ class StrategyCatalog:
             decision["empirical_regret_basis"] = "same_model_and_budget"
             decision["pooled_empirical_regret"] = _regret(estimates, chosen_action, "avg_reward")
         return {
-            "match": matches[0],
-            "decisions": decisions,
-            "chance": chance,
+            "match": details.match,
+            "decisions": details.decisions,
+            "chance": details.chance,
             "historical": not supported,
         }
 
-    def compare_runs(self, run_ids: list[str]) -> dict[str, Any]:
+    def compare_runs(self, run_ids: list[str]) -> Comparison:
         """Return aligned aggregates from any number of immutable runs of one game."""
         unique_ids = list(dict.fromkeys(run_ids))
         if not unique_ids:

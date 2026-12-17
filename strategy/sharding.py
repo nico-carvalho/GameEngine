@@ -10,8 +10,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from strategy.analysis import _validate_collection, persist_analysis
-from strategy.runner import StrategyRunner, _provenance, publish_run
+from strategy.analysis import persist_analysis
+from strategy.claims import confirmation_limits
+from strategy.maps import planned_treatment_family
+from strategy.planning import CampaignPlan
+from strategy.provenance import provenance as build_provenance
+from strategy.publication import publish_run
+from strategy.queries import validate_collection
+from strategy.runner import StrategyRunner
 from strategy.service import StrategyCatalog
 from strategy.store import StrategyStore
 from strategy.types import StrategyExperimentSpec
@@ -53,7 +59,7 @@ def plan_parallel_shards(
     for player_index, (player_count, player_target) in enumerate(
         zip(spec.player_counts, player_targets, strict=True)
     ):
-        configurations = len(StrategyRunner(spec)._model_lineups(player_count)) * (
+        configurations = len(CampaignPlan(spec).model_lineups(player_count)) * (
             1 + len(spec.comparison_profiles)
         )
         if player_target % configurations:
@@ -73,9 +79,7 @@ def plan_parallel_shards(
             metadata=metadata,
         )
         arm_count = (
-            len(StrategyRunner(probe)._opening_arms(player_count, seed))
-            if spec.interventions
-            else 0
+            len(CampaignPlan(probe).opening_arms(player_count, seed)) if spec.interventions else 0
         )
         blocks = (
             min(
@@ -89,8 +93,8 @@ def plan_parallel_shards(
         parent = replace(
             probe, games_per_configuration=per_configuration - blocks * arm_count, metadata=metadata
         )
-        planner = StrategyRunner(parent)
-        schedule = planner._seed_plan()
+        planner = CampaignPlan(parent)
+        schedule = planner.seed_plan()
         frozen_arms = {
             str(block_seed): [
                 {
@@ -98,7 +102,7 @@ def plan_parallel_shards(
                     "group": group,
                     "actions": [planner.adapter.safe_action(action) for action in actions],
                 }
-                for treatment, group, actions in planner._opening_arms(player_count, block_seed)
+                for treatment, group, actions in planner.opening_arms(player_count, block_seed)
             ]
             for block_seed, _held, intervene in schedule
             if intervene
@@ -131,7 +135,7 @@ def plan_parallel_shards(
             shard_spec = replace(
                 parent, games_per_configuration=size, seed=selected[0][0], metadata=shard_metadata
             )
-            expected = StrategyRunner(shard_spec).execution_plan()["estimated_total_matches"]
+            expected = CampaignPlan(shard_spec).execution_plan()["estimated_total_matches"]
             shard_metadata["requested_shard_matches"] = expected
             shards.append(
                 StrategyShard(
@@ -235,7 +239,7 @@ def merge_strategy_shards(
     store_path = destination / "run.sqlite"
     if store_path.exists():
         raise FileExistsError(f"merged strategy store already exists: {store_path}")
-    expected_provenance = _provenance(spec)
+    expected_provenance = build_provenance(spec)
     combined_treatments = {}
     combined_seed_blocks = []
     records = spec.metadata.get("shards", [])
@@ -292,7 +296,7 @@ def merge_strategy_shards(
                 )
             ):
                 raise ValueError("Incompatible strategy shard specification")
-            _validate_collection(source)
+            validate_collection(source)
             if source_run["status"] != "complete":
                 raise ValueError("Cannot merge incomplete shards")
             if source_run["spec"]["game_key"] != spec.game_key:
@@ -316,17 +320,16 @@ def merge_strategy_shards(
             "actual_total_games"
         ):
             raise ValueError("Merged match count differs from frozen parent budget")
-    elif total != StrategyRunner(spec).execution_plan()["estimated_total_matches"]:
+    elif total != CampaignPlan(spec).execution_plan()["estimated_total_matches"]:
         raise ValueError("Incomplete ad hoc merge")
     destination.mkdir(parents=True, exist_ok=True)
     provenance = expected_provenance
-    from strategy.analysis import _confirmation_limits, _planned_treatment_family
 
     policy = provenance["evidence_policy"]
     policy.update(
-        _confirmation_limits(
+        confirmation_limits(
             len(policy["required_instruments"]),
-            len(_planned_treatment_family(combined_treatments)),
+            len(planned_treatment_family(combined_treatments)),
             len(spec.player_counts),
         )
     )

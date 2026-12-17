@@ -12,7 +12,8 @@ function files(directory) {
     });
 }
 
-const targets = ["interface/static", "tests/js", "tools"].flatMap(folder => files(path.join(root, folder)));
+const targets = ["interface/static", "tests/js", "tests/e2e", "tests/support", "tools"]
+    .flatMap(folder => files(path.join(root, folder)));
 for (const target of targets) {
     const result = spawnSync(process.execPath, ["--check", target], { stdio: "inherit" });
     if (result.error) throw result.error;

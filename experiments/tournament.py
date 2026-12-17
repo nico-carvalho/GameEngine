@@ -16,9 +16,9 @@ from typing import Any
 from engine.environment import MatchResult
 from engine.game import Game
 from engine.logging import get_logger
-from engine.parallel import GameTask, ParallelGameRunner, match_agents
 from engine.seeds import call_seeded_factory, derive_seed, resolve_seed
-from experiments.match_runner import run_match
+from experiments.match_runner import budget_summary, run_match
+from experiments.parallel import GameTask, ParallelGameRunner, match_agents
 
 log = get_logger(__name__)
 
@@ -34,6 +34,16 @@ class TournamentResult:
     games_played: dict[str, int] = field(default_factory=dict)
     total_time_sec: float = 0.0
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    def record(self, match: MatchResult) -> None:
+        """Count each attempt once and award wins only on completed games."""
+        self.matches.append(match)
+        for label in match.agent_labels.values():
+            self.games_played[label] = self.games_played.get(label, 0) + 1
+        winner = match.winner if match.score_eligible else None
+        if winner is not None:
+            label = match.agent_labels[winner]
+            self.wins[label] = self.wins.get(label, 0) + 1
 
     def win_rate(self, agent_label: str) -> float:
         played = self.games_played.get(agent_label, 0)
@@ -86,7 +96,7 @@ class Tournament:
         seed: int | None = 0,
         strict: bool = True,
         strict_reproducible: bool = True,
-        pimc_worlds: int = 1,
+        pimc_worlds: int | None = None,
         max_turns: int = 10_000,
     ) -> None:
         self.game = game
@@ -106,8 +116,19 @@ class Tournament:
     def run(self) -> TournamentResult:
         """Execute the tournament and return results."""
         if self.parallel and self.game_factory and self.agent_factories:
-            return self._run_parallel()
-        return self._run_sequential()
+            result = self._run_parallel()
+        else:
+            result = self._run_sequential()
+        observed = {
+            (match.agent_labels[seat], count)
+            for match in result.matches
+            for seat, count in enumerate(match.pimc_worlds)
+        }
+        if observed:
+            result.metadata["pimc_worlds"] = result.metadata["integrity"]["pimc_worlds"] = (
+                budget_summary(observed)
+            )
+        return result
 
     def _run_sequential(self) -> TournamentResult:
         """Original sequential execution."""
@@ -130,11 +151,8 @@ class Tournament:
         match_index = 0
         for matchup_idx, agent_labels in enumerate(matchups):
             for _game_num in range(self.games_per_matchup):
-                match_seed = self.seed + match_index
-                # POLICY: delegate to ``experiments.match_runner.run_match``
-                # so the "wrap imperfect-info seats with K=1 PIMC, build
-                # the environment, run it" path lives in exactly one place.
-                # See README § "Imperfect-Information Policy".
+                match_seed = self.seed + (_game_num if np == 1 else match_index)
+                # In solo competitions every entrant receives the same deals.
                 game = self._game_for(match_seed)
                 match = run_match(
                     game,
@@ -149,15 +167,7 @@ class Tournament:
                 match_index += 1
 
                 match.agent_labels = {i: agent_labels[i] for i in range(np)}
-                result.matches.append(match)
-
-                for lbl in agent_labels:
-                    result.games_played[lbl] = result.games_played.get(lbl, 0) + 1
-
-                winner = match.winner
-                if winner is not None:
-                    wlbl = agent_labels[winner]
-                    result.wins[wlbl] = result.wins.get(wlbl, 0) + 1
+                result.record(match)
 
             if self.verbose:
                 log.info(
@@ -198,11 +208,10 @@ class Tournament:
         matchups = self._generate_matchups(labels, np)
 
         tasks: list[GameTask] = []
-        task_labels: list[list[str]] = []
         match_index = 0
         for agent_labels in matchups:
-            for _ in range(self.games_per_matchup):
-                match_seed = self.seed + match_index
+            for game_num in range(self.games_per_matchup):
+                match_seed = self.seed + (game_num if np == 1 else match_index)
                 af = [self.agent_factories[lbl] for lbl in agent_labels]
                 tasks.append(
                     GameTask(
@@ -218,7 +227,6 @@ class Tournament:
                         strict_reproducible=self.strict_reproducible,
                     )
                 )
-                task_labels.append(agent_labels)
                 match_index += 1
 
         if self.verbose:
@@ -233,14 +241,8 @@ class Tournament:
         all_results = runner.run_games(tasks)
         result.total_time_sec = time.perf_counter() - t0
 
-        for match, agent_labels in zip(all_results, task_labels, strict=True):
-            result.matches.append(match)
-            for lbl in agent_labels:
-                result.games_played[lbl] = result.games_played.get(lbl, 0) + 1
-            winner = match.winner
-            if winner is not None:
-                wlbl = agent_labels[winner]
-                result.wins[wlbl] = result.wins.get(wlbl, 0) + 1
+        for match in all_results:
+            result.record(match)
 
         if self.verbose:
             print()

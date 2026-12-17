@@ -17,6 +17,7 @@ from cli.argparse_common import (
     add_logging_args,
     add_seed_arg,
     configure_from_args,
+    deprecated_checkpoint_dir,
 )
 from experiments.search_benchmark_runner import (
     run_benchmark_matrix,
@@ -24,7 +25,7 @@ from experiments.search_benchmark_runner import (
     run_paired_benchmark_matrix,
 )
 from experiments.search_benchmarking import (
-    MATRIX_PROFILES,
+    SEARCH_PROFILES,
     search_model_keys,
     validate_model_keys,
 )
@@ -70,7 +71,7 @@ def main() -> None:
     parser.add_argument(
         "--profiles",
         nargs="+",
-        choices=list(MATRIX_PROFILES),
+        choices=list(SEARCH_PROFILES),
         default=["tiny", "default", "strong"],
         help="Budget profiles for --matrix.",
     )
@@ -101,13 +102,13 @@ def main() -> None:
     parser.add_argument(
         "--pimc-worlds",
         type=int,
-        default=1,
+        default=None,
         help="Determinization worlds for agents that do not handle hidden info.",
     )
     parser.add_argument(
         "--rl-checkpoint-dir",
-        default="checkpoints",
-        help=("Reserved checkpoint directory for RL-specific workflows."),
+        type=deprecated_checkpoint_dir,
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--opening-suite",
@@ -149,7 +150,6 @@ def main() -> None:
             max_turns=args.max_turns,
             pimc_worlds=args.pimc_worlds,
             games_per_cell=args.matrix_games_per_cell,
-            rl_checkpoint_dir=args.rl_checkpoint_dir,
             verbose=True,
         )
         if args.output_json is not None:
@@ -188,7 +188,6 @@ def main() -> None:
             max_turns=args.max_turns,
             pimc_worlds=args.pimc_worlds,
             games_per_pair=args.paired_games_per_pair,
-            rl_checkpoint_dir=args.rl_checkpoint_dir,
             opening_suite=args.opening_suite,
             opening_limit=args.opening_limit,
             shared_pair_seeds=args.shared_pair_seeds,
@@ -214,7 +213,7 @@ def main() -> None:
             mcts_time_limit_sec=args.mcts_time_limit_sec,
             alphabeta_depth=args.alphabeta_depth,
             belief_worlds=args.belief_worlds,
-            pimc_worlds=args.pimc_worlds,
+            pimc_worlds=1 if args.pimc_worlds is None else args.pimc_worlds,
             max_turns=args.max_turns,
             verbose=True,
         )

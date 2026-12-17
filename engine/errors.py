@@ -25,7 +25,9 @@ Design notes
 
 These classes intentionally carry structured data (player id, action,
 legal action list) rather than only a formatted message — tests and
-the shell both consume the structured fields.
+the shell both consume the structured fields. For worker processes,
+__reduce__ supplies the actual constructor inputs and preserves additional
+state such as the partial match attached by Environment.
 """
 
 from __future__ import annotations
@@ -80,6 +82,9 @@ class IllegalActionError(GameEngineError):
         )
         super().__init__(msg)
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        return type(self), (self.player_id, self.action, self.legal, self.game_name), vars(self)
+
 
 class MaxTurnsExceeded(GameEngineError):
     """A match exceeded ``Environment.max_turns`` without reaching terminal.
@@ -100,6 +105,9 @@ class MaxTurnsExceeded(GameEngineError):
             f"a bug in Game.is_terminal or a deadlock between agents."
         )
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        return type(self), (self.game_name, self.max_turns), vars(self)
+
 
 class UnknownGameError(GameEngineError, KeyError):
     """The requested game key is not in :mod:`games.registry`.
@@ -116,6 +124,9 @@ class UnknownGameError(GameEngineError, KeyError):
         # KeyError's built-in ``repr``-wrapping of the message.
         GameEngineError.__init__(self, f"Unknown game key {key!r}. Known: [{avail}]")
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        return type(self), (self.key, self.available), vars(self)
+
 
 class UnknownAgentError(GameEngineError, KeyError):
     """The requested agent kind is not in :mod:`agents.defaults`.
@@ -129,6 +140,9 @@ class UnknownAgentError(GameEngineError, KeyError):
         self.available = tuple(available)
         avail = ", ".join(sorted(self.available)) or "<none>"
         GameEngineError.__init__(self, f"Unknown agent kind {kind!r}. Known: [{avail}]")
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return type(self), (self.kind, self.available), vars(self)
 
 
 class AgentTimeoutError(GameEngineError):
@@ -145,6 +159,9 @@ class AgentTimeoutError(GameEngineError):
         super().__init__(
             f"Player {player_id} exceeded the select_action budget of {budget_sec:.3f}s."
         )
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return type(self), (self.player_id, self.budget_sec), vars(self)
 
 
 class ReproducibilityError(GameEngineError):

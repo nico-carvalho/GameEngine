@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Playing and training
+
+- Play any browser opponent through `gt-arena` or a sequential tournament.
+  Computer-only tournaments also support multiple workers. Arena matches
+  leave Elo unchanged.
+- Tournament and default scorecard budgets now follow the browser. Compare
+  old scores using the recorded settings. Use `--profile tiny` for a small
+  scorecard and `--profiles tournament` for a matrix at playing strength.
+- Validate teacher actions and board identity before training. Dataset
+  generation stages rows and their manifest before replacing existing data.
+
 ### Package and command migration
 
 - The Python distribution is now `game-theory-ai-agent`. In an existing
@@ -13,6 +24,20 @@
 
 ### Corrective verification
 
+- Preserve registered game identity across callable factories and derived games.
+  Separate RL deduplication by rules and codec while retaining v4 split keys.
+- Respect explicit search and per-seat sampling budgets. Report each distinct
+  budget when a custom factory varies it across deals. Exclude capped games
+  from Elo and promotion. Scorecards count cutoffs as descriptive losses.
+  Handle human cancellation before Elo updates.
+- Propagate strict match errors from tournament workers with the partial result.
+  Keep the sampling profile of agents returned by custom factories.
+- Align MCTS tree reuse between profiler and benchmark. Pass `--reuse-tree`
+  to reproduce earlier profiler runs on the experimental budgets.
+- Apply Atlas profile deduplication to match details and pooled regret.
+- Record effective search deadlines in Atlas and count equivalent profiles once
+  in pooled evidence. Remove the unused Python `rl_checkpoint_dir` keyword
+  from scoring and benchmark helpers. The old CLI option emits a warning.
 - Isolate sampled private hands, score caches and physical search roots.
 - Record failed decisions and caps separately, derive paired streams and
   verify scored weight identities before heuristic publication.
@@ -55,8 +80,9 @@
   Reconnecting to a finished game no longer repeats game-over notifications.
 - Preserve the AI opening before the first human move. Allow a session to
   reach a human decision or terminal state exactly at its step limit.
-- Report solo losses, abort reasons and winners without agent labels.
-  Exclude aborted matches from CLI win percentages.
+- Report solo losses, abort reasons and winners even when labels are missing.
+  The match viewer excludes aborted matches from its win percentages.
+  Arena and tournament win rates count every attempt.
 
 ### Search, evaluation and learning
 

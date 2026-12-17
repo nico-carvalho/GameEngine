@@ -3,12 +3,30 @@
 Reference for `algorithms/minimax/search.py` and
 `agents/tree_search_agent.py`.
 
+## Module boundaries
+
+Use [search](algorithms/minimax/search.py) for entry points, SearchContext,
+solo search, two-player zero-sum AlphaBeta and Maxⁿ. Keep the recursive
+calls inside their existing undo guards. The original imports of
+`ChanceSampling`, `_SearchControl` and `_SearchTimeout` remain available there.
+
+- [Transposition table](algorithms/minimax/transposition.py) stores depth,
+  player and node kind with the position key. It translates moves only
+  for symmetry-invariant evaluation and classifies bounds against the
+  original window.
+- [Chance](algorithms/minimax/chance.py) owns exact and bucketed outcome
+  selection and seeded sampling. The recursion still evaluates chance
+  children with a full window.
+- [Control](algorithms/minimax/control.py) owns the per-search table,
+  counters and deadline. Check [timeouts](tests/algorithms/test_search_unwinding.py)
+  and [root comparisons](tests/algorithms/test_minimax_modules.py) after edits.
+
 ## Algorithms
 
 | Function | Use |
 |---|---|
-| `minimax_search` | Basic deterministic 2-player search. |
-| `alphabeta_search` | AlphaBeta pruning for 2-player games and MaxN fallback for N-player games. |
+| `minimax_search` | Minimax with chance expansion, solo play and Maxⁿ dispatch. |
+| `alphabeta_search` | Solo maximization, two-player zero-sum pruning or Maxⁿ. |
 | `alphabeta_iterative_deepening` | Time-budgeted AlphaBeta with transposition-table support. |
 
 Search returns either an action or a `SearchResult` containing root values,
@@ -86,9 +104,12 @@ alphabeta_search(
 AlphaBeta over a true hidden state is a perfect-information relaxation. It is
 not legal play by itself for hidden-information games.
 
-Public entry points must wrap search agents through determinization for
-Schotten Totten, Odin, Solitaire and Kingdomino. The search then sees sampled legal worlds instead of
-the true hidden state.
+For Schotten Totten, Odin, both Solitaire variants and Kingdomino,
+[`wrap_if_imperfect`](agents/determinization.py) runs ordinary AlphaBeta on
+sampled worlds consistent with the acting player's observations.
+[Belief AlphaBeta](agents/belief_alphabeta_agent.py) samples its own worlds
+and aggregates root action scores internally. The outer `--pimc-worlds`
+setting leaves its internal budget unchanged.
 
 ## Observability
 
@@ -155,8 +176,11 @@ iteration if a deeper search times out.
 ## Explicit benchmark time limits
 
 Scoring/profiling expose `--alphabeta-time-limit-sec` through the shared search
-profile. Only ordinary AlphaBeta consumes this option; omitted values retain
-unlimited search. Positive finite values use existing iterative deepening and
+profile. Only ordinary AlphaBeta consumes this option. Without an override,
+the [playing profile](ARCHITECTURE.md#playing-profiles) keeps 25 ms per inner
+search for both Klondike variants. The other games and the `tiny`, `default`
+and `strong` experiments have no wall-clock limit for ordinary AlphaBeta.
+Positive finite values use existing iterative deepening and
 retain the last completed iteration or a legal partial/fallback choice. A
 partial result is not an exact training target.
 

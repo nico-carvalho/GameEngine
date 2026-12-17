@@ -2,7 +2,7 @@
 CLI tool: Run agent tournaments.
 
 Usage:
-    python -m cli.run_tournament --game schotten_totten --agents mcts minimax random --games 50
+    python -m cli.run_tournament --game schotten_totten --agents mcts alphabeta random --games 50
     python -m cli.run_tournament --game kingdomino --agents mcts heuristic --games 100
 """
 
@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
+from functools import partial
 
 from agents.base import Agent
-from agents.defaults import TOURNAMENT, create_agent
-from agents.tree_search_agent import default_alphabeta_depth
+from agents.defaults import TOURNAMENT, AgentRequest
+from agents.human_agent import HumanAgent, HumanCancelled
 from cli.argparse_common import (
     add_agent_list_arg,
     add_game_arg,
@@ -26,6 +27,7 @@ from cli.argparse_common import (
     agent_labels_for_slots as tournament_labels_for_slots,
 )
 from engine.seeds import resolve_seed
+from experiments.parallel import GameFactory, seat_agent
 from experiments.tournament import Tournament
 from games.registry import get_game_spec, make_game
 
@@ -35,6 +37,7 @@ def main() -> None:
     add_game_arg(parser)
     add_agent_list_arg(
         parser,
+        include_human=True,
         help_text=(
             "Agent types to compete. Repeat a type for self-play; slots "
             "get labels like 'Heuristic #1' / 'Heuristic #2'."
@@ -54,7 +57,7 @@ def main() -> None:
         default=None,
         help="Seats per game (defaults to the game's standard count).",
     )
-    parser.add_argument("--pimc-worlds", type=int, default=1)
+    parser.add_argument("--pimc-worlds", type=int, help="Override the GUI determinization count")
     parser.add_argument(
         "--lenient",
         action="store_true",
@@ -64,12 +67,22 @@ def main() -> None:
     add_parallel_args(parser)
     add_logging_args(parser)
     args = parser.parse_args()
+    if "human" in args.agents and (args.parallel or args.agents.count("human") > 1):
+        parser.error("Use a single human in a sequential tournament")
+    if (
+        args.games < 1
+        or args.max_turns < 1
+        or (args.pimc_worlds is not None and args.pimc_worlds < 1)
+    ):
+        parser.error("Games, turns and worlds must be positive")
     configure_from_args(args)
     args.seed = resolve_seed(args.seed)
     print(f"Master seed: {args.seed}")
 
     spec = get_game_spec(args.game)
     num_players = spec.default_players if args.num_players is None else args.num_players
+    if not spec.min_players <= num_players <= spec.max_players:
+        parser.error(f"{args.game} supports {spec.min_players}-{spec.max_players} players")
     if len(args.agents) < num_players:
         parser.error(
             f"--agents needs at least {num_players} competitors for --num-players {num_players}"
@@ -77,9 +90,13 @@ def main() -> None:
     game = make_game(args.game, num_players=num_players, seed=args.seed)
 
     slot_labels = tournament_labels_for_slots(args.agents)
-    agents: dict[str, Agent] = {}
-    for name, lbl in zip(args.agents, slot_labels, strict=False):
-        agents[lbl] = create_agent(name, game=game, label=lbl, profile=TOURNAMENT)
+    agent_fcts: dict[str, Callable[..., Agent]] = {
+        label: partial(HumanAgent, label=label)
+        if name == "human"
+        else AgentRequest(name, "tournament", TOURNAMENT, label)
+        for name, label in zip(args.agents, slot_labels, strict=True)
+    }
+    agents = {label: seat_agent(factory, game, args.seed) for label, factory in agent_fcts.items()}
 
     print(f"\nTournament: {game.name}")
     print(f"Agents: {list(agents.keys())}")
@@ -88,60 +105,7 @@ def main() -> None:
         print(f"Mode: parallel ({args.workers or 'auto'} workers)")
     print()
 
-    from engine.parallel import GameFactory
-
     game_factory = GameFactory(args.game, num_players=num_players)
-    agent_fcts: dict[str, Callable[..., Agent]] = {}
-
-    for name, lbl in zip(args.agents, slot_labels, strict=False):
-
-        def factory(seed: int | None = None, agent_name: str = name, label: str = lbl) -> Agent:
-            return create_agent(
-                agent_name,
-                game=game,
-                label=label,
-                profile=TOURNAMENT,
-                seed=seed,
-            )
-
-        agent_fcts[lbl] = factory
-
-    if args.parallel:
-        from engine.parallel import AgentFactory
-
-        agent_fcts = {}
-        for name, lbl in zip(args.agents, slot_labels, strict=False):
-            t = name.lower()
-            if t == "mcts":
-                agent_fcts[lbl] = AgentFactory(
-                    "mcts",
-                    iterations=TOURNAMENT.mcts_iterations,
-                    rollout_truncation_depth=-1,
-                    reuse_tree=True,
-                    label=lbl,
-                )
-            elif t == "is_puct":
-                agent_fcts[lbl] = AgentFactory(
-                    "is_puct",
-                    iterations=min(TOURNAMENT.mcts_iterations, 100),
-                    rollout_truncation_depth=-1,
-                    label=lbl,
-                )
-            elif t in ("minimax", "alphabeta"):
-                agent_fcts[lbl] = AgentFactory(
-                    "alphabeta",
-                    depth=default_alphabeta_depth(args.game),
-                    use_transposition_table=True,
-                    label=lbl,
-                )
-            elif t == "belief_alphabeta":
-                agent_fcts[lbl] = AgentFactory(
-                    "belief_alphabeta",
-                    depth=default_alphabeta_depth(args.game),
-                    label=lbl,
-                )
-            else:
-                agent_fcts[lbl] = AgentFactory(t, label=lbl)
 
     tournament = Tournament(
         game=game,
@@ -158,7 +122,11 @@ def main() -> None:
         pimc_worlds=args.pimc_worlds,
         max_turns=args.max_turns,
     )
-    result = tournament.run()
+    try:
+        result = tournament.run()
+    except HumanCancelled as exc:
+        print(f"\n{exc}")
+        return
 
     # Update Elo leaderboard and experiment log
     from experiments.leaderboard import EloLeaderboard
@@ -166,9 +134,11 @@ def main() -> None:
 
     lb = EloLeaderboard(log_dir="logs")
     if result.matches:
-        lb.update_from_matches(args.game, result.matches)
-        print()
-        print(lb.display(game=args.game))
+        rated = [m for m in result.matches if len(m.agent_labels) == 2 and m.score_eligible]
+        if rated:
+            lb.update_from_matches(args.game, rated)
+            print()
+            print(lb.display(game=args.game))
 
         logger = ExperimentLogger(log_dir="logs")
         win_rates = {lbl: result.win_rate(lbl) for lbl in result.agents}
@@ -180,7 +150,10 @@ def main() -> None:
             win_rates=win_rates,
             elo_ratings=elo_ratings,
         )
-        print("\nExperiment logged. Elo updated.")
+        print(
+            "\nExperiment logged.",
+            "Elo updated." if rated else "No eligible two-player match for Elo.",
+        )
     else:
         print()
         print("No matches were played (e.g. only one distinct participant for a 2-player game).")

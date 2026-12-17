@@ -23,6 +23,7 @@ from experiments.scoring_types import (
     ScoringSuite,
 )
 from experiments.search_benchmarking import (
+    StatsPayload,
     collect_benchmark_provenance,
     resolved_agent_settings,
     serializable_search_stats,
@@ -185,7 +186,7 @@ def score_one_opponent(
 
     aggregate = ScoreAccumulator()
     games_detail: list[ScoredGame] = []
-    last_search_stats: dict[str, Any] = {}
+    last_search_stats: StatsPayload = {}
     effective: dict[str, Any] = {}
 
     for case in cases:

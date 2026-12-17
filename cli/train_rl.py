@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import argparse
 import random
-from pathlib import Path
+from dataclasses import fields
 
 from agents.random_agent import RandomAgent
 from cli.argparse_common import add_game_arg, add_seed_arg
 from engine.seeds import resolve_seed
-from games.registry import make_game
-from rl.four_in_a_row_cnn import FourInARowTrainingConfig, train_four_in_a_row
+from games.registry import get_game_spec, make_game
+from rl.contracts import SelfPlayRequest
+from rl.registry import get_learner
 from rl.replay_buffer import ReplayBuffer
 from rl.training_loop import TrainingLoop
 
@@ -54,48 +55,18 @@ def main() -> None:
     add_seed_arg(parser)
     args = parser.parse_args()
 
-    if args.game == "four_in_a_row":
-        bootstrap_iterations = (
-            args.bootstrap_iterations
-            if args.bootstrap_iterations is not None
-            else min(10, args.iterations)
+    learner = get_learner(args.game)
+    if learner.self_play is not None:
+        request = SelfPlayRequest(
+            **{f.name: getattr(args, f.name) for f in fields(SelfPlayRequest)}
         )
-        config = FourInARowTrainingConfig(
-            iterations=args.iterations,
-            games_per_iteration=args.games_per_iter,
-            bootstrap_iterations=bootstrap_iterations,
-            train_steps=args.train_steps,
-            batch_size=args.batch_size,
-            learning_rate=args.learning_rate,
-            replay_capacity=args.replay_capacity,
-            exploration=args.exploration,
-            policy_temperature=args.policy_temperature,
-            eval_games=args.eval_games,
-            save_every=args.save_every,
-            checkpoint_dir=args.checkpoint_dir,
-            resume_from=(
-                args.resume_from
-                or (
-                    str(Path(args.checkpoint_dir) / "four_in_a_row" / "latest.pt")
-                    if args.resume
-                    else None
-                )
-            ),
-            seed=args.seed,
-        )
-        print("\nRL Training: 4 in a Row")
+        print(f"\nRL Training: {get_game_spec(args.game).display_name}")
         print(f"Iterations: {args.iterations}")
         print(f"Games per iteration: {args.games_per_iter}")
-        print(f"Heuristic bootstrap iterations: {bootstrap_iterations}")
-        print(f"Checkpoint dir: {Path(args.checkpoint_dir) / 'four_in_a_row'}")
-        if config.resume_from:
-            print(
-                f"Warm start from {config.resume_from}. Replay and local bootstrap schedule restart."
-            )
-        print()
-
-        history = train_four_in_a_row(config)
-        for row in history:
+        if args.resume or args.resume_from:
+            print("Warm start. Replay and local bootstrap schedule restart.")
+        run = learner.self_play(request)
+        for row in run.history:
             print(
                 f"Iter {row['iteration']}/{args.iterations} | "
                 f"Source: {row['source']} | "
@@ -105,9 +76,7 @@ def main() -> None:
                 f"Policy: {row['policy_loss']:.4f} | "
                 f"Value: {row['value_loss']:.4f}"
             )
-        print(
-            f"\nTraining complete. Latest model: {Path(args.checkpoint_dir) / 'four_in_a_row' / 'latest.pt'}"
-        )
+        print(f"\nTraining complete. Latest model: {run.latest}")
         return
 
     args.seed = resolve_seed(args.seed)

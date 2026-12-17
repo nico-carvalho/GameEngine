@@ -11,6 +11,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Generic
 
+from agents.profiles import INTERACTIVE, AgentProfile
 from engine.game import Action, Game, State
 
 
@@ -72,6 +73,10 @@ class Agent(ABC, Generic[State, Action]):
     KingdominoAction]`` to get type-checked state access in their
     internals.
     """
+
+    # A raw seat keeps its profile across partial factories, pickling and reset.
+    # The match resolves the outer sampling count against the actual game.
+    play_profile: AgentProfile = INTERACTIVE
 
     def __init__(self, label: str | None = None) -> None:
         self._label = label

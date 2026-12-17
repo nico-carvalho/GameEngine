@@ -10,6 +10,29 @@ from strategy.types import FeatureVisibility, StrategyQuestion
 
 class StrategyGameAdapter(ABC):
     game_key: str
+    default_max_arms = 16
+
+    def treatment_labels(self, game: Game, state: Any, actor: int, action: Any) -> list[str]:
+        features = self.action_features(game, state, actor, action)
+        return self.opening_labels(
+            self.action_bin(game, state, actor, action),
+            str(features.get("family", "other")),
+            features,
+        )
+
+    def opening_labels(self, map_bin: str, family: str, features: dict[str, Any]) -> list[str]:
+        return [map_bin, f"family:{family}"]
+
+    def response_arms(
+        self, game: Game, openings: dict[str, Any]
+    ) -> list[tuple[str, str, tuple[Any, ...]]]:
+        return []
+
+    def reply_label(self, first: dict[str, Any], reply: dict[str, Any]) -> str:
+        return f"response:{first['map_bin']}>{reply['map_bin']}"
+
+    def plain_label(self, treatment: str, player_count: int) -> str:
+        return treatment.replace("_", " ")
 
     @abstractmethod
     def state_features(self, game: Game, state: Any, actor: int) -> dict[str, Any]: ...

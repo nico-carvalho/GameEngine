@@ -14,12 +14,13 @@ The action schema differentiates ``SELECT`` (draft), ``PLACE``
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from engine.game import Game
 from games.kingdomino.board import PlacedHalf
 from games.kingdomino.state import KingdominoState, Phase
 from games.kingdomino.tiles import TERRAIN_NAMES, Tile, TileHalf
+from interface.render_types import KingdominoData
 from interface.view_adapter import GameViewAdapter
 
 
@@ -49,14 +50,14 @@ def _placed_json(cell: PlacedHalf) -> dict[str, Any]:
 class KingdominoView(GameViewAdapter):
     """View adapter for Kingdomino."""
 
-    game_type = "kingdomino"
+    game_type: Literal["kingdomino"] = "kingdomino"
 
     def render_data(
         self,
         game: Game,
         state: KingdominoState,
         viewer_pid: int,
-    ) -> dict[str, Any]:
+    ) -> KingdominoData:
         scores = state.get_scores()
 
         boards: dict[str, Any] = {}

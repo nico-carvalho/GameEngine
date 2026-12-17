@@ -38,7 +38,9 @@ Games declare metadata through `GameType`:
 - `GENERAL_SUM`
 - `COOPERATIVE`
 
-All six games are sequential. Four-in-a-Row and International Checkers
+All six game families are sequential. The [registry](games/registry.py)
+exposes seven keys because Klondike has two rule variants.
+Four-in-a-Row and International Checkers
 are deterministic games of perfect information. Schotten Totten, Odin,
 Klondike and Kingdomino involve hidden information. In Kingdomino, players
 see the boards and draft rows while the future stack and removed tiles
@@ -59,20 +61,16 @@ Search and environments use:
 
 ## Imperfect Information
 
-Hidden-information games must not expose private state to search agents.
+An agent's choice must depend only on information available to the acting
+player, including their own hand. [`wrap_if_imperfect`](agents/determinization.py)
+applies perfect-information Monte Carlo (PIMC) to ordinary agents.
+It calls `sample_determinization(state, player_id, rng)` to construct possible
+worlds consistent with that player's observations and combines their votes.
 
-Rule:
-
-> Non-human agents playing imperfect-information games must be wrapped through
-> determinization before `select_action`.
-
-The wrapper calls `sample_determinization(state, player_id, rng)` to produce
-legal worlds consistent with public information. The inner search agent never
-receives the true hidden state.
-
-Belief-aware search should use `information_state_key` and belief sampling.
-Plain non-belief search over sampled worlds is useful only as a diagnostic PIMC
-baseline and must be labeled non-promotion evidence.
+Belief AlphaBeta samples internally. Both IS-PUCT variants also sample
+internally and share search statistics by information set. These agents
+bypass the outer wrapper. See [playing profiles](ARCHITECTURE.md#playing-profiles)
+for the sampling budgets and [RL](RL.md) for teacher eligibility.
 
 ## Action Encoding
 
@@ -84,7 +82,7 @@ All games expose fixed action slots for policies:
 | Schotten Totten | 496 |
 | Kingdomino | 681 |
 | Odin | 3634 |
-| Solitaire | 685 |
+| Solitaire (each variant) | 685 |
 | Checkers (international) | 2500 |
 
 Four-in-a-Row and Schotten Totten have game-specific learners. For
@@ -104,26 +102,25 @@ The engine distinguishes action-policy modes:
 | Mode | Meaning |
 |---|---|
 | `rules` | Raw legal actions only. |
-| `filtered` | Compatibility label; currently the same full legal set as `rules`. |
-| `guarded` | Full legal actions plus optional tactical `forced_action`. |
-| `pruned` | Explicit search-policy subset from `search_actions`, validated as legal and never used as the rules contract. |
+| `filtered` | Keep one representative per exact future-equivalence class when the game supplies a key. |
+| `guarded` | Check the optional tactical `forced_action` and preserve it when reducing equivalent moves. |
+| `pruned` | Validate the subset supplied by `search_actions`, fall back to all legal moves for an empty subset, then reduce exact equivalents. |
 
-This distinction matters for experiments. `guarded` is a labeled tactical
-shortcut and should not be confused with pure AlphaBeta/MCTS search quality.
-For compatibility, plain factory keys such as `heuristic`, `alphabeta`, and
-`mcts` may use guarded tactical shortcuts where games expose `forced_action`;
-explicit `*_rules` aliases keep raw legal play.
-Solitaire UI AlphaBeta/MCTS use `rules` actions. Solitaire heuristic in the UI
-and GA heuristic candidates both use `guarded`, which is full-legal for
-Solitaire because the game has no `forced_action`. Solitaire `pruned` search
-actions remain explicit experiment/profile choices, not the rules contract.
+The [playing profiles](ARCHITECTURE.md#playing-profiles) use `rules` for
+ordinary AlphaBeta and `guarded` for the heuristic and fast MCTS. Standard
+MCTS uses `guarded` except on both Klondike variants, where it uses `rules`.
+Klondike supplies no forced move or equivalence reduction, so `guarded`
+also retains every legal action there. Record the [action policy](engine/action_policy.py)
+explicitly when comparing tactical shortcuts with unassisted search.
 
 ## Single-Player Scoring
 
 In Klondike, a positive reward means the puzzle was solved. A clean
-zero-reward ending counts as a loss. The CLI reports aborted games separately
-and excludes them from the displayed win percentage. Benchmark reports keep
-cutoffs visible so an agent cannot improve its record by failing to finish.
+zero-reward ending counts as a loss. The [match viewer](visualization/match_viewer.py)
+excludes aborted games from its displayed win rate. The arena and tournament
+count attempts in the denominator and award no win for a cutoff. The
+[scorecard](experiments/scoring_runner.py) records cutoffs as descriptive
+losses and excludes them from promotion evidence.
 
 In multiplayer scoring, only seats tied for the highest reward receive draw
 credit. A unique leader wins. Strategy Atlas reports win share separately

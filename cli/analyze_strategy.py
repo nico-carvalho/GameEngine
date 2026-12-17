@@ -9,8 +9,9 @@ from dataclasses import replace
 from pathlib import Path
 
 from strategy.analysis import analyze_store, persist_analysis
+from strategy.planning import freeze_comparisons
 from strategy.presets import GLOBAL_PRESETS, atlas_preset, strategy_preset
-from strategy.runner import StrategyRunner, freeze_comparisons
+from strategy.runner import StrategyRunner
 from strategy.service import StrategyCatalog
 from strategy.sharding import run_parallel_strategy
 from strategy.store import StrategyStore
@@ -210,9 +211,9 @@ def main() -> None:
         print(json.dumps(analysis["run"] | {"summary": analysis["summary"]}, indent=2))
     elif args.command == "rebuild":
         with StrategyStore(args.database) as store:
-            analysis = analyze_store(store)
-        args.output.write_text(json.dumps(analysis, indent=2), encoding="utf-8")
-        print(json.dumps({"output": str(args.output), "run": analysis["run"]}, indent=2))
+            rebuilt = analyze_store(store)
+        args.output.write_text(json.dumps(rebuilt, indent=2), encoding="utf-8")
+        print(json.dumps({"output": str(args.output), "run": rebuilt["run"]}, indent=2))
     elif args.command == "migrate":
         with StrategyStore(args.database) as store:
             if store.run_payload()["status"] in {"complete", "publishing"}:

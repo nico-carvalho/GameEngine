@@ -98,7 +98,7 @@ python -m cli.score_rl_checkpoint \
 The implementation remains 4IR-first:
 
 1. `exp_000_game_probe`: inspect the game/environment contract.
-2. `exp_001_random`: random, heuristic, tuned heuristic, MCTS, AlphaBeta baselines.
+2. `exp_001_random` compares the eight [public opponents](../ARCHITECTURE.md#playing-profiles) and the historical tuned heuristic on seeded deals.
 3. `exp_010_tabular_q`: tabular Q-learning on tiny 4IR.
 4. `exp_011_tabular_sarsa`: SARSA and Expected SARSA.
 5. `exp_015_linear_q`: feature-based linear Q-learning.

@@ -13,9 +13,8 @@ from pathlib import Path
 
 from cli.argparse_common import add_logging_args, add_seed_arg, configure_from_args
 from experiments.search_benchmarking import (
-    MATRIX_PROFILES,
     PROFILE_MODEL_KEYS,
-    TOURNAMENT_SEARCH_PROFILE,
+    SEARCH_PROFILES,
     collect_benchmark_provenance,
     search_model_keys,
 )
@@ -30,10 +29,7 @@ from experiments.search_profile_runner import (
 from games.registry import get_game_keys
 
 MODEL_KEYS = PROFILE_MODEL_KEYS
-PROFILE_CHOICES = {
-    **MATRIX_PROFILES,
-    "tournament": TOURNAMENT_SEARCH_PROFILE,
-}
+PROFILE_CHOICES = SEARCH_PROFILES
 
 # Backward-compatible names used by tests and old ad hoc scripts.
 _profile_one = profile_random_vs_model
@@ -71,7 +67,13 @@ def main() -> None:
         default=None,
         help="Stop each profile after this many model decisions.",
     )
-    parser.add_argument("--pimc-worlds", type=int, default=1)
+    parser.add_argument("--pimc-worlds", type=int)
+    parser.add_argument(
+        "--reuse-tree",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Override the profile's MCTS tree reuse where the game permits it.",
+    )
     parser.add_argument("--num-players", type=int, default=None)
     parser.add_argument(
         "--alphabeta-time-limit-sec",
@@ -90,8 +92,12 @@ def main() -> None:
         profile = replace(
             PROFILE_CHOICES[args.profile], alphabeta_time_limit_sec=args.alphabeta_time_limit_sec
         )
+        if args.reuse_tree is not None:
+            profile = replace(profile, reuse_tree=args.reuse_tree)
         for game_key in args.games:
-            validate_profile_settings(game_key, args.num_players, args.pimc_worlds)
+            validate_profile_settings(
+                game_key, args.num_players, 1 if args.pimc_worlds is None else args.pimc_worlds
+            )
         if args.max_model_moves is not None and args.max_model_moves < 1:
             raise ValueError("max_model_moves must be >= 1")
     except ValueError as exc:

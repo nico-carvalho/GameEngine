@@ -12,10 +12,8 @@ benchmarks, fitness eval) the same determinization + environment
 construction path, so a fix to the "did this match time out" handling
 only needs to land in one place.
 
-This module depends only on ``engine.*`` and ``agents.determinization`` —
-nothing here knows about aggregation (wins / Elo / fitness), so it
-can be pulled into the GA tuner without creating a tournament-tuner
-dependency cycle.
+The runner depends on the engine, agent profiles and determinization.
+Callers handle wins, Elo and fitness independently.
 """
 
 from __future__ import annotations
@@ -24,7 +22,9 @@ from collections.abc import Sequence
 from typing import Any
 
 from agents.determinization import wrap_if_imperfect
+from agents.profiles import play_worlds, seat_worlds
 from engine.environment import Environment, MatchObserver, MatchResult
+from engine.errors import GameEngineError
 from engine.game import Game
 from engine.seeds import derive_seed
 
@@ -37,7 +37,7 @@ def run_match(
     determinization_seed: int | None = None,
     strict: bool = True,
     strict_reproducible: bool = False,
-    pimc_worlds: int = 1,
+    pimc_worlds: int | tuple[int, ...] | None = None,
     max_turns: int = 10_000,
     initial_state: Any | None = None,
     log_aborts: bool = True,
@@ -53,7 +53,7 @@ def run_match(
     Args:
         game: Prepared :class:`Game` instance. *Not* re-constructed —
             callers wanting fresh state across matches should pass a
-            new instance each call (or use :class:`engine.parallel.GameFactory`).
+            new instance each call (or use :class:`experiments.parallel.GameFactory`).
         agents: One agent per seat, in ``player_id`` order.
         chance_seed: Seed the chance-node RNG inside the environment.
             ``None`` = non-deterministic. Required in strict-reproducible
@@ -66,9 +66,8 @@ def run_match(
         strict_reproducible: Forwarded to :class:`Environment`. When
             ``True`` on a stochastic game, omitting ``chance_seed``
             raises :class:`engine.errors.ReproducibilityError`.
-        pimc_worlds: Number of determinization worlds used by the
-            imperfect-info wrapper. ``1`` is the minimum that still
-            prevents hidden-info leakage.
+        pimc_worlds: Override outer sampling for all agents or in seat order.
+            When omitted, resolve each agent's profile against the game.
         max_turns: Safety cap on total actions. Hitting the cap in
             strict mode raises :class:`engine.errors.MaxTurnsExceeded`.
         log_aborts: When ``False`` suppress lenient-mode warning logs for
@@ -78,12 +77,18 @@ def run_match(
         The :class:`MatchResult` produced by the environment, including
         rewards, move log, and timings.
     """
+    if isinstance(pimc_worlds, tuple):
+        if len(pimc_worlds) != len(agents):
+            raise ValueError("Expected one PIMC budget per seat")
+        worlds = tuple(play_worlds(game, count) for count in pimc_worlds)
+    else:
+        worlds = tuple(seat_worlds(game, agent, pimc_worlds) for agent in agents)
     wrapper_seed = chance_seed if determinization_seed is None else determinization_seed
     wrapped = [
         wrap_if_imperfect(
             a,
             game,
-            num_worlds=pimc_worlds,
+            num_worlds=worlds[seat],
             seed=derive_seed(wrapper_seed, f"world:v2:{seat}")
             if wrapper_seed is not None
             else None,
@@ -101,7 +106,26 @@ def run_match(
         log_aborts=log_aborts,
         observer=observer,
     )
-    return env.run()
+    try:
+        result = env.run()
+    except GameEngineError as error:
+        partial = getattr(error, "partial_result", None)
+        if isinstance(partial, MatchResult):
+            partial.pimc_worlds = worlds
+        raise
+    result.pimc_worlds = worlds
+    return result
 
 
-__all__ = ["run_match"]
+def budget_summary(observed: set[tuple[str, int]]) -> int | dict[str, int | list[int]]:
+    """Keep scalar reports for fixed budgets and retain changes across deals."""
+    counts = {count for _, count in observed}
+    if len(counts) == 1:
+        return next(iter(counts))
+    by_label: dict[str, list[int]] = {}
+    for label, count in sorted(observed):
+        by_label.setdefault(label, []).append(count)
+    return {label: values[0] if len(values) == 1 else values for label, values in by_label.items()}
+
+
+__all__ = ["budget_summary", "run_match"]

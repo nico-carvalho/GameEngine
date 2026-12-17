@@ -90,6 +90,29 @@ function setupApp() {
     return { ...ctx, socket, fetchCalls };
 }
 
+test("shared Python WebSocket examples drive actions, privacy and game over", () => {
+    const examples = require("../fixtures/websocket-v1.json");
+    const { document, socket, fetchCalls } = setupApp();
+    const session_id = "fixture";
+    function send(event) {
+        socket.message({session_id, ...event, future_field: true});
+    }
+    send({type: "game_created"});
+    send(examples.owner);
+    dispatchClick(document.querySelector('#action-bar button[data-kind="DROP"]'));
+    assert.deepEqual(socket.sent.at(-1), {
+        type: "action", session_id, revision: 0, action: {kind: "DROP", column: 0},
+    });
+    send(examples.spectator);
+    assert.equal(document.querySelectorAll("#action-bar button").length, 0);
+    send(examples.chance);
+    assert.match(document.querySelector("#action-bar").textContent, /Resolving chance/);
+    send(examples.terminal);
+    send(examples.over);
+    assert.equal(document.querySelector("#game-over-title").textContent, "Player 0 wins!");
+    assert.equal(fetchCalls.length, 2);
+});
+
 test("Undo message includes active session id", () => {
     const { document, socket } = setupApp();
     socket.message({

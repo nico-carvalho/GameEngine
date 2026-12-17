@@ -11,10 +11,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from engine.game import Game
-from engine.parallel import match_agents
 from engine.seeds import derive_seed, resolve_seed
 from experiments.match_metrics import MatchMetrics
-from experiments.match_runner import run_match
+from experiments.match_runner import budget_summary, run_match
+from experiments.parallel import match_agents
 
 
 @dataclass
@@ -43,7 +43,7 @@ class Benchmark:
         seed: int | None = 0,
         strict: bool = True,
         strict_reproducible: bool = True,
-        pimc_worlds: int = 1,
+        pimc_worlds: int | None = None,
         max_turns: int = 10_000,
         agent_factories: dict[str, Callable[..., Any]] | None = None,
         game_factory: Callable[[int], Game] | None = None,
@@ -68,12 +68,13 @@ class Benchmark:
             "seed": self.seed,
             "agent_seed_schedule": "v2: derive_seed(deal, agents:v2) + seat",
         }
-        self.metadata = {**integrity, "integrity": integrity}
+        self.metadata: dict[str, Any] = {**integrity, "integrity": integrity}
 
     def run(self) -> dict[str, AgentMetrics]:
         """Run the benchmark and return metrics per agent."""
         labels = list(self.agents.keys())
         metrics = {label: AgentMetrics(label=label) for label in labels}
+        observed: set[tuple[str, int]] = set()
 
         for game_num in range(self.num_games):
             match_seed = self.seed + game_num
@@ -90,12 +91,16 @@ class Benchmark:
                 max_turns=self.max_turns,
             )
 
+            observed.update(zip(labels, result.pimc_worlds, strict=True))
             for i, lbl in enumerate(labels):
                 metrics[lbl].record_match_result(result, i)
 
             if self.verbose and (game_num + 1) % 10 == 0:
                 print(f"  Game {game_num + 1}/{self.num_games}")
 
+        if observed:
+            budgets = budget_summary(observed)
+            self.metadata["pimc_worlds"] = self.metadata["integrity"]["pimc_worlds"] = budgets
         if self.verbose:
             print(f"\nBenchmark Results ({self.game.name}):")
             print("-" * 60)

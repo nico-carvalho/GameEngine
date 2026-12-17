@@ -1,0 +1,607 @@
+"""Genetic search, validation and promotion for heuristic weights."""
+
+from __future__ import annotations
+
+import math
+from collections import Counter
+from dataclasses import dataclass, replace
+from functools import partial
+
+from agents.defaults import (
+    GA_OPPONENT,
+    create_agent,
+    make_heuristic,
+    make_weighted_heuristic,
+)
+from agents.heuristic_agent import HeuristicAgent
+from algorithms.evolutionary.genetic import GeneticOptimizer
+from engine.action_policy import ActionPolicyMode
+from engine.config_registry import ConfigRegistry
+from engine.environment import MatchResult
+from engine.game import Game
+from engine.seeds import derive_seed
+from experiments.heuristic_promotion import (
+    check_tuning_schedule,
+    promote_heuristic_config_if_better,
+    reserved_deals,
+)
+from experiments.logger import ExperimentLogger
+from experiments.match_metrics import seat_outcome
+from experiments.match_runner import run_match
+from games.registry import get_game_spec, make_game, spec_for_game
+
+HEURISTIC_WEIGHTS: dict[str, dict[str, float]] = {}
+
+
+@dataclass(frozen=True)
+class FitnessSettings:
+    """Static GA fitness settings shared by sequential and worker modes."""
+
+    game_name: str
+    num_players: int
+    opponent_name: str
+    games_per_eval: int
+    seed_base: int
+    seat_swap: bool
+    pimc_worlds: int
+    draw_score: float
+    score_margin_weight: float
+    score_margin_scale: float
+    win_speed_weight: float
+    strict_matches: bool
+    max_turns: int
+    generation_index: int = 0
+    seed_batch_stride: int = 0
+    log_match_aborts: bool = False
+    solitaire_outcome_scoring: bool = False
+    solitaire_loss_progress_weight: float = 0.20
+    solitaire_max_turn_abort_score: float = -0.25
+    framework_abort_score: float = -0.50
+    validation: bool = False
+
+
+@dataclass(frozen=True)
+class FitnessReport:
+    fitness: float
+    games: int
+    wins: int
+    draws: int
+    losses: int
+    aborts: int
+    outcome_counts: dict[str, int]
+    avg_turns: float
+    avg_win_turns: float | None
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "fitness": self.fitness,
+            "games": self.games,
+            "wins": self.wins,
+            "draws": self.draws,
+            "losses": self.losses,
+            "aborts": self.aborts,
+            "outcome_counts": dict(sorted(self.outcome_counts.items())),
+            "avg_turns": self.avg_turns,
+            "avg_win_turns": self.avg_win_turns,
+        }
+
+    def summary(self) -> str:
+        max_turns = self.outcome_counts.get("abort:max_turns_exceeded", 0)
+        win_turns = f"{self.avg_win_turns:.1f}" if self.avg_win_turns is not None else "n/a"
+        return (
+            f"wins={self.wins}/{self.games}, losses={self.losses}, "
+            f"aborts={self.aborts} (max_turns={max_turns}), "
+            f"avg_win_turns={win_turns}"
+        )
+
+
+def _load_default_weights() -> None:
+    """Populate ``HEURISTIC_WEIGHTS`` lazily from each game's evaluation module."""
+    if HEURISTIC_WEIGHTS:
+        return
+    from games.four_in_a_row.evaluation import DEFAULT_WEIGHTS as FIR_WEIGHTS
+    from games.kingdomino.evaluation import DEFAULT_WEIGHTS as KD_WEIGHTS
+    from games.odin.evaluation import DEFAULT_WEIGHTS as OD_WEIGHTS
+    from games.schotten_totten.evaluation import DEFAULT_WEIGHTS as ST_WEIGHTS
+    from games.solitaire.evaluation import DEFAULT_WEIGHTS as SOL_WEIGHTS
+
+    HEURISTIC_WEIGHTS["four_in_a_row"] = FIR_WEIGHTS
+    HEURISTIC_WEIGHTS["schotten_totten"] = ST_WEIGHTS
+    HEURISTIC_WEIGHTS["kingdomino"] = KD_WEIGHTS
+    HEURISTIC_WEIGHTS["odin"] = OD_WEIGHTS
+    HEURISTIC_WEIGHTS["solitaire"] = HEURISTIC_WEIGHTS["solitaire_legacy"] = SOL_WEIGHTS
+
+
+def _make_weighted_agent(game: Game, weights: dict[str, float]) -> HeuristicAgent:
+    """Create a HeuristicAgent with custom heuristic weights.
+
+    Keep the candidate action policy aligned with the default UI heuristic
+    (`heuristic`), so GA tuning measures the same decision boundary players see.
+    """
+    if spec_for_game(game).family == "solitaire":
+        return make_heuristic(game=game, weights=weights, label="Candidate")
+    return make_weighted_heuristic(
+        game,
+        weights,
+        label="Candidate",
+        action_policy_mode=ActionPolicyMode.GUARDED,
+    )
+
+
+def _match_candidate_score(
+    result: MatchResult,
+    candidate_pid: int,
+    settings: FitnessSettings,
+) -> float:
+    """Score one match from the candidate seat's point of view."""
+    if not result.score_eligible:
+        if settings.solitaire_outcome_scoring and result.capped:
+            return settings.solitaire_max_turn_abort_score
+        return settings.framework_abort_score if settings.solitaire_outcome_scoring else 0.0
+
+    if len(result.rewards) == 1:
+        score = result.rewards.get(candidate_pid, 0.0)
+        if score > 0.0:
+            return score + settings.win_speed_weight / max(1, result.num_turns)
+        if settings.solitaire_outcome_scoring:
+            score += settings.solitaire_loss_progress_weight * _solitaire_progress_score(result)
+        return score
+
+    outcome = seat_outcome(result.rewards, candidate_pid)
+    if outcome == "win":
+        score = 1.0 + settings.win_speed_weight / max(1, result.num_turns)
+    else:
+        score = settings.draw_score if outcome == "draw" else 0.0
+
+    if settings.score_margin_weight:
+        candidate_reward = result.rewards.get(candidate_pid, 0.0)
+        other_rewards = [reward for pid, reward in result.rewards.items() if pid != candidate_pid]
+        best_other = max(other_rewards) if other_rewards else 0.0
+        margin = candidate_reward - best_other
+        scale = max(1e-9, settings.score_margin_scale)
+        score += settings.score_margin_weight * math.tanh(margin / scale)
+    return score
+
+
+def _solitaire_progress_score(result: MatchResult) -> float:
+    """Small partial-credit signal for clean non-winning Solitaire terminals."""
+    metrics = result.state_metrics
+    foundation = float(metrics.get("foundation_count", 0.0)) / 52.0
+    hidden_revealed = 1.0 - (float(metrics.get("face_down_tableau_count", 21.0)) / 21.0)
+    progress = 0.70 * foundation + 0.30 * hidden_revealed
+    if result.terminal_reason == "repeated_position":
+        progress *= 0.50
+    return max(0.0, min(1.0, progress))
+
+
+def _play_candidate_match(
+    config: dict[str, float],
+    settings: FitnessSettings,
+    seed: int,
+    candidate_pid: int,
+) -> tuple[float, MatchResult]:
+    game = make_game(
+        settings.game_name,
+        num_players=settings.num_players,
+        seed=seed,
+    )
+    candidate = _make_weighted_agent(game, config)
+    agents = [
+        candidate
+        if pid == candidate_pid
+        else create_agent(
+            settings.opponent_name,
+            game=game,
+            profile=GA_OPPONENT,
+            seed=derive_seed(seed, f"tuning:v2:opponent:{pid}"),
+            label="MCTS-Opponent" if settings.opponent_name == "mcts" else None,
+        )
+        for pid in range(settings.num_players)
+    ]
+    initial_state = None
+    if settings.validation and settings.game_name == "four_in_a_row":
+        from games.four_in_a_row.game import FourInARowGame
+        from games.four_in_a_row.openings import STANDARD_OPENINGS
+
+        assert isinstance(game, FourInARowGame)
+        initial_state = STANDARD_OPENINGS[1].build_state(game)
+    result = run_match(
+        game,
+        agents,
+        initial_state=initial_state,
+        chance_seed=derive_seed(seed, "tuning:v2:chance"),
+        determinization_seed=seed,
+        strict=settings.strict_matches,
+        strict_reproducible=True,
+        pimc_worlds=settings.pimc_worlds,
+        max_turns=settings.max_turns,
+        log_aborts=settings.log_match_aborts,
+    )
+    return _match_candidate_score(result, candidate_pid, settings), result
+
+
+def _evaluate_report(
+    config: dict[str, float],
+    settings: FitnessSettings,
+) -> FitnessReport:
+    total = 0.0
+    wins = draws = losses = aborts = 0
+    total_turns = 0
+    win_turns: list[int] = []
+    outcome_counts: Counter[str] = Counter()
+    for i in range(settings.games_per_eval):
+        seed = _candidate_seed(settings, i)
+        candidate_pid = i % settings.num_players if settings.seat_swap else 0
+        score, result = _play_candidate_match(config, settings, seed, candidate_pid)
+        total += score
+        total_turns += result.num_turns
+        outcome = _candidate_outcome_name(result, candidate_pid)
+        outcome_counts[outcome] += 1
+        if outcome.startswith("abort:"):
+            aborts += 1
+        elif outcome == "win":
+            wins += 1
+            win_turns.append(result.num_turns)
+        elif outcome == "draw":
+            draws += 1
+        else:
+            losses += 1
+    games = max(1, settings.games_per_eval)
+    return FitnessReport(
+        fitness=total / games,
+        games=settings.games_per_eval,
+        wins=wins,
+        draws=draws,
+        losses=losses,
+        aborts=aborts,
+        outcome_counts=dict(outcome_counts),
+        avg_turns=total_turns / games,
+        avg_win_turns=(sum(win_turns) / len(win_turns)) if win_turns else None,
+    )
+
+
+def _candidate_seed(settings: FitnessSettings, index: int) -> int:
+    if settings.validation:
+        return derive_seed(settings.seed_base, f"validation:v2:{index}")
+    return (
+        settings.seed_base * 10_000 + settings.generation_index * settings.seed_batch_stride + index
+    )
+
+
+def _candidate_outcome_name(result: MatchResult, candidate_pid: int) -> str:
+    if not result.score_eligible:
+        if result.capped:
+            return "abort:max_turns_exceeded"
+        return f"abort:{result.abort_reason or 'unknown'}"
+    outcome = seat_outcome(result.rewards, candidate_pid)
+    if len(result.rewards) == 1 and outcome == "loss":
+        return f"loss:{result.terminal_reason or 'loss'}"
+    return outcome
+
+
+def _evaluate_validation(
+    config: dict[str, float],
+    settings: FitnessSettings,
+    validation_games: int,
+    validation_seed: int,
+    validation_opponent: str,
+) -> FitnessReport:
+    validation_settings = replace(
+        settings,
+        opponent_name=validation_opponent,
+        games_per_eval=validation_games,
+        validation=True,
+        seed_base=validation_seed,
+        generation_index=0,
+        seed_batch_stride=0,
+    )
+    return _evaluate_report(config, validation_settings)
+
+
+def _parallel_fitness(
+    task: tuple[dict[str, float], FitnessSettings],
+) -> FitnessReport:
+    config, settings = task
+    return _evaluate_report(config, settings)
+
+
+class InvalidTuningOptions(ValueError):
+    """Inconsistent seed rotation settings."""
+
+
+@dataclass(frozen=True)
+class TuningOptions:
+    game: str
+    opponent: str
+    config_dir: str
+    log_dir: str
+    promotion_suite: str
+    generations: int
+    population: int
+    games_per_eval: int
+    pimc_worlds: int
+    max_turns: int
+    validation_games: int
+    workers: int
+    mutation_rate: float
+    mutation_scale: float
+    draw_score: float
+    score_margin_weight: float
+    score_margin_scale: float
+    win_speed_weight: float
+    solitaire_loss_progress_weight: float
+    solitaire_max_turn_abort_score: float
+    framework_abort_score: float
+    seat_swap: bool
+    legacy_fitness: bool
+    rotate_eval_seeds: bool
+    fixed_eval_seeds: bool
+    show_match_abort_warnings: bool
+    strict_matches: bool
+    skip_best_promotion: bool
+    eval_seed_stride: int | None
+    validation_seed: int | None
+    seed: int | None
+    max_validation_abort_rate: float | None
+    validation_opponent: str | None
+
+
+def run_tuning(args: TuningOptions) -> None:
+    """Run the same fitness function in-process and in spawned workers."""
+    _load_default_weights()
+    spec = get_game_spec(args.game)
+    game = make_game(args.game, num_players=spec.default_players, seed=args.seed)
+
+    base_weights = HEURISTIC_WEIGHTS.get(args.game, {})
+    if not base_weights:
+        print(f"No default heuristic weights for {args.game}")
+        return
+    if args.rotate_eval_seeds and args.fixed_eval_seeds:
+        raise InvalidTuningOptions("--rotate-eval-seeds and --fixed-eval-seeds cannot both be set")
+
+    solitaire_outcome_scoring = (
+        args.game in {"solitaire", "solitaire_legacy"} and not args.legacy_fitness
+    )
+    rotate_eval_seeds = args.rotate_eval_seeds or (
+        args.game in {"solitaire", "solitaire_legacy"} and not args.fixed_eval_seeds
+    )
+    seed_batch_stride = 0
+    if rotate_eval_seeds:
+        seed_batch_stride = (
+            args.eval_seed_stride if args.eval_seed_stride is not None else args.games_per_eval
+        )
+        if seed_batch_stride < 1:
+            raise InvalidTuningOptions(
+                "--eval-seed-stride must be positive when seed rotation is enabled"
+            )
+    validation_abort_rate_limit = args.max_validation_abort_rate
+    if (
+        validation_abort_rate_limit is None
+        and args.game in {"solitaire", "solitaire_legacy"}
+        and args.validation_games
+    ):
+        validation_abort_rate_limit = 0.10
+
+    settings = FitnessSettings(
+        game_name=args.game,
+        num_players=game.num_players,
+        opponent_name=args.opponent,
+        games_per_eval=args.games_per_eval,
+        seed_base=args.seed or 0,
+        seat_swap=args.seat_swap,
+        pimc_worlds=args.pimc_worlds,
+        draw_score=args.draw_score,
+        score_margin_weight=args.score_margin_weight,
+        score_margin_scale=args.score_margin_scale,
+        win_speed_weight=args.win_speed_weight,
+        strict_matches=args.strict_matches,
+        max_turns=args.max_turns,
+        seed_batch_stride=seed_batch_stride,
+        log_match_aborts=args.show_match_abort_warnings,
+        solitaire_outcome_scoring=solitaire_outcome_scoring,
+        solitaire_loss_progress_weight=args.solitaire_loss_progress_weight,
+        solitaire_max_turn_abort_score=args.solitaire_max_turn_abort_score,
+        framework_abort_score=args.framework_abort_score,
+    )
+    validation_opponent = args.validation_opponent or args.opponent
+    validation_seed = (
+        args.validation_seed if args.validation_seed is not None else settings.seed_base + 9999
+    )
+
+    schedule = {
+        "schedule": "tuning-v2",
+        "fitness_seed": settings.seed_base,
+        "generations": args.generations,
+        "games_per_eval": args.games_per_eval,
+        "seed_batch_stride": seed_batch_stride,
+        "validation_games": args.validation_games,
+        "validation_seed": validation_seed,
+    }
+    check_tuning_schedule(
+        schedule,
+        set()
+        if args.skip_best_promotion
+        else reserved_deals(args.game, args.promotion_suite, settings.seed_base),
+    )
+
+    print(f"\nGA Heuristic Tuning: {game.name}")
+    print(f"Generations: {args.generations} | Population: {args.population}")
+    print(f"Games per eval seeds: {args.games_per_eval} | Opponent: {args.opponent}")
+    if args.seat_swap:
+        print(f"Seat swap: enabled ({args.games_per_eval} total games per config, balanced seats)")
+    else:
+        print("Seat swap: disabled")
+    print(
+        "Seed batches: "
+        + (
+            f"rotating per generation (stride={seed_batch_stride})"
+            if rotate_eval_seeds
+            else "fixed across generations"
+        )
+    )
+    if solitaire_outcome_scoring:
+        print(
+            "Solitaire scoring: outcome-aware "
+            f"(clean-loss progress weight={args.solitaire_loss_progress_weight}, "
+            f"max-turn abort score={args.solitaire_max_turn_abort_score})"
+        )
+    if args.validation_games:
+        print(
+            "Validation: "
+            f"{args.validation_games} seed(s) vs {validation_opponent} "
+            f"from seed base {validation_seed}"
+        )
+        if validation_abort_rate_limit is not None:
+            print(f"Validation abort-rate gate: <= {validation_abort_rate_limit:.1%}")
+    print(f"Workers: {args.workers} (parallel)" if args.workers > 1 else "Workers: 1 (sequential)")
+    print(f"Base weights: {base_weights}")
+    print()
+
+    worker_args_factory = (
+        (lambda generation: replace(settings, generation_index=generation))
+        if rotate_eval_seeds
+        else None
+    )
+
+    optimizer = GeneticOptimizer(
+        base_config=base_weights,
+        fitness_fn=partial(_evaluate_report, settings=settings),
+        population_size=args.population,
+        generations=args.generations,
+        mutation_rate=args.mutation_rate,
+        mutation_scale=args.mutation_scale,
+        seed=args.seed,
+        worker_fn=_parallel_fitness,
+        worker_args=settings,
+        worker_args_factory=worker_args_factory,
+        n_workers=args.workers,
+    )
+
+    best = optimizer.run(verbose=True)
+
+    print(f"\nBest config (fitness={best.fitness:.4f}):")
+    for k, v in sorted(best.config.items()):
+        print(f"  {k}: {v:.6f}")
+
+    validation_report = None
+    validation_abort_gate_passed = True
+    validation_abort_rate = None
+    if args.validation_games:
+        validation_report = _evaluate_validation(
+            best.config,
+            settings,
+            args.validation_games,
+            validation_seed,
+            validation_opponent,
+        )
+        print(f"\nValidation fitness vs {validation_opponent}: {validation_report.fitness:.4f}")
+        print(
+            "Validation breakdown: "
+            f"wins={validation_report.wins}, "
+            f"draws={validation_report.draws}, "
+            f"losses={validation_report.losses}, "
+            f"aborts={validation_report.aborts}, "
+            f"games={validation_report.games}"
+        )
+        print(
+            "Validation outcomes: "
+            + ", ".join(
+                f"{key}={value}" for key, value in sorted(validation_report.outcome_counts.items())
+            )
+        )
+        if validation_report.avg_win_turns is not None:
+            print(f"Validation avg winning turns: {validation_report.avg_win_turns:.1f}")
+        if validation_abort_rate_limit is not None:
+            validation_abort_rate = validation_report.aborts / max(1, validation_report.games)
+            validation_abort_gate_passed = validation_abort_rate <= validation_abort_rate_limit
+            print(
+                "Validation abort-rate gate: "
+                f"{validation_abort_rate:.1%} <= {validation_abort_rate_limit:.1%} "
+                f"({'passed' if validation_abort_gate_passed else 'failed'})"
+            )
+
+    registry = ConfigRegistry(base_dir=args.config_dir)
+    metadata = {
+        **schedule,
+        "fitness": best.fitness,
+        "opponent": args.opponent,
+        "population": args.population,
+        "seat_swap": args.seat_swap,
+        "pimc_worlds": args.pimc_worlds,
+        "draw_score": args.draw_score,
+        "score_margin_weight": args.score_margin_weight,
+        "score_margin_scale": args.score_margin_scale,
+        "win_speed_weight": args.win_speed_weight,
+        "strict_matches": args.strict_matches,
+        "max_turns": args.max_turns,
+        "seed_rotation": rotate_eval_seeds,
+        "solitaire_outcome_scoring": solitaire_outcome_scoring,
+        "solitaire_loss_progress_weight": args.solitaire_loss_progress_weight,
+        "solitaire_max_turn_abort_score": args.solitaire_max_turn_abort_score,
+        "framework_abort_score": args.framework_abort_score,
+    }
+    if validation_report is not None:
+        metadata.update(
+            {
+                "validation_fitness": validation_report.fitness,
+                "validation_opponent": validation_opponent,
+                "validation_wins": validation_report.wins,
+                "validation_draws": validation_report.draws,
+                "validation_losses": validation_report.losses,
+                "validation_aborts": validation_report.aborts,
+                "validation_outcome_counts": validation_report.outcome_counts,
+                "validation_avg_turns": validation_report.avg_turns,
+                "validation_avg_win_turns": validation_report.avg_win_turns,
+                "validation_abort_rate": validation_abort_rate,
+                "validation_abort_rate_limit": validation_abort_rate_limit,
+                "validation_abort_gate_passed": validation_abort_gate_passed,
+            }
+        )
+    entry = registry.save(
+        game=args.game,
+        agent_type="heuristic",
+        params=best.config,
+        metadata=metadata,
+    )
+    print(f"\nSaved as: {entry}")
+
+    if not args.skip_best_promotion and validation_abort_gate_passed:
+        promotion = promote_heuristic_config_if_better(
+            game_key=args.game,
+            candidate=entry,
+            config_dir=args.config_dir,
+            suite_name=args.promotion_suite,
+            profile_name="default",
+            seed=args.seed or 0,
+            max_turns=args.max_turns,
+            pimc_worlds=args.pimc_worlds,
+        )
+        print(
+            "Best-model promotion: "
+            f"{'promoted' if promotion.promoted else 'kept incumbent'} "
+            f"({promotion.reason})"
+        )
+    elif not args.skip_best_promotion:
+        print("Best-model promotion: kept incumbent (validation abort-rate gate failed)")
+
+    logger = ExperimentLogger(log_dir=args.log_dir)
+    logger.log_tuning(
+        game=args.game,
+        agent_type="heuristic",
+        generations=args.generations,
+        population_size=args.population,
+        best_config=best.config,
+        best_fitness=best.fitness,
+        notes=(
+            f"Opponent: {args.opponent}; seat_swap={args.seat_swap}; "
+            f"seed_rotation={rotate_eval_seeds}; "
+            f"validation={validation_report.fitness if validation_report else None}; "
+            f"validation_aborts={validation_report.aborts if validation_report else None}"
+        ),
+    )
+    print("Experiment logged.")
+
+    if optimizer.history:
+        history_path = f"{args.log_dir}/{args.game}_tuning_history.json"
+        optimizer.save_history(history_path)
+        print(f"History saved to: {history_path}")

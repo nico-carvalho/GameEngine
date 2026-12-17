@@ -9,11 +9,12 @@ the ``viewer_pid`` passed to :meth:`render_data`.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from engine.game import Game
 from games.schotten_totten.cards import ClanCard
 from games.schotten_totten.state import HAND_SIZE, NUM_FRONTIERS, SchottenTottenState
+from interface.render_types import SchottenTottenData
 from interface.view_adapter import GameViewAdapter
 
 
@@ -24,14 +25,14 @@ def _card_json(card: ClanCard) -> dict[str, Any]:
 class SchottenTottenView(GameViewAdapter):
     """View adapter for Schotten Totten."""
 
-    game_type = "schotten_totten"
+    game_type: Literal["schotten_totten"] = "schotten_totten"
 
     def render_data(
         self,
         game: Game,
         state: SchottenTottenState,
         viewer_pid: int,
-    ) -> dict[str, Any]:
+    ) -> SchottenTottenData:
         spectator = viewer_pid not in (0, 1)
         viewer_pid = 0 if spectator else viewer_pid
         opp = 1 - viewer_pid

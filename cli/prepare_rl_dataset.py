@@ -8,7 +8,7 @@ import math
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from rl.dataset_split import position_key, split_positions
+from rl.dataset_split import DEDUPE_SCHEMA, PARTITION_SCHEMA, dedupe_key, split_positions
 from rl.four_in_a_row_data import search_example_with_tactical_policy_target
 from rl.provenance import file_sha256, write_dataset_provenance
 from rl.search_data import SearchDataExample, read_search_data
@@ -23,7 +23,7 @@ def main() -> None:
     parser.add_argument(
         "--dedupe",
         action="store_true",
-        help="Keep the first example per canonical model input, grouping 4IR reflections.",
+        help="Keep one example per learning identity and canonical input, grouping 4IR reflections.",
     )
     parser.add_argument(
         "--hash-split",
@@ -142,7 +142,8 @@ def _write_provenance(
         "hash_split": True,
         "split_mode": "canonical_group_hash",
         "held_out": bool(held_out),
-        "partition_schema": "model_inputs.v4",
+        "partition_schema": PARTITION_SCHEMA,
+        "dedupe_schema": DEDUPE_SCHEMA if args.dedupe else None,
         "input_encoder": "4IR two CNN planes / Schotten observation tensor; perspective encoded in features",
         "grouping": "feature-identical inputs and 4IR horizontal reflections; masks excluded conservatively",
         "training_dataset": str(Path(args.train_out).resolve()),
@@ -155,15 +156,11 @@ def _write_provenance(
     write_dataset_provenance(path, payload)
 
 
-def _example_hash(example: SearchDataExample) -> str:
-    return position_key(example)
-
-
 def _dedupe_examples(examples: list[SearchDataExample]) -> list[SearchDataExample]:
-    seen: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     out: list[SearchDataExample] = []
     for example in examples:
-        key = _example_hash(example)
+        key = dedupe_key(example)
         if key in seen:
             continue
         seen.add(key)

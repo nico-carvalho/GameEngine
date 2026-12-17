@@ -4,6 +4,36 @@ Run these examples from the repository root after [installation](../README.md#qu
 Give each experiment its own output path. Record the game variant, opponent
 configuration, seeds and search budget with the results.
 
+## Choosing a budget
+
+Scoring and profiling default to `tournament`, the [browser playing
+profile](../ARCHITECTURE.md#playing-profiles). Operators can still request
+`tiny`, `default` or `strong`. Each of these experiments uses one outer
+world unless `--pimc-worlds` is supplied. The fair benchmark matrix keeps
+these three experiments as its default set. Select the playing profile with
+
+```bash
+python -m cli.fair_benchmark_search --matrix --matrix-games four_in_a_row --models heuristic --profiles tournament --matrix-games-per-cell 1 --seed 19
+```
+
+Compare effective settings in the report, especially game rules, sampling,
+rollout policy, search limits and tree reuse. Older tournament runs used
+300 MCTS iterations and one outer world. Reusing the same profile name
+alone does not reproduce those runs. The Python scoring and benchmark helpers
+have dropped the unused `rl_checkpoint_dir` keyword. The CLI accepts
+`--rl-checkpoint-dir` for old scripts and warns that it has no effect.
+Use `gt-score-rl-checkpoint` to evaluate a neural checkpoint.
+
+For both MCTS models, the profiler and benchmark request tree reuse with
+`tournament` and disable it with `tiny`, `default` and `strong`. The profiler
+accepts `--reuse-tree` to reproduce its earlier behavior or `--no-reuse-tree`
+to measure fresh searches. Saved profiler requests without `reuse_tree`
+retain the earlier setting. Reuse still requires a safe search root.
+
+A profiler run with status `capped` retains its timings and termination reason.
+It has no winner or scored rewards. Include only runs with
+`metadata.strength_result` set to true in strength comparisons.
+
 ## Baseline scorecards
 
 Start with a small operational check:
@@ -30,7 +60,9 @@ credit only to the leaders. With fixed openings, `--games-per-opponent`
 repeats each opening case.
 
 Solitaire uses seeded deals with a single agent. Report the rules variant,
-wins, clean losses, internal turn caps and external cutoffs. The [historical
+wins, clean losses, internal turn caps and external cutoffs. The descriptive
+score includes a loss for each cutoff. The scorecard records these games
+under `failed_or_capped` and excludes them from promotion evidence. The [historical
 baseline](reports/baseline-review-2026-09-29.md) documents incomplete runs
 and differences in the original profiler budgets.
 
@@ -96,8 +128,9 @@ evidence. Bounded cutoffs have no reward, and real errors make the batch exit
 nonzero after saving available records. JSON remains additive and old files
 remain readable. Use new output names to preserve prior runs.
 
-Both scoring and profiling accept `--alphabeta-time-limit-sec`; omission leaves
-ordinary AlphaBeta unlimited. The flag caps each inner AlphaBeta search
+Both scoring and profiling accept `--alphabeta-time-limit-sec`. The playing
+profile already sets 25 ms for each inner AlphaBeta search in both Solitaire
+variants. The flag overrides the inner AlphaBeta deadline
 cooperatively, including ordinary AlphaBeta opponents in scoring. It does not
 cap Belief AlphaBeta or MCTS. Eight worlds multiply cost; helper work can overrun
 a soft deadline. Completed depth and fallback frequency matter for quality.

@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from engine.game import Game
 from games.checkers.state import CheckersAction, CheckersState
+from interface.render_types import CheckersData
 from interface.view_adapter import GameViewAdapter
 
 
 class CheckersView(GameViewAdapter):
-    game_type = "checkers"
+    game_type: Literal["checkers"] = "checkers"
 
-    def render_data(self, game: Game, state: CheckersState, viewer_pid: int) -> dict[str, Any]:
+    def render_data(self, game: Game, state: CheckersState, viewer_pid: int) -> CheckersData:
         return {
             "type": self.game_type,
             "board": [row[:] for row in state.board],

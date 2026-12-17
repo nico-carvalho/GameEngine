@@ -63,8 +63,6 @@ _NUM_ACTIONS = (
     _PLAY_VALUE_OFFSET + NUM_VALUES * _MULTI_COLOR_COUNT  # 3121 + 513 = 3634
 )
 
-_MAX_TABLE_VALUE = 1e9
-
 
 class OdinGame(Game[OdinState, Move]):
     """Odin: a climbing / shedding card game for 2-6 players.
@@ -96,6 +94,10 @@ class OdinGame(Game[OdinState, Move]):
     @property
     def name(self) -> str:
         return "Odin"
+
+    @property
+    def point_limit(self) -> int:
+        return self._point_limit
 
     @property
     def num_players(self) -> int:

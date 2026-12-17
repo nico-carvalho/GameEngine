@@ -23,6 +23,15 @@ import math
 #: MCTS construction unless a caller overrides it explicitly.
 UCB_EXPLORATION_DEFAULT: float = math.sqrt(2.0)
 
+ADAPTIVE_CHECK_INTERVAL = 4
+
+
+def first_adaptive_check(iterations: int) -> int:
+    """First multiple of the check interval at or after the confidence threshold."""
+    threshold = max(12, iterations // 2)
+    return threshold + (-threshold % ADAPTIVE_CHECK_INTERVAL)
+
+
 #: Hard cap on the number of steps a single MCTS rollout may take.
 #: This is a safety net for games that could otherwise get stuck in
 #: pathological state loops during random simulation; it is unrelated

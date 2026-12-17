@@ -9,6 +9,18 @@ if TYPE_CHECKING:
     from rl.search_data import SearchDataExample
 
 
+def board_dimensions(example: SearchDataExample) -> tuple[int, int, int]:
+    rules = example.metadata.get("board_rules", {"rows": 6, "cols": 7, "connect": 4})
+    if (
+        not isinstance(rules, dict)
+        or set(rules) != {"rows", "cols", "connect"}
+        or any(type(v) is not int or v < 4 for v in rules.values())
+        or rules["connect"] > max(rules["rows"], rules["cols"])
+    ):
+        raise ValueError("Unsupported training board rules for four_in_a_row")
+    return rules["rows"], rules["cols"], rules["connect"]
+
+
 def validate_example(example: SearchDataExample) -> None:
     prefix = f"{example.game} turn {example.turn}"
 
@@ -16,11 +28,14 @@ def validate_example(example: SearchDataExample) -> None:
         raise ValueError(f"{prefix}: invalid {field}")
 
     key = example.game.casefold().replace(" ", "_")
-    expected = {
-        "4_in_a_row": (7, (126, 130)),
-        "four_in_a_row": (7, (126, 130)),
-        "schotten_totten": (496, (1082,)),
-    }.get(key)
+    four = key in {"4_in_a_row", "four_in_a_row"}
+    expected: tuple[int, tuple[int, ...]] | None = None
+    if four:
+        rows, cols, connect = board_dimensions(example)
+        cells = 3 * rows * cols
+        expected = (cols, (cells, cells + 4))
+    elif key == "schotten_totten":
+        expected = (496, (1082,))
     if expected and (
         len(example.legal_mask) != expected[0] or len(example.observation) not in expected[1]
     ):
@@ -33,6 +48,13 @@ def validate_example(example: SearchDataExample) -> None:
         or not any(example.legal_mask)
     ):
         fail("legal_mask")
+    selected = example.selected_action
+    if selected is not None and (
+        type(selected) is not int
+        or not 0 <= selected < len(example.legal_mask)
+        or not example.legal_mask[selected]
+    ):
+        fail("selected_action")
     if len(example.policy_target) != len(example.legal_mask):
         fail("policy shape")
     if any(not math.isfinite(float(p)) or p < 0 for p in example.policy_target):
@@ -44,17 +66,17 @@ def validate_example(example: SearchDataExample) -> None:
         for p, mask in zip(example.policy_target, example.legal_mask, strict=True)
     ):
         fail("illegal policy mass")
-    if key in {"4_in_a_row", "four_in_a_row"}:
+    if four:
         from games.four_in_a_row.state import FourInARowState
 
         obs = example.observation
-        if len(obs) == 130 and obs[126] != 1:
+        if len(obs) == cells + 4 and obs[cells] != 1:
             fail("actor perspective")
-        grid = [[0] * 7 for _ in range(6)]
-        for col in range(7):
+        grid = [[0] * cols for _ in range(rows)]
+        for col in range(cols):
             occupied = False
-            for row in range(6):
-                idx = (7 * row + col) * 3
+            for row in range(rows):
+                idx = (cols * row + col) * 3
                 mine, other = obs[idx + 1 : idx + 3]
                 if mine not in (0, 1) or other not in (0, 1) or mine + other > 1:
                     fail("board channels")
@@ -62,9 +84,9 @@ def validate_example(example: SearchDataExample) -> None:
                     fail("board gravity")
                 occupied = bool(mine or other)
                 grid[row][col] = int(mine + 2 * other)
-        state = FourInARowState(grid=grid, rows=6, cols=7, connect=4, current=0)
+        state = FourInARowState(grid=grid, rows=rows, cols=cols, connect=connect, current=0)
         if any(state._mask_has_win(state.player_mask(pid)) for pid in (0, 1)) or (
-            len(obs) == 130 and obs[127]
+            len(obs) == cells + 4 and obs[cells + 1]
         ):
             fail("terminal board")
         if list(example.legal_mask) != [int(cell == 0) for cell in grid[0]]:

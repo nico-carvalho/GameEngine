@@ -30,9 +30,11 @@ from typing import Any
 
 from agents.base import Agent
 from agents.determinization import wrap_if_imperfect
+from agents.profiles import play_worlds
 from engine.environment import winner_from_rewards
 from engine.game import Game
 from engine.seeds import call_seeded_factory, derive_seed
+from interface.protocol import StateBody
 from interface.registry import (
     AgentSpec,
     GameSpec,
@@ -40,19 +42,10 @@ from interface.registry import (
     get_game_spec,
     random_seed,
 )
+from interface.render_types import RenderData
 from interface.view_adapter import GameViewAdapter
 
-#: Default determinization ensemble size for imperfect-information games.
-#: See README § "Imperfect-Information Policy". Overridable per-session.
-DEFAULT_PIMC_WORLDS = 20
 BROWSER_SEED_VERSION = "browser.v1"
-PIMC_WORLDS_BY_GAME = {
-    # Solitaire has one player and a large hidden stock/tableau space. A small
-    # PIMC ensemble still prevents exact hidden-state cheating while keeping
-    # interactive MCTS and AlphaBeta latency usable in the browser.
-    "solitaire": 4,
-    "solitaire_legacy": 4,
-}
 
 
 @dataclass
@@ -145,7 +138,7 @@ class GameSession:
             return self.current_player()
         return max(0, min(self.viewer_pid, self.game.num_players - 1))
 
-    def render_payload(self, viewer_pid: int | None = None) -> dict[str, Any]:
+    def render_payload(self, viewer_pid: int | None = None) -> RenderData:
         """Produce the JSON payload describing the current visual state."""
         vp = self.effective_viewer_pid(viewer_pid)
         data = self.adapter.render_data(self.game, self.state, vp)
@@ -179,7 +172,7 @@ class GameSession:
     def winner(self) -> int | None:
         return winner_from_rewards(self.rewards())
 
-    def full_state_message(self, viewer_pid: int | None = None) -> dict[str, Any]:
+    def full_state_message(self, viewer_pid: int | None = None) -> StateBody:
         """All fields needed by the frontend for a single ``state_update``."""
         vp = self.effective_viewer_pid(viewer_pid)
         rewards = self.rewards()
@@ -462,7 +455,7 @@ def build_session(
             safe_agent = wrap_if_imperfect(
                 raw_agent,
                 game,
-                num_worlds=PIMC_WORLDS_BY_GAME.get(game_key, DEFAULT_PIMC_WORLDS),
+                num_worlds=play_worlds(game),
                 seed=derive_seed(session_seed, f"{BROWSER_SEED_VERSION}.worlds.{i}"),
             )
             agents.append(safe_agent)

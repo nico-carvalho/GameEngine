@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agents.base import Agent
 from engine.game import Game
+
+if TYPE_CHECKING:
+    from experiments.search_benchmarking import StatsPayload
 
 AgentFactory = Callable[[Game, int], Agent]
 
@@ -99,7 +102,7 @@ class OpponentScore:
     avg_decision_ms: float
     p95_decision_ms: float
     abort_reasons: dict[str, int]
-    last_search_stats: dict[str, Any]
+    last_search_stats: StatsPayload
     games: list[ScoredGame]
     effective_configuration: dict[str, Any] = field(default_factory=dict)
 

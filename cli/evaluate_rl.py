@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import argparse
 
-from rl.four_in_a_row_eval import evaluate_four_in_a_row_checkpoint
+from games.registry import get_game_spec
+from rl.registry import get_learner, learning_games
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate RL checkpoints")
-    parser.add_argument("--game", choices=["four_in_a_row"], default="four_in_a_row")
+    parser.add_argument("--game", choices=learning_games("evaluation"), default="four_in_a_row")
     parser.add_argument("--checkpoint-dir", default="checkpoints")
     parser.add_argument("--dataset", default=None, help="Optional search-data JSONL.")
     parser.add_argument(
@@ -25,15 +26,18 @@ def main() -> None:
     )
     parser.add_argument("--output-json", default=None)
     args = parser.parse_args()
+    operation = get_learner(args.game).evaluation
+    if operation is None:
+        parser.error("Unsupported evaluation")
 
-    report = evaluate_four_in_a_row_checkpoint(
+    report = operation(
         checkpoint_dir=args.checkpoint_dir,
         dataset_path=args.dataset,
         use_forced_action=args.tactical_guard,
         output_json=args.output_json,
     )
 
-    print("\nRL Evaluation: 4 in a Row")
+    print(f"\nRL Evaluation: {get_game_spec(args.game).display_name}")
     print(f"Checkpoint: {report.checkpoint_dir}")
     print(
         "Tactical accuracy: "

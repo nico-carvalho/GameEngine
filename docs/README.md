@@ -7,6 +7,7 @@ the current guides assume the repository root as the working directory.
 
 | Task | Guide |
 |---|---|
+| Challenge a browser opponent or run an arena series | [Playing and tournaments](../README.md#tournaments-and-elo) |
 | Understand the engine or register a game or agent | [Architecture](../ARCHITECTURE.md) |
 | Implement a renderer or debug a live session | [Browser interface](../INTERFACE.md) |
 | Understand rewards, chance and hidden information | [Game theory](../GAME_THEORY.md) |
@@ -16,6 +17,7 @@ the current guides assume the repository root as the working directory.
 | Prepare data, train a policy and evaluate a checkpoint | [RL workflow](../RL.md) |
 | Work through reinforcement learning exercises | [RL course](../rl/RL_COURSE.md) |
 | Test a change or check a release | [Validation](VALIDATION.md) |
+| Verify caches, model settings and game behavior against 11ff0c4 | [Optimization contracts](OPTIMIZATIONS.md) |
 
 See the [changelog](../CHANGELOG.md) for user-visible changes and the
 [roadmap](../IMPROVE.md) for open research and engineering questions.

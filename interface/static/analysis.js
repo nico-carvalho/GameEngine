@@ -1,6 +1,8 @@
 (function (global) {
   "use strict";
 
+  const {AtlasApi, AtlasCharts, AtlasExports} = global;
+
   class StrategyAtlas {
     constructor(root = document) {
       this.root = root;
@@ -37,8 +39,7 @@
     }
 
     async start() {
-      const response = await fetch("/api/strategy/runs");
-      const body = await response.json();
+      const body = await AtlasApi.runs();
       const select = this.root.getElementById("run-select");
       const comparison = this.root.getElementById("compare-select");
       this.runs = body.runs || [];
@@ -76,10 +77,8 @@
       const panel = this.root.getElementById("comparison-panel");
       if (panel) panel.hidden = true;
       try {
-        const response = await fetch(`/api/strategy/runs/${runId}`);
-        const payload = await response.json();
+        const payload = await AtlasApi.run(runId);
         if (this.runRequest !== request || this.runId !== runId) return;
-        if (!response.ok) throw new Error(payload.error || "Run analysis failed");
         this.render(payload);
         this.updateComparisonOptions(payload.run.spec.game_key);
         await this.loadComparison();
@@ -125,12 +124,8 @@
         return;
       }
       try {
-        const response = await fetch(
-          `/api/strategy/compare?run_ids=${encodeURIComponent(runIds.join(","))}`,
-        );
-        const payload = await response.json();
+        const payload = await AtlasApi.compare(runIds);
         if (this.comparisonRequest !== request) return;
-        if (!response.ok) throw new Error(payload.error || "Run comparison failed");
         this.comparisonPayload = payload;
         this.renderComparison(payload);
       } catch (error) {
@@ -320,25 +315,19 @@
     async refreshCharts() {
       if (!this.payload) return;
       const request = {key: this.selectionKey()};
-      const query = `${this.runId}?model=${encodeURIComponent(this.model)}&profile=${encodeURIComponent(this.profile)}&phase=${encodeURIComponent(this.phase)}&player_count=${this.playerCount}`;
       this.filterRequest = request;
       this.invalidateDetails();
       this.setExports(false);
-      const controls = ["export-json", "export-csv", "print-report"].map(id => this.root.getElementById(id)).filter(Boolean);
-      controls.forEach(control => { control.disabled = true; });
       try {
-        const response = await fetch(`/api/strategy/runs/${query}`);
-        const payload = await response.json();
+        const payload = await AtlasApi.filtered(this);
         if (this.filterRequest !== request || this.selectionKey() !== request.key) return;
-        if (!response.ok) throw new Error(payload.error || "Filtered analysis failed");
         this.chartPayload = payload;
-        this.scopeAvailable = true;
-        this.acceptedSelection = request.key;
         this.renderSummary();
         this.renderCharts();
         this.renderClaims();
         this.renderMatches();
-        controls.forEach(control => { control.disabled = false; });
+        this.acceptedSelection = request.key;
+        this.setExports(true);
       } catch (error) {
         if (this.filterRequest !== request || this.selectionKey() !== request.key) return;
         const readiness = this.root.getElementById("evidence-readiness");
@@ -352,251 +341,23 @@
     }
 
     exportPayload() {
-      if (this.scopeAvailable === false || this.acceptedSelection !== this.selectionKey()) throw new Error("Selected scope is unavailable");
-      const source = this.chartPayload || this.payload;
-      const scope = source.filter_scope || {model: "pooled", profile: "all", phase: "all", player_count: this.playerCount};
-      const select = value => {
-        if (Array.isArray(value)) return value.filter(row => !row || row.player_count == null || row.player_count === this.playerCount).map(select);
-        if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, select(item)]));
-        return value;
-      };
-      const result = select(source);
-      result.run = source.run;
-      result.filter_scope = {...scope, player_count: this.playerCount};
-      if (!source.filter_scope) result.summary_scope = "Full campaign overview; evidence sections use selected player count";
-      return result;
+      return AtlasExports.exportPayload(this);
     }
 
     renderCharts() {
-      const payload = this.chartPayload || this.payload;
-      const players = this.playerCount;
-      const matchesInstrument = (instrument) => {
-        const [model, profile] = String(instrument).split("@", 2);
-        return (
-          (this.model === "pooled" || model === this.model) &&
-          (this.profile === "all" || profile === this.profile)
-        );
-      };
-      // Server recomputes the estimate, uncertainty and sample counts together.
-      const selectAggregate = (rows) => rows || [];
-      this.chart(
-        "initiative-chart",
-        payload.initiative
-          .filter(
-            (row) =>
-              row.player_count === players &&
-              matchesInstrument(row.model),
-          )
-          .map((row) => ({
-            ...row,
-            label: row.label || `seat:${row.seat}`,
-            success_rate: row.top_rank_rate ?? row.avg_reward,
-          })),
-        "label",
-        "success_rate",
-        "model",
-      );
-      const pooled = true;
-      const observed =
-        pooled
-          ? selectAggregate(payload.maps.standardized, "effect")
-          : payload.maps.observed.filter(
-              (row) =>
-                matchesInstrument(row.model) &&
-                (this.phase === "all" || row.phase === this.phase),
-            );
-      this.strategyMap(
-        "observed-map",
-        observed.filter((row) => row.player_count === players),
-        "effect",
-      );
-      const causal =
-        pooled
-          ? selectAggregate(payload.maps.causal_standardized, "effect")
-          : payload.maps.causal.filter((row) => matchesInstrument(row.model));
-      this.strategyMap(
-        "causal-map",
-        causal.filter((row) => row.player_count === players),
-        "effect",
-      );
-      this.strategyMap(
-        "difference-map",
-        selectAggregate(payload.maps.difference, "difference").filter(
-          (row) => row.player_count === players,
-        ),
-        "difference",
-      );
-      this.chart(
-        "bias-chart",
-        payload.bias.comparisons.filter(
-          (row) =>
-            row.player_count === players &&
-            matchesInstrument(row.model_a) &&
-            matchesInstrument(row.model_b),
-        ),
-        "model_b",
-        "visitation_tv",
-        "model_a",
-      );
-      this.chart(
-        "agreement-chart",
-        (payload.bias.action_agreement || []).filter(
-          (row) =>
-            row.player_count === players &&
-            matchesInstrument(row.model_a) &&
-            matchesInstrument(row.model_b),
-        ),
-        "model_b",
-        "agreement",
-        "model_a",
-      );
-      const strategyFamilies = payload.strategy_families || {
-        families: [],
-        numeric_associations: [],
-      };
-      this.chart(
-        "family-chart",
-        selectAggregate(strategyFamilies.families, "effect").filter(
-          (row) => row.player_count === players,
-        ),
-        "family",
-        "effect",
-      );
-      this.chart(
-        "feature-chart",
-        selectAggregate(
-          strategyFamilies.numeric_associations,
-          "correlation",
-        ).filter((row) => row.player_count === players),
-        "feature",
-        "correlation",
-      );
+      return AtlasCharts.renderCharts(this);
     }
 
     strategyMap(id, values, field) {
-      const game = this.payload.run?.spec?.game_key;
-      const prefixes = {
-        four_in_a_row: "column:",
-        checkers: "square:",
-        schotten_totten: "frontier:",
-        kingdomino: "placement:",
-      };
-      if (!values.length) {
-        this.emptyState(
-          id,
-          "No estimate for these filters. The run may be too small or may not include the required forced openings.",
-        );
-        return;
-      }
-      if (
-        !prefixes[game] ||
-        !values.some((row) => String(row.map_bin).startsWith(prefixes[game]))
-      ) {
-        this.chart(id, values, "map_bin", field);
-        return;
-      }
-      const root = this.root.getElementById(id);
-      root.innerHTML = "";
-      root.className = `spatial-map map-${game}`;
-      const max = Math.max(
-        ...values.map((row) => Math.abs(Number(row[field]))),
-        0.001,
-      );
-      for (const row of values) {
-        if (!String(row.map_bin).startsWith(prefixes[game])) continue;
-        let coordinates = [];
-        if (game === "four_in_a_row") {
-          const column = Number(row.map_bin.split(":")[1]);
-          coordinates = [...new Set([column, 6 - column])];
-        } else if (game === "schotten_totten") {
-          const column = Number(row.map_bin.split(":")[1]);
-          coordinates = [...new Set([column, 8 - column])];
-        } else {
-          const parts = row.map_bin.split(":")[1].split(",").map(Number);
-          coordinates = [parts];
-        }
-        for (const coordinate of coordinates) {
-          const cell = document.createElement("div");
-          const value = Number(row[field]);
-          const alpha = 0.18 + (0.82 * Math.abs(value)) / max;
-          cell.className = "heat-cell";
-          cell.style.background =
-            value >= 0
-              ? `rgba(46,160,67,${alpha})`
-              : `rgba(248,81,73,${alpha})`;
-          cell.setAttribute(
-            "aria-label",
-            `${row.map_bin}: ${value.toFixed(3)}`,
-          );
-          if (Array.isArray(coordinate)) {
-            cell.style.gridRow = String(coordinate[0] + 1);
-            cell.style.gridColumn = String(coordinate[1] + 1);
-          } else {
-            cell.style.gridColumn = String(coordinate + 1);
-          }
-          cell.textContent = value.toFixed(2);
-          root.appendChild(cell);
-        }
-      }
+      return AtlasCharts.strategyMap(this, id, values, field);
     }
 
     chart(id, values, x, y, color) {
-      const element = this.root.getElementById(id);
-      if (!element) return;
-      element.innerHTML = "";
-      if (!values.length) {
-        this.emptyState(
-          id,
-          "No estimate is available for these filters in the selected run.",
-        );
-        return;
-      }
-      if (global.vegaEmbed) {
-        const tooltip = [{ field: x }, { field: y }];
-        if (color) tooltip.push({ field: color });
-        global.vegaEmbed(
-          element,
-          {
-            width: "container",
-            height: 220,
-            data: { values },
-            mark: "bar",
-            encoding: {
-              x: { field: x, type: "nominal", sort: "-y", axis: { labelAngle: -35 } },
-              y: { field: y, type: "quantitative" },
-              color: color
-                ? { field: color, type: "nominal" }
-                : { value: "#58a6ff" },
-              tooltip,
-            },
-            config: {
-              background: "transparent",
-              axis: { labelColor: "#c9d1d9", titleColor: "#c9d1d9" },
-              legend: { labelColor: "#c9d1d9", titleColor: "#c9d1d9" },
-            },
-          },
-          { actions: false },
-        );
-        return;
-      }
-      const max = Math.max(...values.map((row) => Math.abs(Number(row[y]))), 0.001);
-      element.className = "fallback-chart";
-      for (const value of values.slice(0, 30)) {
-        const row = document.createElement("div");
-        row.className = "bar-row";
-        row.innerHTML =
-          `<span>${value[x]}</span><span class="bar-track">` +
-          `<i class="bar" style="width:${(Math.abs(value[y]) / max) * 100}%"></i>` +
-          `</span><b>${Number(value[y]).toFixed(3)}</b>`;
-        element.appendChild(row);
-      }
+      return AtlasCharts.chart(this, id, values, x, y, color);
     }
 
     emptyState(id, message) {
-      const element = this.root.getElementById(id);
-      if (!element) return;
-      element.className = "";
-      element.innerHTML = `<p class="no-data">${message}</p>`;
+      return AtlasCharts.emptyState(this, id, message);
     }
 
     renderClaims() {
@@ -680,12 +441,8 @@
       root.textContent = "Loading selected match…";
       let body;
       try {
-        const response = await fetch(
-          `/api/strategy/runs/${request.runId}/matches/${matchId}`,
-        );
-        body = await response.json();
+        body = await AtlasApi.match(request.runId, matchId);
         if (this.matchRequest !== request || request.key !== this.selectionKey()) return;
-        if (!response.ok) throw new Error(body.error || "Match detail failed");
       } catch (error) {
         if (this.matchRequest !== request || request.key !== this.selectionKey()) return;
         root.textContent = `Match unavailable: ${error.message}`;
@@ -738,32 +495,11 @@
     }
 
     exportClaims() {
-      if (this.scopeAvailable === false || this.acceptedSelection !== this.selectionKey()) return;
-      const data = this.exportPayload();
-      const scope = data.filter_scope;
-      const run_id = data.run?.run_id || this.runId;
-      const fields = ["run_id", "model", "profile", "phase", "analysis_version", "verified",
-        "treatment", "sample_size", "effect_unit", "game_key", "player_count", "question_key",
-        "status", "effect", "ci_low", "ci_high", "bias_score", "label"];
-      const lines = [fields.join(",")];
-      for (const claim of data.claims) {
-        const row = {...claim, ...scope, run_id,
-          analysis_version: data.run?.provenance?.artifact_versions?.analysis,
-          verified: Boolean(data.integrity?.verified),
-          treatment: claim.sensitivity?.treatment || claim.question_key,
-          effect_unit: claim.sensitivity?.frozen_claim?.effect_unit || data.outcome_schema?.primary?.effect_unit || "win_share"};
-        lines.push(fields.map(field => '"' + String(row[field] ?? "").replaceAll('"', '""') + '"').join(","));
-      }
-      this.download(`strategy-${run_id}-${scope.model}-${scope.profile}-${scope.phase}-p${scope.player_count}.csv`, lines.join("\n"), "text/csv");
+      return AtlasExports.exportClaims(this);
     }
 
     download(name, content, type) {
-      const blob = new Blob([content], { type });
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = name;
-      link.click();
-      URL.revokeObjectURL(link.href);
+      return AtlasExports.download(name, content, type);
     }
   }
 

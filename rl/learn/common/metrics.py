@@ -2,24 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from agents.base import Agent
-from experiments.match_runner import run_match
+from experiments.arena import AgentFactory as AgentFactory
+from experiments.arena import GameFactory as GameFactory
+from experiments.arena import HeadToHeadResult as HeadToHeadResult
+from experiments.arena import play_series
 from games.four_in_a_row.game import FourInARowGame
+from rl.learn.common.baselines import BASELINE_KEYS, make_baseline_agent
 
-AgentFactory = Callable[..., Agent]
-GameFactory = Callable[[], FourInARowGame]
 DEFAULT_SCORE_BASELINES: tuple[str, ...] = ("random", "heuristic")
-FULL_SCORE_BASELINES: tuple[str, ...] = (
-    "random",
-    "heuristic",
-    "heuristic_tuned",
-    "mcts_trunc_8_fast",
-    "alphabeta",
-)
+FULL_SCORE_BASELINES = BASELINE_KEYS
 LEARNING_LADDER_NON_PROMOTION_REASON = (
     "learning ladder metrics are educational/non-promotion evidence"
 )
@@ -71,29 +66,6 @@ class ExperimentMetrics:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-@dataclass(frozen=True)
-class HeadToHeadResult:
-    games: int
-    wins: int
-    draws: int
-    losses: int
-    avg_reward: float
-    clean_games: int
-    metadata: dict[str, Any] = field(default_factory=dict)
-
-    @property
-    def win_rate(self) -> float:
-        return self.wins / self.games if self.games else 0.0
-
-    @property
-    def draw_rate(self) -> float:
-        return self.draws / self.games if self.games else 0.0
-
-    @property
-    def loss_rate(self) -> float:
-        return self.losses / self.games if self.games else 0.0
-
-
 def evaluate_head_to_head(
     game_factory: GameFactory,
     candidate_factory: AgentFactory,
@@ -103,63 +75,20 @@ def evaluate_head_to_head(
     max_turns: int = 10_000,
     seed: int | None = None,
 ) -> HeadToHeadResult:
-    """Alternate seats and report W/D/L from the candidate perspective."""
-
-    if games < 1:
-        raise ValueError("games must be >= 1")
-    wins = 0
-    draws = 0
-    losses = 0
-    clean = 0
-    reward_total = 0.0
-    for idx in range(games):
-        game = game_factory()
-        match_seed = None if seed is None else seed + idx
-        candidate = _make_agent(
-            candidate_factory,
-            None if match_seed is None else match_seed + 10_000,
-        )
-        opponent = _make_agent(
-            opponent_factory,
-            None if match_seed is None else match_seed + 20_000,
-        )
-        if idx % 2 == 0:
-            agents = [candidate, opponent]
-            candidate_seat = 0
-        else:
-            agents = [opponent, candidate]
-            candidate_seat = 1
-        result = run_match(
-            game,
-            agents,
-            chance_seed=match_seed,
-            strict=True,
-            strict_reproducible=True,
-            max_turns=max_turns,
-        )
-        reward = result.rewards.get(candidate_seat, 0.0)
-        reward_total += reward
-        clean += 1 if result.terminated_cleanly else 0
-        if reward > 0.5:
-            wins += 1
-        elif reward < 0.5:
-            losses += 1
-        else:
-            draws += 1
-    return HeadToHeadResult(
+    """Keep course evidence separate from production qualification."""
+    result = play_series(
+        game_factory,
+        candidate_factory,
+        opponent_factory,
         games=games,
-        wins=wins,
-        draws=draws,
-        losses=losses,
-        avg_reward=reward_total / games if games else 0.0,
-        clean_games=clean,
-        metadata={
-            "integrity": {
-                **learning_ladder_integrity(strict_matches=True),
-                "chance_seeded": seed is not None,
-            },
-        },
+        max_turns=max_turns,
+        seed=seed,
     )
+    result.metadata["integrity"] = {
+        **learning_ladder_integrity(strict_matches=True),
+        "chance_seeded": True,
+    }
+    return result
 
 
 def score_agent_against_baselines(
@@ -180,9 +109,7 @@ def score_agent_against_baselines(
     if not baseline_keys:
         raise ValueError("baseline_keys must not be empty")
 
-    from rl.learn.common.baselines import make_baseline_agent
-
-    def game_factory() -> FourInARowGame:
+    def game_factory(seed: int | None = seed) -> FourInARowGame:
         return FourInARowGame(rows=rows, cols=cols, connect=connect, seed=seed)
 
     scores: dict[str, dict[str, Any]] = {}
@@ -190,10 +117,10 @@ def score_agent_against_baselines(
         result = evaluate_head_to_head(
             game_factory,
             candidate_factory,
-            lambda *, seed=None, baseline_key=baseline_key, idx=idx: make_baseline_agent(
+            lambda *, game, seed=None, baseline_key=baseline_key: make_baseline_agent(
                 baseline_key,
-                game=game_factory(),
-                seed=seed if seed is not None else None,
+                game=game,
+                seed=seed,
             ),
             games=games_per_pair,
             max_turns=max_turns,
@@ -209,13 +136,6 @@ def head_to_head_payload(result: HeadToHeadResult) -> dict[str, Any]:
     payload["draw_rate"] = result.draw_rate
     payload["loss_rate"] = result.loss_rate
     return payload
-
-
-def _make_agent(factory: AgentFactory, seed: int | None) -> Agent:
-    try:
-        return factory(seed=seed)
-    except TypeError:
-        return factory()
 
 
 def policy_topk_accuracy(

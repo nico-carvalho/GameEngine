@@ -15,18 +15,30 @@ import inspect
 import json
 import math
 import random
+import shutil
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from pathlib import Path
-from typing import Any, cast
+from tempfile import TemporaryDirectory
+from typing import Any, TypedDict, cast
 
 from agents.base import Agent
 from agents.determinization import wrap_if_imperfect
+from agents.factory import AgentRequest
 from agents.tree_search_agent import AlphaBetaAgent
 from algorithms.search_result import SearchResult
 from engine.game import Game, GameType
 from engine.seeds import derive_seed, resolve_seed
+from rl.contracts import LearningSpec
+from rl.provenance import learning_schema
+from rl.registry import collection_adapter
+
+
+class EpisodeSeeds(TypedDict):
+    chance: int
+    agents: list[int]
+    wrappers: list[int]
 
 
 @dataclass(frozen=True)
@@ -116,14 +128,26 @@ def generate_search_data(
     ``(player_id) -> Agent`` callable. One teacher instance is created per
     seat so agents with internal state do not leak across players.
     """
+
+    adapter = collection_adapter(game)
+    if adapter is not None and not adapter.collection:
+        raise ValueError(f"Collection is disabled for {adapter.key}")
+    identity: dict[str, Any] = (
+        dict(learning_schema(adapter.key, game=game))
+        if adapter
+        else {
+            "rules_version": getattr(game, "rules_version", 1),
+            "observation_version": getattr(game, "observation_version", 1),
+            "action_codec_version": getattr(game, "action_codec_version", 1),
+        }
+    )
     cfg = config or SearchDataConfig()
     master_seed = resolve_seed(cfg.seed)
     cfg = replace(cfg, seed=master_seed)
     rng = random.Random(cfg.seed)
     path = Path(output_path) if output_path is not None else None
-    if path is not None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("", encoding="utf-8")
+    if cfg.games < 1 or cfg.max_turns < 1:
+        raise ValueError("games and max_turns must be positive")
 
     examples: list[SearchDataExample] = []
     skipped = 0
@@ -140,7 +164,7 @@ def generate_search_data(
             for pid in range(game.num_players)
         ]
         wrapper_seed = derive_seed(master_seed, f"search-data.v2.worlds.{start_index}")
-        seed_streams = {
+        seed_streams: EpisodeSeeds = {
             "chance": chance_seed,
             "agents": agent_seeds,
             "wrappers": [
@@ -156,6 +180,7 @@ def generate_search_data(
                 agent_factory,
                 pid,
                 agent_seeds[pid],
+                game=game,
             )
             for pid in range(game.num_players)
         ]
@@ -197,6 +222,7 @@ def generate_search_data(
                 selected_action,
                 cfg.value_temperature,
                 encode=encode,
+                adapter=adapter,
             )
             if target is None:
                 skipped += 1
@@ -219,17 +245,10 @@ def generate_search_data(
                         search_simulations=(result.simulation_count if result is not None else 0),
                         search_elapsed_sec=(result.elapsed_sec if result is not None else 0.0),
                         metadata={
-                            "rules_version": getattr(game, "rules_version", 1),
-                            "observation_version": getattr(game, "observation_version", 1),
-                            "action_codec_version": getattr(game, "action_codec_version", 1),
+                            **identity,
                             "start_index": start_index,
                             "start_key": start.key,
                             "target_generation_version": 3,
-                            **(
-                                {"board_rules": game.board_rules}
-                                if hasattr(game, "board_rules")
-                                else {}
-                            ),
                             "value_temperature": cfg.value_temperature,
                             "master_seed": cfg.seed,
                             "seed_derivation": "search-data.v2",
@@ -301,8 +320,6 @@ def generate_search_data(
                 sample_weight=item.sample_weight,
             )
             examples.append(example)
-            if path is not None:
-                _append_jsonl(path, example)
 
     summary = SearchDataSummary(
         examples=len(examples),
@@ -311,20 +328,18 @@ def generate_search_data(
         output_path=str(path) if path is not None else None,
     )
     if path is not None:
-        Path(f"{path}.generation.json").write_text(
-            json.dumps(
-                {
-                    "schema": "search-data-generation.v2",
-                    "dataset_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                    "game": game.name,
-                    "rules_version": getattr(game, "rules_version", 1),
-                    "config": asdict(cfg),
-                    "episodes": episode_manifest,
-                    "summary": asdict(summary),
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
+        _publish_dataset(
+            path,
+            examples,
+            {
+                "schema": "search-data-generation.v3",
+                "learning_schema": identity,
+                "game": game.name,
+                "rules_version": getattr(game, "rules_version", 1),
+                "config": asdict(cfg),
+                "episodes": episode_manifest,
+                "summary": asdict(summary),
+            },
         )
     return examples, summary
 
@@ -338,13 +353,10 @@ def _build_start_positions(
     starts: list[_StartPosition] = []
 
     if cfg.opening_suite is not None:
-        from games.four_in_a_row.game import FourInARowGame
-
-        if not isinstance(game, FourInARowGame):
-            raise ValueError("opening_suite is currently implemented for 4 in a Row only")
-        from games.four_in_a_row.openings import get_opening_suite
-
-        openings = list(get_opening_suite(cfg.opening_suite))
+        adapter = collection_adapter(game)
+        if adapter is None or adapter.opening_suite is None:
+            raise ValueError("opening_suite is not available for this game")
+        openings = list(adapter.opening_suite(cfg.opening_suite))
         if cfg.opening_limit is not None:
             if cfg.opening_limit < 1:
                 raise ValueError("opening_limit must be >= 1")
@@ -472,9 +484,23 @@ def _state_after_moves(game: Game, moves: tuple[Any, ...], deal_seed: int) -> An
     return state
 
 
-def _build_agent(agent_factory: Any, player_id: int, seed: int | None = None) -> Agent:
+def _build_agent(
+    agent_factory: Any, player_id: int, seed: int | None = None, *, game: Game | None = None
+) -> Agent:
+    if isinstance(agent_factory, AgentRequest):
+        return agent_factory(seed=seed, game=game)
     # Bind before calling so a constructor TypeError is never retried or hidden.
     signature = inspect.signature(agent_factory)
+    if "game" in signature.parameters:
+        agent_factory = partial(agent_factory, game=game)
+        signature = inspect.signature(agent_factory)
+    if "seed" in signature.parameters and "player_id" not in signature.parameters:
+        try:
+            signature.bind(seed=seed)
+        except TypeError:
+            pass
+        else:
+            return cast(Agent, agent_factory(seed=seed))
     try:
         signature.bind(player_id, seed=seed)
     except TypeError:
@@ -560,6 +586,34 @@ def _targets_from_result(
     temperature: float,
     *,
     encode: Callable[[Any], int] | None = None,
+    adapter: LearningSpec | None = None,
+) -> dict[str, Any] | None:
+
+    target = _root_target(
+        game, state, result, legal_mask, selected_action, temperature, encode=encode
+    )
+    if target is None:
+        return None
+    adapter = adapter or collection_adapter(game)
+    tags, weight = (
+        adapter.target_features(game, state, target["action_values"])
+        if adapter and adapter.target_features
+        else ([], 1.0)
+    )
+    target["metadata"]["tags"] = tags
+    target["sample_weight"] = weight
+    return target
+
+
+def _root_target(
+    game: Game,
+    state: Any,
+    result: SearchResult | None,
+    legal_mask: list[int],
+    selected_action: int | None,
+    temperature: float,
+    *,
+    encode: Callable[[Any], int] | None = None,
 ) -> dict[str, Any] | None:
     if result is not None and result.metadata.get("root_scores_complete") is False:
         return None
@@ -582,9 +636,7 @@ def _targets_from_result(
             "action_values": None,
             "metadata": {
                 "target_source": "selected_action",
-                "tags": _state_tags(game, state, None),
             },
-            "sample_weight": _sample_weight_for_state(game, state, [None] * size),
         }
 
     legal_scores = []
@@ -616,9 +668,7 @@ def _targets_from_result(
             "action_values": action_values,
             "metadata": {
                 "target_source": "selected_action",
-                "tags": _state_tags(game, state, action_values),
             },
-            "sample_weight": _sample_weight_for_state(game, state, action_values),
         }
 
     if has_visits:
@@ -634,9 +684,7 @@ def _targets_from_result(
                     "target_source": result.metadata.get("policy_semantics", "visits")
                     if result.metadata.get("algo") == "pimc"
                     else "visits",
-                    "tags": _state_tags(game, state, action_values),
                 },
-                "sample_weight": _sample_weight_for_state(game, state, action_values),
             }
 
     temp = max(temperature, 1e-6)
@@ -653,9 +701,7 @@ def _targets_from_result(
         "action_values": action_values,
         "metadata": {
             "target_source": "action_values",
-            "tags": _state_tags(game, state, action_values),
         },
-        "sample_weight": _sample_weight_for_state(game, state, action_values),
     }
 
 
@@ -670,68 +716,6 @@ def _search_value_to_training_value(value: float, result: SearchResult) -> float
     if value_domain == "reward":
         value = 2.0 * value - 1.0
     return max(-1.0, min(1.0, value))
-
-
-def _sample_weight_for_state(
-    game: Game,
-    state: Any,
-    action_values: list[float | None],
-) -> float:
-    if game.name != "4 in a Row":
-        return 1.0
-    legal = game.legal_actions(state)
-    if game.forced_action(state, game.current_player(state), legal) is not None:
-        return 4.0
-    unsafe = _four_in_a_row_unsafe_actions(game, state, legal)
-    if unsafe:
-        return 2.0
-    finite_values = [v for v in action_values if v is not None]
-    if finite_values and max(finite_values) - min(finite_values) >= 0.75:
-        return 1.5
-    return 1.0
-
-
-def _state_tags(
-    game: Game,
-    state: Any,
-    action_values: list[float | None] | None,
-) -> list[str]:
-    tags: list[str] = []
-    if game.name != "4 in a Row":
-        return tags
-    legal = game.legal_actions(state)
-    if game.forced_action(state, game.current_player(state), legal) is not None:
-        tags.append("tactical")
-    if _four_in_a_row_unsafe_actions(game, state, legal):
-        tags.append("hard_negative")
-    finite_values = [v for v in (action_values or []) if v is not None]
-    if finite_values and max(finite_values) - min(finite_values) >= 0.75:
-        tags.append("value_spread")
-    return tags
-
-
-def _four_in_a_row_unsafe_actions(
-    game: Game,
-    state: Any,
-    legal: list[Any],
-) -> set[Any]:
-    unsafe: set[Any] = set()
-    for action in legal:
-        undo = game.apply_action(state, action)
-        try:
-            if (
-                not game.is_terminal(state)
-                and game.forced_action(
-                    state,
-                    game.current_player(state),
-                    game.legal_actions(state),
-                )
-                is not None
-            ):
-                unsafe.add(action)
-        finally:
-            game.undo_action(state, undo)
-    return unsafe
 
 
 def _example_identity_key(
@@ -767,9 +751,47 @@ def _sample_chance(
     return outcomes[-1][0]
 
 
-def _append_jsonl(path: Path, example: SearchDataExample) -> None:
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(asdict(example), separators=(",", ":")) + "\n")
+def _publish_dataset(
+    path: Path, examples: list[SearchDataExample], manifest: dict[str, Any]
+) -> None:
+    """Stage both files on the destination volume. Commit the dataset last."""
+    from rl.target_validation import validate_example
+
+    sidecar = Path(f"{path}.generation.json")
+    if not examples and (path.exists() or sidecar.exists()):
+        raise ValueError("Refusing to overwrite an existing dataset with zero examples")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=path.parent, prefix=".search-") as directory:
+        staged = Path(directory) / "rows.jsonl"
+        staged_manifest = Path(directory) / "manifest.json"
+        previous = Path(directory) / "previous.json"
+        digest = hashlib.sha256()
+        with staged.open("wb") as stream:
+            for example in examples:
+                validate_example(example)
+                line = (
+                    json.dumps(asdict(example), separators=(",", ":"), allow_nan=False).encode()
+                    + b"\n"
+                )
+                stream.write(line)
+                digest.update(line)
+        staged_manifest.write_text(
+            json.dumps(
+                {**manifest, "dataset_sha256": digest.hexdigest()}, indent=2, allow_nan=False
+            ),
+            encoding="utf-8",
+        )
+        if sidecar.exists():
+            shutil.copy2(sidecar, previous)
+        staged_manifest.replace(sidecar)
+        try:
+            staged.replace(path)
+        except BaseException:
+            if previous.exists():
+                previous.replace(sidecar)
+            else:
+                sidecar.unlink(missing_ok=True)
+            raise
 
 
 def read_search_data(path: str | Path) -> list[SearchDataExample]:
@@ -779,17 +801,16 @@ def read_search_data(path: str | Path) -> list[SearchDataExample]:
         for row_number, line in enumerate(f, 1):
             if not line.strip():
                 continue
-            raw = json.loads(line)
-            if "sample_weight" not in raw:
-                raw["sample_weight"] = 1.0
-            if "action_values" not in raw:
-                raw["action_values"] = None
-            example = SearchDataExample(**raw)
             from rl.target_validation import validate_example
 
             try:
+                raw = json.loads(line)
+                if not isinstance(raw, dict) or not isinstance(raw.get("metadata", {}), dict):
+                    raise ValueError("Expected an example with object metadata")
+                # Dataclass defaults also support legacy rows without sample weights.
+                example = SearchDataExample(**raw)
                 validate_example(example)
-            except ValueError as exc:
+            except (TypeError, ValueError) as exc:
                 raise ValueError(f"{path} row {row_number}: {exc}") from exc
             examples.append(example)
     return examples

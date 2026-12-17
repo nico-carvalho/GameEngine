@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -115,11 +116,30 @@ _PRIORITY_FOUNDATION_BACK = 10
 _PRIORITY_FALLBACK = 1
 
 
+def priority_key(
+    state: SolitaireState, game: SolitaireGame | None, before_progress: set[tuple] | None = None
+) -> Callable[[SolitaireAction], int]:
+    """Reuse the pre-move progress set only within one ordering pass."""
+
+    def score(action: SolitaireAction) -> int:
+        nonlocal before_progress
+        if (
+            before_progress is None
+            and game is not None
+            and action.kind in {"WASTE_TO_TABLEAU", "FOUNDATION_TO_TABLEAU"}
+        ):
+            before_progress = game._immediate_progress_signatures(state)
+        return solitaire_action_priority(state, action, game=game, before_progress=before_progress)
+
+    return score
+
+
 def solitaire_action_priority(
     state: SolitaireState,
     action: SolitaireAction,
     *,
     game: SolitaireGame | None = None,
+    before_progress: set[tuple] | None = None,
 ) -> int:
     """Cheap public-information move priority used by Solitaire search hooks."""
 
@@ -146,7 +166,9 @@ def solitaire_action_priority(
             game,
             state,
             action,
-            game._immediate_progress_signatures(state),
+            before_progress
+            if before_progress is not None
+            else game._immediate_progress_signatures(state),
         ):
             return _PRIORITY_USEFUL_WASTE
         return _PRIORITY_NEUTRAL_WASTE
@@ -159,7 +181,9 @@ def solitaire_action_priority(
             game,
             state,
             action,
-            game._immediate_progress_signatures(state),
+            before_progress
+            if before_progress is not None
+            else game._immediate_progress_signatures(state),
         ):
             return _PRIORITY_GATED_FOUNDATION_BACK
         return _PRIORITY_FOUNDATION_BACK
@@ -201,7 +225,7 @@ def solitaire_dominance_actions(
         useful.append(action)
     return sorted(
         _dedupe_actions(useful),
-        key=lambda action: solitaire_action_priority(state, action, game=game),
+        key=priority_key(state, game),
         reverse=True,
     )
 
@@ -296,11 +320,7 @@ def solitaire_pruned_search_actions(
             action
             for action in sorted(
                 actions,
-                key=lambda candidate: solitaire_action_priority(
-                    state,
-                    candidate,
-                    game=game,
-                ),
+                key=priority_key(state, game, before_progress),
                 reverse=True,
             )
             if action.kind not in STOCK_FLOW_ACTIONS
@@ -310,7 +330,7 @@ def solitaire_pruned_search_actions(
     if not selected:
         return sorted(
             actions,
-            key=lambda action: solitaire_action_priority(state, action, game=game),
+            key=priority_key(state, game, before_progress),
             reverse=True,
         )[:neutral_cap]
     return _dedupe_actions(selected)

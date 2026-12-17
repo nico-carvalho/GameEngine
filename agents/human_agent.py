@@ -8,11 +8,20 @@ from agents.base import Agent
 from engine.game import Game
 
 
+class HumanCancelled(Exception):
+    """The player ended interactive input before submitting an action."""
+
+
 class HumanAgent(Agent):
     """Interactive CLI agent for human players."""
 
     def __init__(self, label: str | None = None) -> None:
         super().__init__(label=label or "Human")
+
+    @property
+    def handles_imperfect_information(self) -> bool:
+        """Prompt once using only the player's observation and legal moves."""
+        return True
 
     def select_action(self, game: Game, state: Any) -> Any:
         actions = game.legal_actions(state)
@@ -40,5 +49,4 @@ class HumanAgent(Agent):
             except ValueError:
                 print("  Please enter a number.")
             except (EOFError, KeyboardInterrupt):
-                print("\n  Game aborted.")
-                return None
+                raise HumanCancelled("Game cancelled.") from None

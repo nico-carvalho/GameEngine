@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import argparse
 
-from rl.four_in_a_row_score import score_four_in_a_row_checkpoint
+from games.registry import get_game_spec
+from rl.registry import get_learner, learning_games
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Score an RL checkpoint")
-    parser.add_argument("--game", choices=["four_in_a_row"], default="four_in_a_row")
+    parser.add_argument("--game", choices=learning_games("promotion"), default="four_in_a_row")
     parser.add_argument(
         "--checkpoint-dir",
         required=True,
@@ -23,8 +24,11 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--output-json", default=None)
     args = parser.parse_args()
+    operation = get_learner(args.game).promotion
+    if operation is None:
+        parser.error("Unsupported qualification")
 
-    result = score_four_in_a_row_checkpoint(
+    result = operation(
         checkpoint_dir=args.checkpoint_dir,
         dataset_path=args.dataset,
         opening_suite=args.opening_suite,
@@ -35,7 +39,7 @@ def main() -> None:
         output_json=args.output_json,
     )
 
-    print("\nRL Checkpoint Score: 4 in a Row")
+    print(f"\nRL Checkpoint Score: {get_game_spec(args.game).display_name}")
     print(f"Checkpoint: {args.checkpoint_dir}")
     print(f"Promotion passed: {result['promotion_passed']}")
     print(f"Play score: {result['score']:.3f}")

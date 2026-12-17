@@ -208,9 +208,12 @@ def create_app(
                 except WebSocketDisconnect:
                     break
                 try:
-                    message = json.loads(raw)
+                    message = proto.validate_request(json.loads(raw))
                 except json.JSONDecodeError:
                     await websocket.send_json(proto.error("Invalid JSON payload"))
+                    continue
+                except ValueError as exc:
+                    await websocket.send_json(proto.error(str(exc)))
                     continue
                 try:
                     await conn.handle(message)
@@ -242,82 +245,56 @@ class _WebSocketConnection:
         self.viewer_pid: int | None = -1
 
     async def send_hello(self) -> None:
-        await self.websocket.send_json(
-            {
-                "type": proto.MSG_HELLO,
-                "games": list_games_manifest(),
-                "agents": list_agents_manifest(),
-            }
-        )
+        hello: proto.Hello = {
+            "type": proto.MSG_HELLO,
+            "games": list_games_manifest(),
+            "agents": list_agents_manifest(),
+        }
+        await self.websocket.send_json(hello)
 
-    async def handle(self, message: dict[str, Any]) -> None:
-        mtype = message.get("type")
-        if mtype == "detach":
+    async def handle(self, message: proto.ClientRequest) -> None:
+        if message["type"] == proto.MSG_DETACH:
             self.disconnect()
-            return
-        if mtype == proto.MSG_PING:
-            await self.websocket.send_json({"type": proto.MSG_PONG})
-            return
-        if mtype == proto.MSG_LIST_GAMES:
+        elif message["type"] == proto.MSG_PING:
+            pong: proto.Pong = {"type": proto.MSG_PONG}
+            await self.websocket.send_json(pong)
+        elif message["type"] == proto.MSG_LIST_GAMES:
             await self.send_hello()
-            return
-        if mtype == proto.MSG_CREATE_GAME:
+        elif message["type"] == proto.MSG_CREATE_GAME:
             await self._handle_create(message)
-            return
-        if mtype == proto.MSG_SUBSCRIBE:
+        elif message["type"] == proto.MSG_SUBSCRIBE:
             await self._handle_subscribe(message)
-            return
-        if mtype == proto.MSG_ACTION:
+        elif message["type"] == proto.MSG_ACTION:
             await self._handle_action(message)
-            return
-        if mtype == proto.MSG_UNDO:
+        elif message["type"] == proto.MSG_UNDO:
             await self._handle_undo(message)
-            return
-        await self.websocket.send_json(proto.error(f"Unknown message type: {mtype!r}"))
 
-    # ------------------------------------------------------------------
-    # Command handlers
-    # ------------------------------------------------------------------
-
-    async def _handle_create(self, message: dict[str, Any]) -> None:
-        game_key = message.get("game")
-        players = message.get("players") or []
-        seed = message.get("seed")
-        options = message.get("game_options") or {}
-
-        if not isinstance(players, list) or not players:
-            await self.websocket.send_json(proto.error("'players' must be a non-empty list"))
-            return
-        if not isinstance(game_key, str):
-            await self.websocket.send_json(proto.error("'game' is required"))
-            return
-
+    async def _handle_create(self, message: proto.CreateRequest) -> None:
         session = self.manager.create_session(
-            game_key=game_key,
-            seat_agents=players,
-            seed=seed if seed is None or isinstance(seed, int) else None,
-            game_options=options if isinstance(options, dict) else None,
+            game_key=message["game"],
+            seat_agents=message["players"],
+            seed=message.get("seed"),
+            game_options=message.get("game_options", {}),
         )
 
         self._attach(session, owner=True, viewer_pid=None)
 
-        await self.websocket.send_json(
-            {
-                "type": proto.MSG_GAME_CREATED,
-                "owner_token": session.owner_token,
-                "session_id": session.session_id,
-                "game": session.game_key,
-                "num_players": session.game.num_players,
-                "viewer_pid": session.viewer_pid,
-                "seed": session.seed,
-                "agents": session.agent_keys,
-            }
-        )
+        created: proto.GameCreated = {
+            "type": proto.MSG_GAME_CREATED,
+            "owner_token": session.owner_token,
+            "session_id": session.session_id,
+            "game": session.game_key,
+            "num_players": session.game.num_players,
+            "viewer_pid": session.viewer_pid,
+            "seed": session.seed,
+            "agents": session.agent_keys,
+        }
+        await self.websocket.send_json(created)
 
         await self._send_state(session)
         self._start_advance(session)
 
-    async def _handle_subscribe(self, message: dict[str, Any]) -> None:
+    async def _handle_subscribe(self, message: proto.SubscribeRequest) -> None:
         sid = message.get("session_id")
         if not sid:
             await self.websocket.send_json(proto.error("'session_id' required"))
@@ -338,7 +315,7 @@ class _WebSocketConnection:
         if owner and not session.is_terminal() and not session.is_human_turn():
             self._start_advance(session)
 
-    async def _controlled_session(self, message: dict[str, Any]) -> GameSession | None:
+    async def _controlled_session(self, message: proto.ControlRequest) -> GameSession | None:
         sid = message.get("session_id")
         if not sid:
             await self.websocket.send_json(proto.error("'session_id' required"))
@@ -359,7 +336,7 @@ class _WebSocketConnection:
             return None
         return session
 
-    async def _handle_action(self, message: dict[str, Any]) -> None:
+    async def _handle_action(self, message: proto.ControlRequest) -> None:
         session = await self._controlled_session(message)
         if session is None:
             return
@@ -372,7 +349,7 @@ class _WebSocketConnection:
         await self._broadcast_move(session, record)
         self._start_advance(session)
 
-    async def _handle_undo(self, message: dict[str, Any]) -> None:
+    async def _handle_undo(self, message: proto.ControlRequest) -> None:
         session = await self._controlled_session(message)
         if session is None:
             return
@@ -470,7 +447,7 @@ class _WebSocketConnection:
             logger.exception("Session advancement failed")
             await self._deliver(session, "_send_event", proto.error(str(exc)))
 
-    async def _send_event(self, session: GameSession, payload: dict[str, Any]) -> None:
+    async def _send_event(self, session: GameSession, payload: proto.SessionEvent) -> None:
         async with self.send_lock:
             if self.session is session and not session.closed:
                 async with asyncio.timeout(self.send_timeout):
@@ -496,9 +473,11 @@ class _WebSocketConnection:
         )
 
     async def _send_state(self, session: GameSession) -> None:
-        payload = session.full_state_message(self.viewer_pid)
-        payload["type"] = proto.MSG_STATE_UPDATE
-        payload["history"] = session.history_payload(self.viewer_pid)
+        payload: proto.StateUpdate = {
+            **session.full_state_message(self.viewer_pid),
+            "type": proto.MSG_STATE_UPDATE,
+            "history": session.history_payload(self.viewer_pid),
+        }
         await self._send_event(session, payload)
 
 

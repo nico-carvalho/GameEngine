@@ -60,6 +60,48 @@ jobs:
           path: htmlcov/
           if-no-files-found: ignore
 
+  javascript:
+    name: Node and jsdom
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run check:js
+      - run: npm test
+
+  e2e:
+    name: Browser and live Python server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: python -m pip install -e ".[web]"
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - name: Upload failure screenshots and public event metadata
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-diagnostics
+          retention-days: 5
+          if-no-files-found: ignore
+          path: |
+            artifacts/e2e/**/test-failed-*.png
+            artifacts/e2e/**/events*.json
+
   smoke:
     name: "CLI smoke (ubuntu / py3.12)"
     runs-on: ubuntu-latest
@@ -74,14 +116,6 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-      - name: Check JavaScript syntax
-        run: npm run check:js
-      - name: Run renderer tests
-        run: npm ci && npm test
       - name: Run one smoke game per registered game
         # Catches config-level failures (missing registration, broken CLI
         # imports) that the unit suite can mock past.
@@ -91,6 +125,7 @@ jobs:
           python -m cli.play_game --game kingdomino --players random random --seed 1
           python -m cli.play_game --game odin --players random random --seed 1
           python -m cli.play_game --game solitaire --players random --seed 1
+          python -m cli.play_game --game solitaire_legacy --players random --seed 1
           python -m cli.play_game --game checkers --players random random --seed 1
 
 
@@ -104,7 +139,10 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: python -m pip install -e ".[dev]"
-      - run: python -m pytest tests/test_four_in_a_row_rl.py tests/test_search_data.py tests/test_remediation_data.py tests/test_followup_acceptance.py -q
+      # Include the Atlas cases formerly collected alongside RL schema checks.
+      - run: python -m pytest tests/rl tests/strategy/test_inference.py tests/strategy/test_campaign_acceptance.py -q --strict-markers
+      - name: Run the standalone RL course checks
+        run: python -m rl.test_rl
 
   installed-wheel:
     name: "Installed UI and defaults (py3.12)"
@@ -119,4 +157,4 @@ jobs:
           python -m venv /tmp/game-engine-wheel
           /tmp/game-engine-wheel/bin/python -m pip install dist/*.whl fastapi httpx2 uvicorn
           cd /tmp
-          /tmp/game-engine-wheel/bin/python "$GITHUB_WORKSPACE/tests/wheel_smoke.py"
+          /tmp/game-engine-wheel/bin/python -P "$GITHUB_WORKSPACE/tests/wheel_smoke.py"

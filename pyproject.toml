@@ -32,6 +32,7 @@ all = ["game-theory-ai-agent[rl,llm,viz,web,dev]"]
 [project.scripts]
 gt-play = "cli.play_game:main"
 gt-serve-ui = "cli.serve_ui:main"
+gt-arena = "cli.run_arena:main"
 gt-tournament = "cli.run_tournament:main"
 gt-benchmark = "cli.benchmark_agents:main"
 gt-train = "cli.train_rl:main"
@@ -114,6 +115,11 @@ line-ending = "lf"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "slow: test or parameter family taking at least one second in the Windows reference run",
+    "multiprocess: exercises a worker process or a fresh Python interpreter",
+    "torch: requires PyTorch for training or checkpoint validation",
+]
 addopts = ["--basetemp=.pytest_tmp"]
 cache_dir = ".pytest_tmp/cache"
 filterwarnings = [

@@ -4,24 +4,25 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from engine.game import Game
 from games.four_in_a_row.state import FourInARowState
+from interface.render_types import FourInARowData
 from interface.view_adapter import GameViewAdapter
 
 
 class FourInARowView(GameViewAdapter):
     """View adapter for 4-in-a-row (Connect 4)."""
 
-    game_type = "four_in_a_row"
+    game_type: Literal["four_in_a_row"] = "four_in_a_row"
 
     def render_data(
         self,
         game: Game,
         state: FourInARowState,
         viewer_pid: int,
-    ) -> dict[str, Any]:
+    ) -> FourInARowData:
         return {
             "type": self.game_type,
             "turn": 0,  # shell shows payload.turn; session fills from history

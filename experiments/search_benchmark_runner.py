@@ -18,7 +18,10 @@ from experiments.evaluation_metrics import win_rate_confidence_interval
 from experiments.match_metrics import MatchMetrics, latency_label, seat_outcome
 from experiments.match_runner import run_match
 from experiments.search_benchmarking import (
-    MATRIX_PROFILES,
+    MATRIX_PROFILES as MATRIX_PROFILES,
+)
+from experiments.search_benchmarking import (
+    SEARCH_PROFILES,
     SearchBenchmarkProfile,
     alphabeta_depth_for_profile,
     build_search_benchmark_agent,
@@ -289,7 +292,6 @@ def run_model_vs_random_cell(
     seed: int,
     max_turns: int,
     pimc_worlds: int,
-    rl_checkpoint_dir: str = "checkpoints",
 ) -> dict[str, Any]:
     """Run one Random-vs-model matrix cell."""
 
@@ -310,7 +312,6 @@ def run_model_vs_random_cell(
             profile=profile,
             depth=depth,
             seed=derive_seed(match_seed, "model:v2"),
-            rl_checkpoint_dir=rl_checkpoint_dir,
         )
         if game.num_players == 1:
             result = _run_single_player_match(
@@ -427,7 +428,6 @@ def run_paired_model_cell(
     max_turns: int,
     pimc_worlds: int,
     base_games: int,
-    rl_checkpoint_dir: str = "checkpoints",
     opening_suite: str | None = None,
     opening_limit: int | None = None,
 ) -> dict[str, Any]:
@@ -470,7 +470,6 @@ def run_paired_model_cell(
                     profile=profile,
                     depth=depth,
                     seed=derive_seed(case_seed, f"solo:{model_seed_offset}"),
-                    rl_checkpoint_dir=rl_checkpoint_dir,
                 )
                 result = _run_single_player_match(
                     game=game,
@@ -517,7 +516,6 @@ def run_paired_model_cell(
                 profile=profile,
                 depth=depth,
                 seed=seed_a,
-                rl_checkpoint_dir=rl_checkpoint_dir,
             )
             agent_b = build_search_benchmark_agent(
                 model_b,
@@ -525,7 +523,6 @@ def run_paired_model_cell(
                 profile=profile,
                 depth=depth,
                 seed=seed_b,
-                rl_checkpoint_dir=rl_checkpoint_dir,
             )
             agents = [agent_a, agent_b] if seat_a == 0 else [agent_b, agent_a]
             seat_by_model = {
@@ -664,9 +661,8 @@ def run_paired_benchmark_matrix(
     profile_names: list[str],
     seed: int | None,
     max_turns: int,
-    pimc_worlds: int,
+    pimc_worlds: int | None = None,
     games_per_pair: int,
-    rl_checkpoint_dir: str = "checkpoints",
     opening_suite: str | None = None,
     opening_limit: int | None = None,
     shared_pair_seeds: bool = False,
@@ -680,7 +676,7 @@ def run_paired_benchmark_matrix(
     master_seed = 0 if seed is None else seed
     rows: list[dict[str, Any]] = []
     for profile_name in profile_names:
-        profile = MATRIX_PROFILES[profile_name]
+        profile = SEARCH_PROFILES[profile_name]
         for game_key in game_keys:
             for pair_index, (model_a, model_b) in enumerate(model_pairs):
                 pair_seed = (
@@ -695,9 +691,8 @@ def run_paired_benchmark_matrix(
                     profile=profile,
                     seed=pair_seed,
                     max_turns=max_turns,
-                    pimc_worlds=pimc_worlds,
+                    pimc_worlds=profile.worlds(game_key, pimc_worlds),
                     base_games=games_per_pair,
-                    rl_checkpoint_dir=rl_checkpoint_dir,
                     opening_suite=opening_suite,
                     opening_limit=opening_limit,
                 )
@@ -725,9 +720,8 @@ def run_benchmark_matrix(
     profile_names: list[str],
     seed: int | None,
     max_turns: int,
-    pimc_worlds: int,
+    pimc_worlds: int | None = None,
     games_per_cell: int | None = None,
-    rl_checkpoint_dir: str = "checkpoints",
     verbose: bool = True,
 ) -> list[dict[str, Any]]:
     """Run Random-vs-model fair benchmarks over games/models/profiles."""
@@ -738,7 +732,7 @@ def run_benchmark_matrix(
     master_seed = 0 if seed is None else seed
     rows: list[dict[str, Any]] = []
     for profile_name in profile_names:
-        profile = MATRIX_PROFILES[profile_name]
+        profile = SEARCH_PROFILES[profile_name]
         if games_per_cell is not None:
             profile = replace(profile, games=games_per_cell)
         for game_key in game_keys:
@@ -749,8 +743,7 @@ def run_benchmark_matrix(
                     profile=profile,
                     seed=master_seed,
                     max_turns=max_turns,
-                    pimc_worlds=pimc_worlds,
-                    rl_checkpoint_dir=rl_checkpoint_dir,
+                    pimc_worlds=profile.worlds(game_key, pimc_worlds),
                 )
                 rows.append(row)
                 if verbose:

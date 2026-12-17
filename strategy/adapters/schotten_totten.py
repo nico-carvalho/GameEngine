@@ -10,6 +10,13 @@ from strategy.types import FeatureVisibility
 class SchottenTottenStrategyAdapter(StrategyGameAdapter):
     game_key = "schotten_totten"
 
+    def opening_labels(self, map_bin: str, family: str, features: dict[str, Any]) -> list[str]:
+        labels = super().opening_labels(map_bin, family, features)
+        formation = features.get("formation_target")
+        if formation is not None:
+            labels.append(f"formation:{formation}")
+        return labels
+
     def state_features(self, game: Game, state: Any, actor: int) -> dict[str, Any]:
         opp = 1 - actor
         claimed = [0, 0]

@@ -37,148 +37,25 @@ killer-move store) is now a single dataclass field.
 
 from __future__ import annotations
 
-import random
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
+from algorithms.minimax.chance import ChanceSampling as ChanceSampling
+from algorithms.minimax.chance import _select_chance_outcomes
+from algorithms.minimax.control import _SearchControl as _SearchControl
+from algorithms.minimax.control import _SearchCounter as _SearchCounter
+from algorithms.minimax.control import _SearchTimeout as _SearchTimeout
+from algorithms.minimax.control import _tick
+from algorithms.minimax.transposition import _pv_first, _tt_action, _tt_key, _tt_lookup, _tt_store
+from algorithms.minimax.transposition import _TTEntry as _TTEntry
 from algorithms.search_result import ActionScore, SearchResult
 from engine.action_policy import ActionPolicyMode, select_actions
 from engine.game import Game, GameType
 
 Evaluator = Callable[..., float]
 MoveOrdering = Callable[[Game, Any, list[Any]], list[Any]]
-
-
-class ChanceSampling:
-    """Progressive chance-node sampling configuration.
-
-    Combines two complementary speedups for expectimax / MCTS chance nodes:
-
-    1. **Bucketing** (explicit approximation): when ``outcome_mode`` is
-       ``"bucketed"``, uses ``game.chance_outcomes_bucketed``. Stable defaults
-       enumerate exact outcomes because representatives can change later
-       legality, ordering, and information.
-
-    2. **Sparse sampling** (Kearns & Mansour, 2002): at chance nodes
-       deeper than ``full_above_depth``, randomly keep only
-       ``max_samples`` outcomes, re-weighted by their original
-       probabilities (Monte-Carlo estimate of the expectation). This is
-       an *approximation* — same root state may yield different values
-       across runs — but tuning ``max_samples`` + a fixed ``seed`` gives
-       a controllable speed/quality trade-off.
-
-    Progressive behaviour: chance nodes near the root (shallow search
-    depth remaining) are expanded fully (exact list by default, no sampling);
-    deeper nodes shrink to ``max_samples``. This mirrors real engines:
-    the marginal value of the 48th outcome at the leaves is tiny, while
-    at the root it drives the whole decision.
-
-    Defaults (``ChanceSampling()`` with no args) mean exact outcomes with no
-    sparse sampling.
-    """
-
-    __slots__ = ("max_samples", "full_above_depth", "seed", "outcome_mode", "_rng")
-
-    def __init__(
-        self,
-        max_samples: int | None = None,
-        full_above_depth: int = 2,
-        seed: int | None = None,
-        outcome_mode: str = "exact",
-    ) -> None:
-        if outcome_mode not in {"exact", "bucketed"}:
-            raise ValueError("outcome_mode must be 'exact' or 'bucketed'")
-        self.max_samples = max_samples
-        self.full_above_depth = full_above_depth
-        self.seed = seed
-        self.outcome_mode = outcome_mode
-        self._rng = random.Random(seed)
-
-    def should_sample(self, depth: int) -> bool:
-        """True when sparse subsampling should run at this remaining depth.
-
-        Renamed from ``sparse`` (docs/archive/REFACTOR.md N1): the old name read like
-        a boolean property rather than a decision predicate, and was
-        easy to confuse with "returns a sparse list". ``sparse`` is
-        kept as a thin alias for backward compatibility.
-        """
-        return (
-            self.max_samples is not None and self.max_samples > 0 and depth <= self.full_above_depth
-        )
-
-    def subsample(self, outcomes: list[tuple[Any, float]]) -> list[tuple[Any, float]]:
-        """Re-sample ``outcomes`` down to ``max_samples`` entries, re-weighted.
-
-        Renamed from ``sample`` (docs/archive/REFACTOR.md N2): the old name collided
-        with every other "draw one thing at random" API in the framework
-        (``_sample_chance``, ``sample_determinization``) but this method
-        does a *set-level* subsampling of the whole outcome list, so
-        ``subsample`` reads more accurately. ``sample`` is kept as a
-        thin alias for backward compatibility.
-        """
-        k = self.max_samples or 0
-        if k <= 0 or len(outcomes) <= k:
-            return outcomes
-        actions = [a for a, _ in outcomes]
-        weights = [p for _, p in outcomes]
-        # Draw K with replacement proportional to probability; re-weight
-        # each sample by 1/K so the expectation is unbiased.
-        picks = self._rng.choices(range(len(actions)), weights=weights, k=k)
-        inv_k = 1.0 / k
-        # Merge duplicates so we don't redo the same state K times.
-        merged: dict[int, float] = {}
-        for idx in picks:
-            merged[idx] = merged.get(idx, 0.0) + inv_k
-        return [(actions[idx], p) for idx, p in merged.items()]
-
-    # --- backward-compat aliases (deprecated) ------------------------
-    sparse = should_sample
-    sample = subsample
-
-
-# ---------------------------------------------------------------------------
-# Search context
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class _SearchCounter:
-    nodes: int = 0
-
-    def bump(self) -> None:
-        self.nodes += 1
-
-
-@dataclass
-class _TTEntry:
-    value: float
-    bound: str = "exact"
-    best_action: Any | None = None
-
-
-@dataclass
-class _SearchControl:
-    """Mutable search control for deadlines and bound-aware TT caching."""
-
-    deadline: float | None = None
-    timed_out: bool = False
-    cache_enabled: bool = False
-    tt_hits: int = 0
-    tt_stores: int = 0
-    tt: dict[Any, _TTEntry] = field(default_factory=dict)
-
-    def check_deadline(self) -> None:
-        if self.deadline is not None and time.perf_counter() >= self.deadline:
-            self.timed_out = True
-            raise _SearchTimeout
-
-
-class _SearchTimeout(Exception):
-    """Internal non-error used to return the last completed iterative result."""
-
-    pass
 
 
 @dataclass(frozen=True)
@@ -254,34 +131,6 @@ class SearchContext:
         )
 
 
-# ---------------------------------------------------------------------------
-# Chance-outcome selection + heuristic wrapper
-# ---------------------------------------------------------------------------
-
-
-def _select_chance_outcomes(
-    ctx: SearchContext,
-    state: Any,
-    depth: int,
-) -> list[tuple[Any, float]]:
-    """Pick the (bucketed, optionally sparse-sampled) chance outcome list.
-
-    ``chance_outcomes_bucketed`` is a first-class hook on the ``Game``
-    ABC that defaults to ``chance_outcomes`` — so we can call it
-    directly without probing via ``getattr``. If ``sampling`` asks for
-    sparse sampling at this depth, draws ``max_samples`` outcomes.
-    """
-    sampling = ctx.sampling
-    outcomes = (
-        ctx.game.chance_outcomes_bucketed(state)
-        if sampling is not None and sampling.outcome_mode == "bucketed"
-        else ctx.game.chance_outcomes(state)
-    )
-    if sampling is not None and sampling.should_sample(depth):
-        outcomes = sampling.subsample(outcomes)
-    return outcomes
-
-
 def _wrap_heuristic(game: Game) -> Evaluator:
     """Wrap ``game.heuristic_fast`` into the evaluator signature.
 
@@ -307,80 +156,6 @@ def _wrap_heuristic(game: Game) -> Evaluator:
         native = game.heuristic
     wrapper.symmetry_invariant = bool(getattr(native, "symmetry_invariant", False))  # type: ignore[attr-defined]
     return wrapper
-
-
-def _tick(ctx: SearchContext) -> None:
-    if ctx.counter is not None:
-        ctx.counter.bump()
-    if ctx.control is not None:
-        ctx.control.check_deadline()
-
-
-def _tt_key(
-    ctx: SearchContext,
-    state: Any,
-    depth: int,
-    root_player: int,
-    node_kind: str,
-) -> Any | None:
-    control = ctx.control
-    if control is None or not control.cache_enabled or depth <= 0:
-        return None
-    state_key = (
-        ctx.game.state_key(state)
-        if ctx.evaluator_symmetry_invariant
-        else ctx.game.tree_reuse_key(state)
-    )
-    if state_key is None:
-        return None
-    return (state_key, depth, root_player, node_kind)
-
-
-def _tt_action(ctx: SearchContext, state: Any, action: Any, *, store: bool = False) -> Any:
-    if not ctx.evaluator_symmetry_invariant:
-        return action
-    transform = (
-        ctx.game.transposition_action_to_canonical
-        if store
-        else ctx.game.transposition_action_from_canonical
-    )
-    return transform(state, action)
-
-
-def _tt_lookup(ctx: SearchContext, key: Any | None) -> _TTEntry | None:
-    control = ctx.control
-    if control is None or key is None:
-        return None
-    entry = control.tt.get(key)
-    if entry is not None:
-        control.tt_hits += 1
-    return entry
-
-
-def _tt_store(
-    ctx: SearchContext,
-    key: Any | None,
-    value: float,
-    *,
-    bound: str = "exact",
-    best_action: Any | None = None,
-) -> None:
-    control = ctx.control
-    if control is None or key is None:
-        return
-    control.tt[key] = _TTEntry(value=value, bound=bound, best_action=best_action)
-    control.tt_stores += 1
-
-
-def _pv_first(actions: list[Any], best_action: Any | None) -> list[Any]:
-    """Move a transposition-table principal-variation action to the front."""
-    if best_action is None or not actions or actions[0] == best_action:
-        return actions
-    try:
-        index = actions.index(best_action)
-    except ValueError:
-        return actions
-    return [actions[index], *actions[:index], *actions[index + 1 :]]
 
 
 def _action_adjusted_value(
@@ -1081,10 +856,7 @@ def _alphabeta_max(
     if cached is not None:
         if cached.bound == "exact":
             return cached.value
-        if cached.bound == "lower":
-            alpha = max(alpha, cached.value)
-        elif cached.bound == "upper":
-            beta = min(beta, cached.value)
+        alpha, beta = cached.tighten(alpha, beta)
         if alpha >= beta:
             return cached.value
     game = ctx.game
@@ -1139,28 +911,17 @@ def _alphabeta_max(
             value = child_value
             best_action = action
         if value >= beta:
-            _tt_store(
-                ctx,
-                key,
-                value,
-                bound="lower",
-                best_action=(
-                    _tt_action(ctx, state, best_action, store=True)
-                    if best_action is not None
-                    else None
-                ),
-            )
+            _tt_store(ctx, key, value, bound="lower", state=state, best_action=best_action)
             return value
         alpha = max(alpha, value)
-    bound = "upper" if value <= alpha_original else "lower" if value >= beta_original else "exact"
     _tt_store(
         ctx,
         key,
         value,
-        bound=bound,
-        best_action=(
-            _tt_action(ctx, state, best_action, store=True) if best_action is not None else None
-        ),
+        state=state,
+        best_action=best_action,
+        alpha=alpha_original,
+        beta=beta_original,
     )
     return value
 
@@ -1181,10 +942,7 @@ def _alphabeta_min(
     if cached is not None:
         if cached.bound == "exact":
             return cached.value
-        if cached.bound == "lower":
-            alpha = max(alpha, cached.value)
-        elif cached.bound == "upper":
-            beta = min(beta, cached.value)
+        alpha, beta = cached.tighten(alpha, beta)
         if alpha >= beta:
             return cached.value
     game = ctx.game
@@ -1239,28 +997,17 @@ def _alphabeta_min(
             value = child_value
             best_action = action
         if value <= alpha:
-            _tt_store(
-                ctx,
-                key,
-                value,
-                bound="upper",
-                best_action=(
-                    _tt_action(ctx, state, best_action, store=True)
-                    if best_action is not None
-                    else None
-                ),
-            )
+            _tt_store(ctx, key, value, bound="upper", state=state, best_action=best_action)
             return value
         beta = min(beta, value)
-    bound = "upper" if value <= alpha_original else "lower" if value >= beta_original else "exact"
     _tt_store(
         ctx,
         key,
         value,
-        bound=bound,
-        best_action=(
-            _tt_action(ctx, state, best_action, store=True) if best_action is not None else None
-        ),
+        state=state,
+        best_action=best_action,
+        alpha=alpha_original,
+        beta=beta_original,
     )
     return value
 

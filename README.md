@@ -77,13 +77,36 @@ In Four-in-a-Row, both players see the whole board. In Schotten Totten, a
 player knows their own hand and the cards on the table. Several different
 opponent hands can produce that same observation.
 
-For imperfect-information games, wrap non-human agents with
-[`wrap_if_imperfect`](agents/determinization.py) before they search. The wrapper
-samples possible worlds consistent with the player's information, keeping the
-actual hidden cards and deck order private. The [game theory guide](GAME_THEORY.md)
+For imperfect-information games, the match runner and browser call
+[`wrap_if_imperfect`](agents/determinization.py) for each seat. The wrapper
+samples worlds consistent with the acting player's information. Belief
+AlphaBeta and both IS-PUCT models sample internally. Humans see their own
+view of the game. The [game theory guide](GAME_THEORY.md)
 explains information sets, chance nodes, rewards and the limits of sampling.
 
 ## Tournaments and Elo
+
+Each game has the same eight computer opponents as the browser. The
+[playing profiles](ARCHITECTURE.md#playing-profiles) also apply in the
+terminal, arena and both tournament modes. Hidden-information searches
+can take longer than in older tournaments.
+
+Use `gt-arena` for a series without Elo or log updates. The first name is the
+candidate. Each round moves the candidate to the next seat and fills the
+remaining seats with independent copies of the opponent. In either
+Solitaire variant the two players solve the same deal separately. A round
+where either player hits the game's turn cap remains an attempt and earns
+neither side a win or a draw.
+
+```bash
+gt-arena --game four_in_a_row --agents human alphabeta --games 1 --seed 19
+gt-arena --game solitaire --agents heuristic random --games 1 --seed 19
+```
+
+Use one `human` at most. In a game with more than two seats, place the
+human first in the arena. Use sequential mode for interactive tournaments.
+After updating an existing checkout, reinstall the package for `gt-arena`
+or run `python -m cli.run_arena` directly.
 
 Run a round robin with three agents. Each pair plays four games in each
 seating order, for 24 games in total. The tournament updates the local Elo
@@ -94,8 +117,18 @@ gt-tournament --game four_in_a_row --agents random heuristic alphabeta --games 4
 python -m cli.show_leaderboard --game four_in_a_row
 ```
 
+The first command below lets you play once in each seat. The second runs
+a computer-only tournament with two workers.
+
+```bash
+gt-tournament --game four_in_a_row --agents human heuristic --games 1 --seed 19
+gt-tournament --game four_in_a_row --agents heuristic random --games 1 --seed 19 --parallel --workers 2
+```
+
 Elo tracks relative performance against the opponents in that game's pool.
-A short tournament is useful for checking the setup. Use controlled comparisons
+Only eligible two-player games affect standings. Self-play records the
+game count and leaves the rating unchanged. A short tournament is useful
+for checking the setup. Use controlled comparisons
 to decide whether a change improved an agent.
 
 ## Benchmarks
@@ -161,7 +194,7 @@ when an agent takes a different legal action.
 | Extension | Where to start | What to implement |
 |---|---|---|
 | Game | [Game interface](engine/game/base.py) · [Registry](games/registry.py) | Define states, legal moves, apply/undo, observations, chance and rewards. Register a game key. |
-| Agent | [Agent interface](agents/base.py) · [Factories](agents/defaults.py) | Implement `select_action(game, state)`, then expose the agent through the factory and catalog. |
+| Agent | [Agent interface](agents/base.py) · [Factory](agents/factory.py) · [Catalog](agents/model_catalog.py) | Implement `select_action(game, state)`, then register the model and its construction options. |
 | Browser client | [Server](interface/server.py) · [Protocol](interface/protocol.py) | Connect to `/ws`, render the player's view and send actions back to the session. |
 
 Keep the rules in the game implementation. A renderer displays legal moves
@@ -173,19 +206,20 @@ for extension examples and session behavior.
 
 | Path | Responsibility |
 |---|---|
-| [`engine/`](engine/) | Game contracts, match execution, chance, seeds and parallel workers |
+| [`engine/`](engine/) | Game contracts, match execution, chance, seeds and typed errors |
 | [`games/`](games/) | Rules, state, observations and heuristics for each game |
 | [`agents/`](agents/) · [`algorithms/`](algorithms/) | Player policies, search algorithms and evolutionary optimization |
-| [`experiments/`](experiments/) | Tournaments, Elo, scoring, paired benchmarks and profiling |
-| [`rl/`](rl/) | Datasets, models, training, arena matches and checkpoint evaluation |
+| [`experiments/`](experiments/) | Arena, tournaments, parallel workers, Elo, scoring, paired benchmarks and profiling |
+| [`rl/`](rl/) | [Learning capabilities](RL.md#runtime-capabilities), datasets, training, arena matches and checkpoint evaluation |
 | [`strategy/`](strategy/) | Decision traces, interventions and analysis for Strategy Atlas |
 | [`cli/`](cli/) · [`interface/`](interface/) | Terminal commands, FastAPI sessions, WebSockets and browser renderers |
 | [`configs/`](configs/) · [`tests/`](tests/) | Tuned configurations and Python/JavaScript regression tests |
 
 ## Development
 
-Use Node.js 22 for the browser tests. See [package.json](package.json) for
-other supported versions. Install the `rl` extra to run the optional PyTorch tests.
+Use Node.js 22.13 or later in the 22.x series for browser tests.
+See [package.json](package.json) for other supported versions.
+Install the `rl` extra to run the optional PyTorch tests.
 
 ```bash
 python -m pip install -e ".[web,dev]"
@@ -193,7 +227,12 @@ npm ci
 ruff check .
 ruff format --check .
 python -m pytest -q
+npm run check:js
 npm test
 ```
+
+For end-to-end testing against the Python server, follow the
+[Playwright setup](docs/VALIDATION.md#three-independent-test-levels) and run
+`npm run test:e2e`.
 
 [Documentation index](docs/README.md) · [Validation](docs/VALIDATION.md) · [Practical RL course](rl/RL_COURSE.md) · [Changelog](CHANGELOG.md)

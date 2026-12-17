@@ -10,6 +10,13 @@ from strategy.adapters.base import StrategyGameAdapter
 class KingdominoStrategyAdapter(StrategyGameAdapter):
     game_key = "kingdomino"
 
+    def plain_label(self, treatment: str, player_count: int) -> str:
+        if treatment.startswith("draft_rank:"):
+            rank = int(treatment.split(":", 1)[1])
+            draft_size = {2: 4, 3: 3, 4: 4}.get(player_count, player_count)
+            return f"draft slot {rank} of {draft_size} (0 = lowest-numbered available domino)"
+        return treatment.replace("_", " ")
+
     def state_features(self, game: Game, state: Any, actor: int) -> dict[str, Any]:
         score = calculate_score(state.players[actor].board)
         crowns = sum(domain[2] for domain in score["domains"])

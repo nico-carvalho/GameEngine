@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from engine.errors import UnknownGameError
@@ -55,6 +56,20 @@ class GameSpec:
     max_players: int
     default_players: int
     takes_num_players: bool
+    # Public capabilities are independent. A shuffled initial deal does not
+    # imply the game exposes a chance action between player turns.
+    explicit_chance: bool = False
+    renderer: str | None = None
+    atlas: bool = False
+    supervised: bool = False
+    family_key: str | None = None
+    rules_variant: str | None = None
+    integer_options: tuple[str, ...] = ()
+
+    @property
+    def family(self) -> str:
+        """Shared evaluation code. Persist weights under the distinct spec key."""
+        return self.family_key or self.key
 
     def build_kwargs(
         self,
@@ -64,16 +79,19 @@ class GameSpec:
     ) -> dict[str, Any]:
         """Assemble the constructor kwargs for this game.
 
-        Normalises the CLI/registry call sites so every caller can do
-        ``make_game(key, num_players=N, seed=S)`` without knowing whether
-        the game accepts ``num_players``. Unknown kwargs are passed through
-        from ``extra`` to support per-game options (e.g. Kingdomino's
-        ``board_size``, Odin's ``point_limit``).
+        Validate registered options before dispatch. Constructors still
+        enforce game-specific combinations such as the two-player 7x7 board.
         """
         kwargs: dict[str, Any] = {}
         if seed is not None:
             kwargs["seed"] = seed
+        if num_players is not None and type(num_players) is not int:
+            raise ValueError(f"{self.key} requires an integer player count")
         if self.takes_num_players:
+            if num_players is not None and not self.min_players <= num_players <= self.max_players:
+                raise ValueError(
+                    f"{self.key} supports {self.min_players}-{self.max_players} players"
+                )
             kwargs["num_players"] = num_players if num_players is not None else self.default_players
         elif num_players is not None and num_players != self.default_players:
             raise ValueError(
@@ -81,7 +99,19 @@ class GameSpec:
                 f"(got num_players={num_players})."
             )
         if extra:
-            kwargs.update(extra)
+            if "num_players" in extra or "seed" in extra:
+                raise ValueError("Use the explicit num_players and seed arguments")
+            for name, value in extra.items():
+                if name == "rules_variant" and self.rules_variant is not None:
+                    if value != self.rules_variant:
+                        raise ValueError(f"{self.key} requires {self.rules_variant}")
+                elif name not in self.integer_options:
+                    raise ValueError(f"Unknown option for {self.key}: {name}")
+                elif type(value) is not int or value <= 0:
+                    raise ValueError(f"{name} must be a positive integer")
+                kwargs[name] = value
+        if self.rules_variant is not None:
+            kwargs["rules_variant"] = self.rules_variant
         return kwargs
 
     def instantiate(
@@ -91,7 +121,9 @@ class GameSpec:
         extra: dict[str, Any] | None = None,
     ) -> Game:
         """Build a ``Game`` using ``build_kwargs``."""
-        return self.game_factory(**self.build_kwargs(num_players, seed, extra))
+        game = self.game_factory(**self.build_kwargs(num_players, seed, extra))
+        game._registry_key = self.key
+        return game
 
 
 # ---------------------------------------------------------------------------
@@ -113,9 +145,13 @@ def _build_registry() -> dict[str, GameSpec]:
     from games.schotten_totten.game import SchottenTottenGame
     from games.solitaire.game import SolitaireGame
 
+    legacy_rules = "legacy_any_rank"
+
     return {
         "checkers": GameSpec(
             key="checkers",
+            renderer="checkers",
+            atlas=True,
             display_name="Checkers (International)",
             game_factory=CheckersGame,
             min_players=2,
@@ -125,6 +161,10 @@ def _build_registry() -> dict[str, GameSpec]:
         ),
         "four_in_a_row": GameSpec(
             key="four_in_a_row",
+            integer_options=("rows", "cols", "connect"),
+            renderer="four_in_a_row",
+            atlas=True,
+            supervised=True,
             display_name="4 in a Row",
             game_factory=FourInARowGame,
             min_players=2,
@@ -134,6 +174,10 @@ def _build_registry() -> dict[str, GameSpec]:
         ),
         "schotten_totten": GameSpec(
             key="schotten_totten",
+            renderer="schotten_totten",
+            explicit_chance=True,
+            atlas=True,
+            supervised=True,
             display_name="Schotten Totten",
             game_factory=SchottenTottenGame,
             min_players=2,
@@ -143,6 +187,10 @@ def _build_registry() -> dict[str, GameSpec]:
         ),
         "kingdomino": GameSpec(
             key="kingdomino",
+            integer_options=("board_size",),
+            renderer="kingdomino",
+            explicit_chance=True,
+            atlas=True,
             display_name="Kingdomino",
             game_factory=KingdominoGame,
             min_players=2,
@@ -152,6 +200,10 @@ def _build_registry() -> dict[str, GameSpec]:
         ),
         "odin": GameSpec(
             key="odin",
+            integer_options=("point_limit",),
+            renderer="odin",
+            explicit_chance=True,
+            atlas=True,
             display_name="Odin",
             game_factory=OdinGame,
             min_players=2,
@@ -161,8 +213,10 @@ def _build_registry() -> dict[str, GameSpec]:
         ),
         "solitaire": GameSpec(
             key="solitaire",
+            renderer="solitaire",
             display_name="Classic Klondike (King-only)",
             game_factory=SolitaireGame,
+            rules_variant="classic_klondike",
             min_players=1,
             max_players=1,
             default_players=1,
@@ -170,8 +224,11 @@ def _build_registry() -> dict[str, GameSpec]:
         ),
         "solitaire_legacy": GameSpec(
             key="solitaire_legacy",
+            renderer="solitaire",
             display_name="Solitaire legacy (any-rank empty columns)",
-            game_factory=lambda **kwargs: SolitaireGame(rules_variant="legacy_any_rank", **kwargs),
+            game_factory=partial(SolitaireGame, rules_variant=legacy_rules),
+            family_key="solitaire",
+            rules_variant=legacy_rules,
             min_players=1,
             max_players=1,
             default_players=1,
@@ -209,6 +266,36 @@ def get_game_spec(key: str) -> GameSpec:
     return reg[key]
 
 
+def find_game_spec(game: Game) -> GameSpec | None:
+    """Prefer the creating factory, then the closest class with matching rules."""
+    key = getattr(game, "_registry_key", None)
+    if key is not None:
+        spec = get_game_spec(key)
+        if spec.rules_variant != getattr(game, "rules_variant", None):
+            raise ValueError(f"Wrong rules variant for {key}")
+        return spec
+    classes: dict[type, list[GameSpec]] = {}
+    for spec in _registry().values():
+        factory = spec.game_factory
+        cls = factory.func if isinstance(factory, partial) else factory
+        if isinstance(cls, type) and spec.rules_variant == getattr(game, "rules_variant", None):
+            classes.setdefault(cls, []).append(spec)
+    for base in type(game).__mro__:
+        matches = classes.get(base, [])
+        if len(matches) > 1:
+            raise ValueError(f"Ambiguous game {type(game).__name__}, use make_game()")
+        if matches:
+            return matches[0]
+    return None
+
+
+def spec_for_game(game: Game) -> GameSpec:
+    spec = find_game_spec(game)
+    if spec is None:
+        raise ValueError(f"No registered game for {type(game).__name__}")
+    return spec
+
+
 def make_game(
     key: str,
     num_players: int | None = None,
@@ -227,9 +314,8 @@ def make_game(
 def list_games_manifest() -> list[dict[str, Any]]:
     """Return a JSON-serialisable manifest of registered games.
 
-    Used by the web shell to populate the game-selection dropdown. Any
-    new game registered via ``_build_registry`` becomes selectable for
-    free — no per-game code lives in the shell.
+    The browser exposes the subset with a registered renderer and adds
+    its own option schema. Keep the public core manifest backward compatible.
     """
     return [
         {

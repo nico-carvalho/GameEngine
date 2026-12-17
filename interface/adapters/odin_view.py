@@ -13,11 +13,12 @@ actions plus ``PASS``.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from engine.game import Game
 from games.odin.cards import COLOR_NAMES, Card
 from games.odin.state import OdinState, Phase
+from interface.render_types import OdinData
 from interface.view_adapter import GameViewAdapter
 
 
@@ -37,14 +38,14 @@ def _cards_json(cards: list[Card]) -> list[dict[str, Any]]:
 class OdinView(GameViewAdapter):
     """View adapter for Odin."""
 
-    game_type = "odin"
+    game_type: Literal["odin"] = "odin"
 
     def render_data(
         self,
         game: Game,
         state: OdinState,
         viewer_pid: int,
-    ) -> dict[str, Any]:
+    ) -> OdinData:
         viewer_pid = max(-1, min(viewer_pid, state.num_players - 1))
 
         hands = []

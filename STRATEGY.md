@@ -27,6 +27,21 @@ and continuation policy for every arm in the block. Numeric feature
 associations (crowns, domain growth, cards shed, promotion distance, and so
 on) remain explicitly observational.
 
+The [evidence policy](strategy/provenance.py) records effective deadlines,
+iteration limits, adaptive check schedules and sampling counts. Atlas uses
+the campaign's `determinization_worlds` for all profiles. Timed MCTS uses
+the nominal iteration count to schedule confidence checks. IS-PUCT also
+enforces an iteration cap.
+
+Profiles with equivalent settings across the entire lineup share a single
+weight in pooled analysis. The first requested name represents the group.
+The original schedule, match count and individual profile filters remain
+available. When aliases exist, `summary.effective_profiles` lists the profiles
+used for pooled results and `summary.excluded_alias_matches` counts the
+duplicates. Match details apply the same rule to pooled continuation visits
+and regret. An action seen only under an alias can have positive
+`model_visits` and zero pooled `visits`. Its pooled average is then unknown.
+
 The observer records the pre- and post-action feature snapshots, every legal
 alternative, root action scores/visits when a search model exposes them,
 estimated regret, principal variation, elapsed time, and terminal outcome.
@@ -156,6 +171,14 @@ win-share unit and source identity. The default budget is fixed. Adding
 `--target-ci` makes the result exploratory. Preflight rejects insufficient
 blocks, unreachable cutoffs and profiles that resolve to equal search budgets.
 For instance, two IS-PUCT profiles may both hit the same iteration cap.
+
+The `tournament` and `interactive` names now select the same [playing
+profile](ARCHITECTURE.md#playing-profiles). Use `legacy_batch` in
+`StrategyExperimentSpec.comparison_profiles` for the older MCTS budget
+of 300 iterations when studying a budget change. The campaign controls
+outer determinization separately with `--determinization-worlds`. Record
+that value alongside each profile. Changes to source fingerprints require
+a fresh campaign. Resume existing campaigns on their original revision.
 
 Random controls stay descriptive. Each required instrument must agree in
 discovery and confirmation. The held-out contrast must reach the practical

@@ -117,6 +117,9 @@ class MatchResult:
     state_metrics: dict[str, Any] = field(default_factory=dict)
 
     failed_seat: int | None = None
+    #: Configured outer budgets in seat order, when run by the batch runner.
+    #: Agents handling their own beliefs and perfect-information games bypass sampling.
+    pimc_worlds: tuple[int, ...] = ()
 
     @property
     def capped(self) -> bool:

@@ -6,6 +6,7 @@
     "test": "tests"
   },
   "scripts": {
+    "test:e2e": "playwright test --config tests/e2e/playwright.config.js",
     "check:js": "node tools/check_js.cjs",
     "test": "node --test \"tests/js/test_*.js\""
   },
@@ -17,6 +18,7 @@
     "node": "^20.19.0 || ^22.13.0 || >=24.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "jsdom": "^29.0.2"
   }
 }

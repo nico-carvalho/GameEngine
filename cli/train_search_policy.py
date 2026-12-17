@@ -3,26 +3,22 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import fields
+from pathlib import Path
 
-from rl.four_in_a_row_cnn import (
-    FourInARowSearchTrainingConfig,
-    train_four_in_a_row_from_search_data,
-)
-from rl.four_in_a_row_cnn import (
-    latest_checkpoint_path as latest_4ir_checkpoint_path,
-)
-from rl.schotten_totten_mlp import (
-    SchottenTottenMLPConfig,
-    latest_checkpoint_path,
-    train_schotten_totten_from_search_data,
-)
+from games.registry import get_game_spec
+from rl.contracts import SupervisedRequest
+from rl.registry import get_learner, learning_games
+
+# Compatibility for scripts that import the original choices.
+SUPERVISED_GAMES = learning_games("supervised")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train search-imitation policy")
     parser.add_argument(
         "--game",
-        choices=["four_in_a_row", "schotten_totten"],
+        choices=learning_games("supervised"),
         default="schotten_totten",
         help="Game model to train.",
     )
@@ -96,82 +92,49 @@ def main() -> None:
     )
     parser.set_defaults(tactical_target_override=False)
     parser.add_argument("--seed", type=int, default=None)
+    parser.add_argument(
+        "--validate-only",
+        action="store_true",
+        help="Validate the input and optional holdout without training or loading Torch.",
+    )
     args = parser.parse_args()
 
-    if args.game == "four_in_a_row":
-        config = FourInARowSearchTrainingConfig(
-            dataset_path=args.data,
-            epochs=args.epochs,
-            batch_size=args.batch_size,
-            learning_rate=args.learning_rate,
-            value_loss_weight=args.value_loss_weight,
-            hard_policy_loss_weight=args.hard_policy_loss_weight,
-            checkpoint_dir=args.checkpoint_dir,
-            seed=args.seed,
-            mirror_augment=not args.no_mirror_augment,
-            tactical_oversample=args.tactical_oversample,
-            tactical_target_override=args.tactical_target_override,
-            validation_dataset_path=args.validation_data,
-            validation_fraction=args.validation_fraction,
-            model_kind=args.model_kind,
-            channels=args.channels,
-            residual_blocks=args.residual_blocks,
-        )
-        history = train_four_in_a_row_from_search_data(config)
+    spec = get_learner(args.game)
+    if args.validate_only:
+        if spec.validate_data is None:
+            parser.error("Dataset validation unavailable")
+        rows = spec.validate_data(Path(args.data))
+        if args.validation_data:
+            from rl.dataset_split import require_disjoint
 
-        print("\nSearch Policy Training: 4 in a Row")
-        print(f"Data: {args.data}")
-        print(f"Epochs: {args.epochs}")
-        print(f"Mirror augment: {not args.no_mirror_augment}")
-        print(f"Tactical oversample: {args.tactical_oversample}")
-        print(f"Tactical target override: {args.tactical_target_override}")
-        print(f"Hard policy loss weight: {args.hard_policy_loss_weight}")
-        print(f"Model: {args.model_kind}")
-        for row in history:
-            val = ""
-            if "val_policy_top1" in row:
-                val = (
-                    f" | ValTop1: {row['val_policy_top1']:.3f}"
-                    f" | ValTop3: {row['val_policy_top3']:.3f}"
-                )
-            print(
-                f"Epoch {int(row['epoch'])}/{args.epochs} | "
-                f"Loss: {row['loss']:.4f} | "
-                f"Policy: {row['policy_loss']:.4f} | "
-                f"HardPolicy: {row.get('hard_policy_loss', 0.0):.4f} | "
-                f"Value: {row['value_loss']:.4f} | "
-                f"Examples: {int(row['examples'])}"
-                f"{val}"
-            )
-        print(f"Latest checkpoint: {latest_4ir_checkpoint_path(args.checkpoint_dir)}")
-        print(
-            f"Best checkpoint: {latest_4ir_checkpoint_path(args.checkpoint_dir).with_name('best.pt')}"
-        )
+            require_disjoint(rows, spec.validate_data(Path(args.validation_data)))
+        print(f"Validated {len(rows)} training examples")
         return
-
-    schotten_config = SchottenTottenMLPConfig(
-        dataset_path=args.data,
-        epochs=args.epochs,
-        batch_size=args.batch_size,
-        learning_rate=args.learning_rate,
-        hidden_size=args.hidden_size,
-        value_loss_weight=args.value_loss_weight,
-        checkpoint_dir=args.checkpoint_dir,
-        seed=args.seed,
+    if spec.supervised is None:
+        parser.error("No supervised trainer registered")
+    request = SupervisedRequest(
+        **{f.name: getattr(args, f.name) for f in fields(SupervisedRequest)}
     )
-    history = train_schotten_totten_from_search_data(schotten_config)
-
-    print("\nSearch Policy Training: Schotten Totten")
+    run = spec.supervised(request)
+    print(f"\nSearch Policy Training: {get_game_spec(args.game).display_name}")
     print(f"Data: {args.data}")
     print(f"Epochs: {args.epochs}")
-    for row in history:
-        print(
-            f"Epoch {int(row['epoch'])}/{args.epochs} | "
-            f"Loss: {row['loss']:.4f} | "
-            f"Policy: {row['policy_loss']:.4f} | "
-            f"Value: {row['value_loss']:.4f}"
-        )
-    print(f"Latest checkpoint: {latest_checkpoint_path(args.checkpoint_dir)}")
+    for row in run.history:
+        metrics = [f"Loss: {row['loss']:.4f}"]
+        for field, label, fmt in (
+            ("policy_loss", "Policy", ".4f"),
+            ("hard_policy_loss", "HardPolicy", ".4f"),
+            ("value_loss", "Value", ".4f"),
+            ("examples", "Examples", ".0f"),
+            ("val_policy_top1", "ValTop1", ".3f"),
+            ("val_policy_top3", "ValTop3", ".3f"),
+        ):
+            if field in row:
+                metrics.append(f"{label}: {row[field]:{fmt}}")
+        print(f"Epoch {int(row['epoch'])}/{args.epochs} | " + " | ".join(metrics))
+    print(f"Latest checkpoint: {run.latest}")
+    if run.best is not None:
+        print(f"Best checkpoint: {run.best}")
 
 
 if __name__ == "__main__":

@@ -217,13 +217,15 @@ def test_mcts_self_play_smoke() -> None:
 
 
 def test_confidence_weighting_smoke() -> None:
+    game = FourInARowGame()
+    state = game.initial_state()
     example = SearchDataExample(
         game="4 in a Row",
         teacher="smoke",
         player_id=0,
         turn=0,
-        observation=[0.0] * (6 * 7 * 3 + 4),
-        legal_mask=[1, 1, 1, 1, 1, 1, 1],
+        observation=game.observation_tensor(state, 0),
+        legal_mask=game.legal_actions_mask(state),
         policy_target=[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
         value_target=0.0,
         selected_action=3,
@@ -293,13 +295,15 @@ def test_baseline_experiment_smoke() -> None:
 
 
 def test_dataset_audit_smoke() -> None:
+    game = FourInARowGame()
+    state = game.initial_state()
     example = SearchDataExample(
         game="4 in a Row",
         teacher="smoke",
         player_id=0,
         turn=0,
-        observation=[0.0] * (6 * 7 * 3 + 4),
-        legal_mask=[1, 1, 1, 1, 1, 1, 1],
+        observation=game.observation_tensor(state, 0),
+        legal_mask=game.legal_actions_mask(state),
         policy_target=[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
         value_target=0.5,
         selected_action=3,

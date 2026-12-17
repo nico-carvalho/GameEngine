@@ -57,11 +57,21 @@ def check_layout(browser: Path, interface: Path) -> None:
                 timeout=60,
                 check=True,
             )
-            title = re.search(rb"<title>(.*?)</title>", result.stdout)
-            assert title, result.stderr[-500:]
-            print(title[1].decode())
-            assert title[1].startswith(b"PASS ")
-            assert (int(title[1].split()[1]) <= 700) == (width <= 700)
+            if sys.platform == "win32" and not result.stdout.strip():
+                # Some Windows Edge builds exit successfully without piping --dump-dom.
+                reader = Path(__file__).parent / "support" / "checkers_layout.cjs"
+                title = subprocess.check_output(
+                    ["node", str(reader), str(browser), fixture.as_uri(), str(width)],
+                    text=True,
+                    timeout=60,
+                ).strip()
+            else:
+                match = re.search(rb"<title>(.*?)</title>", result.stdout)
+                assert match, result.stderr[-500:]
+                title = match[1].decode()
+            print(title)
+            assert title.startswith("PASS ")
+            assert (int(title.split()[1]) <= 700) == (width <= 700)
 
 
 if __name__ == "__main__":

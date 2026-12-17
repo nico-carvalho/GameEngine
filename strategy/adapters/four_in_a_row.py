@@ -14,6 +14,34 @@ def response_label(first: int, reply: int, cols: int = 7) -> str:
 
 class FourInARowStrategyAdapter(StrategyGameAdapter):
     game_key = "four_in_a_row"
+    default_max_arms = 40
+
+    def reply_label(self, first: dict[str, Any], reply: dict[str, Any]) -> str:
+        if "column" in first["features"] and "column" in reply["features"]:
+            return response_label(first["features"]["column"], reply["features"]["column"])
+        return super().reply_label(first, reply)
+
+    def response_arms(
+        self, game: Game, openings: dict[str, Any]
+    ) -> list[tuple[str, str, tuple[Any, ...]]]:
+        ordered: list[tuple[str, str, tuple[Any, ...]]] = []
+        for opening, first_action in sorted(openings.items()):
+            response_state = game.initial_state()
+            game.apply_action(response_state, first_action)
+
+            responses: dict[str, Any] = {}
+            for response in game.legal_actions(response_state):
+                response_bin = response_label(first_action, response, response_state.cols)
+                responses.setdefault(response_bin, response)
+            ordered.extend(
+                (
+                    response_bin,
+                    f"response:{opening}",
+                    (first_action, response),
+                )
+                for response_bin, response in sorted(responses.items())
+            )
+        return ordered
 
     def state_features(self, game: Game, state: Any, actor: int) -> dict[str, Any]:
         center = state.cols // 2

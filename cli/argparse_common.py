@@ -25,11 +25,22 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import warnings
 from collections import Counter
 
 from agents.defaults import VALID_AGENT_KEYS
 from engine.logging import configure_logging
 from games.registry import get_game_keys
+
+
+def deprecated_checkpoint_dir(value: str) -> str:
+    """Keep old command lines parseable without implying a checkpoint was scored."""
+    warnings.warn(
+        "--rl-checkpoint-dir is deprecated and ignored. Use gt-score-rl-checkpoint for RL.",
+        FutureWarning,
+        stacklevel=2,
+    )
+    return value
 
 
 def add_game_arg(
@@ -63,7 +74,7 @@ def agent_labels_for_slots(agent_names: list[str]) -> list[str]:
     labels = []
     for name in agent_names:
         key = name.lower()
-        base = create_agent(name, profile=TOURNAMENT).label
+        base = "Human" if key == "human" else create_agent(name, profile=TOURNAMENT).label
         seen[key] += 1
         labels.append(f"{base} #{seen[key]}" if counts[key] > 1 else base)
     return labels
@@ -120,6 +131,8 @@ def add_agent_list_arg(
     parser.add_argument(
         *names,
         nargs="+",
+        type=str.lower,
+        choices=valid,
         required=required,
         help=(
             help_text

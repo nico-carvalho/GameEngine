@@ -1,0 +1,142 @@
+{
+  "checkers": {
+    "default_weights": "020f1263ecf3911a8444f761",
+    "profiles": {
+      "alphabeta": "3af976b23997c5578e3d3f1e",
+      "belief_alphabeta": "a2e26330e6d5e3b70c87a026",
+      "heuristic": "3a46442e65bac0d7f92595bf",
+      "is_puct": "357f2daef80babd7d4099e84",
+      "is_puct_fast": "ecc8e7c595675a68a5ec1eef",
+      "mcts": "ed4292d0f13db2664c640be3",
+      "mcts_trunc_8_fast": "7ad6927ee76c4c4f101de2c5",
+      "random": "3919b870f5dda7f9f55f37e4"
+    },
+    "recommendations": [
+      5,
+      24,
+      true,
+      0
+    ],
+    "trace": "cd02d2d557dabf4f5fc876fd"
+  },
+  "four_in_a_row": {
+    "default_weights": "eb0c81ca3ad58b9aff555b95",
+    "profiles": {
+      "alphabeta": "6b965ff2e2aa16de8d26d42d",
+      "belief_alphabeta": "8c81125806379123460f3d15",
+      "heuristic": "9e37bae4fd5c8018c1d0dc74",
+      "is_puct": "1a3eed05037f8ccf4d5c62d6",
+      "is_puct_fast": "c9a88fcd3f8dcd8fa9b3e638",
+      "mcts": "93cb4639bf0b0ef4cedd010c",
+      "mcts_trunc_8_fast": "2df21300596f23ca58124bf3",
+      "random": "179471ababe2904ff5854ef9"
+    },
+    "recommendations": [
+      5,
+      0,
+      false,
+      0
+    ],
+    "trace": "e29bfb13dce7d34670d2bd71"
+  },
+  "kingdomino": {
+    "default_weights": "f5b5ba8188487ef67057ec3d",
+    "profiles": {
+      "alphabeta": "957d12f9e27044718e37a96a",
+      "belief_alphabeta": "04e7053667f36cf5633fe3fe",
+      "heuristic": "d6a6ad953fe561410baa09ff",
+      "is_puct": "81fa4f3e4c7da5eaea22ea89",
+      "is_puct_fast": "38ba85f5b296de244f5bff64",
+      "mcts": "06acca6315299d51fdd63071",
+      "mcts_trunc_8_fast": "c5c3195c9bffffa4353a0a91",
+      "random": "486825e33ac0e85ef20f58d2"
+    },
+    "recommendations": [
+      3,
+      30,
+      true,
+      12
+    ],
+    "trace": "f2720fd949bddb84dc3b4b3b"
+  },
+  "odin": {
+    "default_weights": "130122ffd03d4c8129599cda",
+    "profiles": {
+      "alphabeta": "89d849d72a90f58907c2f613",
+      "belief_alphabeta": "9038e64b489c0e4dc0c5621e",
+      "heuristic": "ff0ed239c50aa01da6cd935b",
+      "is_puct": "e465a2803f61ab4e1ee137b2",
+      "is_puct_fast": "d58b80f6cfc89a6a229adfc7",
+      "mcts": "8ade49327da8bcefedaf036d",
+      "mcts_trunc_8_fast": "388fdb89e3233ff7b6b33724",
+      "random": "c57c890f1c1c675207d9761b"
+    },
+    "recommendations": [
+      3,
+      30,
+      true,
+      12
+    ],
+    "trace": "247a85f0a9c32d2e3e250ef8"
+  },
+  "schotten_totten": {
+    "default_weights": "cc2f2db4fec7902bccedc5f8",
+    "profiles": {
+      "alphabeta": "d05ee55cb0786cdcb1c92cc7",
+      "belief_alphabeta": "bc761673452206acb925c8a6",
+      "heuristic": "ad71c90a923172bfb5edf0f8",
+      "is_puct": "cf782167611ebe124537e2ad",
+      "is_puct_fast": "0f88843fa3204af03aa824cd",
+      "mcts": "23241086737af043bf914cd7",
+      "mcts_trunc_8_fast": "de34eaed6b10e0ac09fa4215",
+      "random": "b8002ac4d17d52d77720cef1"
+    },
+    "recommendations": [
+      2,
+      0,
+      false,
+      0
+    ],
+    "trace": "06e51a251185dda8274124c0"
+  },
+  "solitaire": {
+    "default_weights": "484aac72f5b4b75710f4e681",
+    "profiles": {
+      "alphabeta": "9c817c18fa1e6018206aa80b",
+      "belief_alphabeta": "c78a0b922bf1565116b9cddf",
+      "heuristic": "acbb18fbc50e03a7313e7767",
+      "is_puct": "67e42c39cf1c1464524b6329",
+      "is_puct_fast": "604af0b63fec2379078c1c50",
+      "mcts": "1291fcf836f55b7ec86e1f25",
+      "mcts_trunc_8_fast": "6ea162d8a870f793764fd1da",
+      "random": "35a863b423bf1bf4812dcb4d"
+    },
+    "recommendations": [
+      2,
+      25,
+      false,
+      0
+    ],
+    "trace": "997c13bdae8e64e4cbbf0743"
+  },
+  "solitaire_legacy": {
+    "default_weights": "484aac72f5b4b75710f4e681",
+    "profiles": {
+      "alphabeta": "5c04e1a1663db6b5d4d8b8c8",
+      "belief_alphabeta": "b1f96f48ab91177bbf563476",
+      "heuristic": "ef92a9bd5e38c8aaae914879",
+      "is_puct": "1e576a8c6b7f4a6407e1bee5",
+      "is_puct_fast": "d7a0343aaea3efa8e6b0113c",
+      "mcts": "810f9b7001d7fb95ea23ebcf",
+      "mcts_trunc_8_fast": "4e2df0eec5398ef49d847fdd",
+      "random": "d5371a4e97901b0d85168b13"
+    },
+    "recommendations": [
+      2,
+      25,
+      false,
+      0
+    ],
+    "trace": "9beb6a383fe43647ce67154f"
+  }
+}

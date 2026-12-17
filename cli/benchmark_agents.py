@@ -11,7 +11,7 @@ import argparse
 from collections.abc import Callable
 
 from agents.base import Agent
-from agents.defaults import TOURNAMENT, create_agent
+from agents.defaults import TOURNAMENT, AgentRequest
 from cli.argparse_common import (
     add_agent_list_arg,
     add_game_arg,
@@ -31,7 +31,7 @@ def main() -> None:
     add_agent_list_arg(parser)
     parser.add_argument("--games", "-n", type=int, default=100)
     parser.add_argument("--max-turns", type=int, default=10_000)
-    parser.add_argument("--pimc-worlds", type=int, default=1)
+    parser.add_argument("--pimc-worlds", type=int, help="Override the GUI determinization count")
     parser.add_argument(
         "--lenient",
         action="store_true",
@@ -46,27 +46,12 @@ def main() -> None:
 
     game = make_game(args.game, num_players=len(args.agents), seed=args.seed)
 
-    agents: dict[str, Agent] = {}
-    agent_factories: dict[str, Callable[..., Agent]] = {}
     labels = agent_labels_for_slots(args.agents)
-    for seat, (name, label) in enumerate(zip(args.agents, labels, strict=True)):
-        agent = create_agent(
-            name, game=game, label=label, profile=TOURNAMENT, seed=args.seed + seat
-        )
-        agents[label] = agent
-
-        def factory(
-            *, seed: int | None = None, agent_name: str = name, label: str = label
-        ) -> Agent:
-            return create_agent(
-                agent_name,
-                game=game,
-                label=label,
-                profile=TOURNAMENT,
-                seed=seed,
-            )
-
-        agent_factories[label] = factory
+    agent_factories: dict[str, Callable[..., Agent]] = {
+        label: AgentRequest(name, "tournament", TOURNAMENT, label)
+        for name, label in zip(args.agents, labels, strict=True)
+    }
+    agents = {label: factory(game=game) for label, factory in agent_factories.items()}
 
     bench = Benchmark(
         game=game,

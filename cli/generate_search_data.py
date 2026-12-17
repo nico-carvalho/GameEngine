@@ -11,18 +11,17 @@ import argparse
 from pathlib import Path
 
 from agents.base import Agent
-from agents.belief_alphabeta_agent import BeliefAlphaBetaAgent
-from agents.is_puct_agent import InformationSetPUCTAgent
-from agents.mcts_agent import MCTSAgent
-from agents.tree_search_agent import AlphaBetaAgent, default_alphabeta_depth
-from cli.argparse_common import add_game_arg, add_seed_arg
+from agents.defaults import AgentRequest
+from agents.factory import Option
+from cli.argparse_common import add_seed_arg
 from games.registry import make_game
+from rl.registry import learning_games
 from rl.search_data import SearchDataConfig, generate_search_data
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate search RL data")
-    add_game_arg(parser)
+    parser.add_argument("--game", "-g", required=True, choices=learning_games("collection"))
     parser.add_argument(
         "--teacher",
         choices=["belief_alphabeta", "is_puct", "alphabeta", "mcts"],
@@ -103,34 +102,22 @@ def main() -> None:
         if args.out
         else Path("artifacts") / "search_data" / (f"{args.game}_{args.teacher}.jsonl")
     )
-    depth = args.teacher_depth
-    if depth is None:
-        depth = default_alphabeta_depth(game)
+    options: dict[str, Option] = {}
+    if args.teacher in {"alphabeta", "belief_alphabeta"}:
+        if args.teacher_depth is not None:
+            options["depth"] = args.teacher_depth
+        if args.teacher == "belief_alphabeta":
+            options.update(num_worlds=args.teacher_worlds, risk_lambda=args.risk_lambda)
+    else:
+        options.update(
+            iterations=args.teacher_iterations,
+            rollout_truncation_depth=args.teacher_rollout_truncation_depth,
+        )
 
     def agent_factory(player_id: int, seed: int | None = None) -> Agent:
         label = f"{args.teacher}(P{player_id})"
-        if args.teacher == "belief_alphabeta":
-            return BeliefAlphaBetaAgent(
-                depth=depth,
-                num_worlds=args.teacher_worlds,
-                risk_lambda=args.risk_lambda,
-                seed=seed,
-                label=label,
-            )
-        if args.teacher == "is_puct":
-            return InformationSetPUCTAgent(
-                iterations=args.teacher_iterations,
-                rollout_truncation_depth=args.teacher_rollout_truncation_depth,
-                seed=seed,
-                label=label,
-            )
-        if args.teacher == "alphabeta":
-            return AlphaBetaAgent(depth=depth, label=label)
-        return MCTSAgent(
-            iterations=args.teacher_iterations,
-            rollout_truncation_depth=args.teacher_rollout_truncation_depth,
-            seed=seed,
-            label=label,
+        return AgentRequest(args.teacher, "teacher", label=label, overrides=tuple(options.items()))(
+            seed, game=game
         )
 
     config = SearchDataConfig(

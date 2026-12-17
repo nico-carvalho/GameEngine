@@ -6,10 +6,10 @@ import argparse
 import json
 from pathlib import Path
 
-from cli.argparse_common import add_game_arg, add_seed_arg
+from cli.argparse_common import add_game_arg, add_seed_arg, deprecated_checkpoint_dir
 from experiments.scoring import SCORING_SUITES, score_agent_keys
 from experiments.search_benchmarking import (
-    MATRIX_PROFILES,
+    SEARCH_PROFILES,
     scoring_model_keys,
     validate_model_keys,
 )
@@ -43,8 +43,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--profile",
-        choices=list(MATRIX_PROFILES),
-        default="tiny",
+        choices=list(SEARCH_PROFILES),
+        default="tournament",
         help="Search budget profile for scored agents.",
     )
     parser.add_argument(
@@ -54,7 +54,7 @@ def main() -> None:
         help="Cooperative per-inner-search ordinary AlphaBeta limit (both sides).",
     )
     parser.add_argument("--max-turns", type=int, default=10_000)
-    parser.add_argument("--pimc-worlds", type=int, default=1)
+    parser.add_argument("--pimc-worlds", type=int)
     parser.add_argument(
         "--num-players",
         type=int,
@@ -68,8 +68,8 @@ def main() -> None:
     parser.add_argument("--max-p95-decision-ms", type=float, default=None)
     parser.add_argument(
         "--rl-checkpoint-dir",
-        default="checkpoints",
-        help="Checkpoint base directory for RL model keys.",
+        type=deprecated_checkpoint_dir,
+        help=argparse.SUPPRESS,
     )
     parser.add_argument("--output-json", type=Path, default=None)
     add_seed_arg(parser, default=0)
@@ -87,7 +87,7 @@ def main() -> None:
 
     try:
         replace(
-            MATRIX_PROFILES[args.profile], alphabeta_time_limit_sec=args.alphabeta_time_limit_sec
+            SEARCH_PROFILES[args.profile], alphabeta_time_limit_sec=args.alphabeta_time_limit_sec
         )
     except ValueError as exc:
         parser.error(str(exc))
@@ -102,7 +102,6 @@ def main() -> None:
         num_players=args.num_players,
         max_turns=args.max_turns,
         pimc_worlds=args.pimc_worlds,
-        rl_checkpoint_dir=args.rl_checkpoint_dir,
         max_avg_decision_ms=args.max_avg_decision_ms,
         max_p95_decision_ms=args.max_p95_decision_ms,
         opening_suite=args.opening_suite,

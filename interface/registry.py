@@ -22,11 +22,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agents.base import Agent
-from agents.defaults import INTERACTIVE, make_alphabeta, make_mcts
-from agents.defaults import create_agent as _create_framework_agent
+from agents.defaults import INTERACTIVE, AgentRequest
 from agents.model_catalog import MODEL_CATALOG
-from algorithms.constants import FAST_SEARCH_TIME_LIMIT_SEC
-from engine.action_policy import ActionPolicyMode
 from engine.game import Game
 from games import registry as game_catalog
 from interface.view_adapter import GameViewAdapter
@@ -113,31 +110,10 @@ class AgentSpec:
 
 
 def _interactive_agent_factory(kind: str) -> Callable[..., Agent]:
-    """Bind :func:`agents.defaults.create_agent` to the ``INTERACTIVE`` profile.
-
-    The web shell is always in "human is waiting" mode, so it uses
-    the interactive profile (higher MCTS budget, larger PIMC ensemble).
-    """
+    """Use the shared playing profile and the actual game variant for this seat."""
 
     def _factory(game: Game, label: str, seed: int | None = None) -> Agent:
-        if game.name == "Solitaire" and kind == "alphabeta":
-            return make_alphabeta(
-                game=game,
-                label=label,
-                profile=INTERACTIVE,
-                # Cooperative per-world budget; the UI uses four worlds.
-                time_limit_sec=FAST_SEARCH_TIME_LIMIT_SEC,
-                action_policy_mode=ActionPolicyMode.RULES,
-            )
-        if game.name == "Solitaire" and kind == "mcts":
-            return make_mcts(
-                profile=INTERACTIVE,
-                label=label,
-                seed=seed,
-                action_policy_mode=ActionPolicyMode.RULES,
-                use_game_rollout_policy=False,
-            )
-        return _create_framework_agent(kind, game=game, label=label, profile=INTERACTIVE, seed=seed)
+        return AgentRequest(kind, "browser", INTERACTIVE, label)(seed, game=game)
 
     return _factory
 

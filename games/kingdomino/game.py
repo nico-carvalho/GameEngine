@@ -69,6 +69,10 @@ class KingdominoGame(Game[KingdominoState, Move]):
         return "Kingdomino"
 
     @property
+    def board_size(self) -> int:
+        return self._board_size
+
+    @property
     def num_players(self) -> int:
         return self._num_players
 

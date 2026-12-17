@@ -33,7 +33,7 @@ from experiments.scoring_types import (
     ScoringCase,
     ScoringSuite,
 )
-from experiments.search_benchmarking import MATRIX_PROFILES, diagnostic_models_in
+from experiments.search_benchmarking import SEARCH_PROFILES, diagnostic_models_in
 from games.registry import get_game_spec
 
 
@@ -43,12 +43,11 @@ def score_agent_keys(
     candidate_key: str,
     opponent_keys: Sequence[str] | None = None,
     suite_name: str = "fast",
-    profile_name: str = "tiny",
+    profile_name: str = "tournament",
     seed: int = 0,
     num_players: int | None = None,
     max_turns: int = 10_000,
-    pimc_worlds: int = 1,
-    rl_checkpoint_dir: str = "checkpoints",
+    pimc_worlds: int | None = None,
     max_avg_decision_ms: float | None = None,
     max_p95_decision_ms: float | None = None,
     opening_suite: str | None = None,
@@ -65,9 +64,10 @@ def score_agent_keys(
         games_per_opponent=games_per_opponent,
     )
     profile = replace(
-        MATRIX_PROFILES[profile_name], alphabeta_time_limit_sec=alphabeta_time_limit_sec
+        SEARCH_PROFILES[profile_name], alphabeta_time_limit_sec=alphabeta_time_limit_sec
     )
-    if pimc_worlds < 1 or max_turns < 1:
+    pimc_worlds = profile.worlds(game_key, pimc_worlds)
+    if max_turns < 1:
         raise ValueError("pimc_worlds and max_turns must be positive")
     resolved_players = _resolve_num_players(game_key, num_players)
     requested_opponents = tuple(opponent_keys) if opponent_keys else suite.default_opponents
@@ -75,13 +75,11 @@ def score_agent_keys(
     candidate_factory = keyed_agent_factory(
         candidate_key,
         profile=profile,
-        rl_checkpoint_dir=rl_checkpoint_dir,
     )
     opponent_factories = {
         key: keyed_agent_factory(
             key,
             profile=profile,
-            rl_checkpoint_dir=rl_checkpoint_dir,
         )
         for key in opponents
     }

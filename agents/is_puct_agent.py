@@ -16,7 +16,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agents.base import Agent, SearchStats
-from algorithms.constants import MCTS_ROLLOUT_SAFETY_CAP, UCB_EXPLORATION_DEFAULT
+from algorithms.constants import (
+    ADAPTIVE_CHECK_INTERVAL,
+    MCTS_ROLLOUT_SAFETY_CAP,
+    UCB_EXPLORATION_DEFAULT,
+    first_adaptive_check,
+)
 from algorithms.mcts.rollout import RolloutConfig, RolloutStats, rollout
 from algorithms.search_guidance import GameSearchGuidance, SearchGuidance
 from algorithms.search_metadata import search_metadata
@@ -240,6 +245,7 @@ class InformationSetPUCTAgent(Agent):
             stats=rollout_stats,
         )
 
+        first_check = first_adaptive_check(self.iterations) if self.adaptive_stopping else None
         deadline = None
         if self.time_limit_sec is not None:
             deadline = time.perf_counter() + self.time_limit_sec
@@ -260,9 +266,9 @@ class InformationSetPUCTAgent(Agent):
                 edge.update(rewards, weight)
             iteration += 1
             if (
-                self.adaptive_stopping
-                and iteration >= max(12, self.iterations // 2)
-                and iteration % 4 == 0
+                first_check is not None
+                and iteration >= first_check
+                and iteration % ADAPTIVE_CHECK_INTERVAL == 0
                 and self._root_confident(root_node, legal, root_player)
             ):
                 early_stopped = True

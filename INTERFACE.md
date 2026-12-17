@@ -62,8 +62,10 @@ without this identifier can produce different moves from the same seed.
 ### Agent budgets
 
 The browser lists the human, random, heuristic and search options from the
-[model catalog](agents/model_catalog.py). Use the [RL workflow](RL.md) to
-evaluate neural checkpoints.
+[model catalog](agents/model_catalog.py). Its [playing profiles](ARCHITECTURE.md#playing-profiles)
+also drive `gt-play`, `gt-arena` and `gt-tournament`. A human seat receives the
+actor view and legal actions. Use the [RL workflow](RL.md) to evaluate neural
+checkpoints.
 
 Solitaire AlphaBeta samples four hidden worlds. The 25 ms target applies to
 each inner search. An operation already in progress may finish after the

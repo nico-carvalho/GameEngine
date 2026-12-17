@@ -31,8 +31,10 @@ from math import ceil
 from typing import Any
 
 from algorithms.constants import (
+    ADAPTIVE_CHECK_INTERVAL,
     MCTS_ROLLOUT_SAFETY_CAP,
     UCB_EXPLORATION_DEFAULT,
+    first_adaptive_check,
 )
 from algorithms.mcts.chance import sample_chance_action, tree_chance_outcomes
 from algorithms.mcts.node import MCTSNode
@@ -265,6 +267,7 @@ class MCTSSearch:
         )
         effective_rollout_truncation_depth = self._effective_rollout_truncation(game)
 
+        first_check = first_adaptive_check(self.iterations) if self.adaptive_stopping else None
         deadline = None
         if self.time_limit_sec:
             deadline = time.perf_counter() + self.time_limit_sec
@@ -290,9 +293,9 @@ class MCTSSearch:
             self._backpropagate(node, rewards)
             iteration += 1
             if (
-                self.adaptive_stopping
-                and iteration >= max(12, self.iterations // 2)
-                and iteration % 4 == 0
+                first_check is not None
+                and iteration >= first_check
+                and iteration % ADAPTIVE_CHECK_INTERVAL == 0
                 and self._root_confident(root, root_player)
             ):
                 early_stopped = True

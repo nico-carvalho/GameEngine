@@ -123,7 +123,7 @@ class EloLeaderboard:
         long-run drift.  Games-played and win counts are still recorded
         under the base label.
         """
-        if len(match.agent_labels) != 2:
+        if len(match.agent_labels) != 2 or not match.score_eligible:
             return
 
         raw0, raw1 = match.agent_labels[0], match.agent_labels[1]

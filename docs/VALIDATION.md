@@ -1,6 +1,215 @@
 # Validation and release checks
 
-## Latest local results
+## Three independent test levels
+
+Use the [test map](../tests/README.md) to select a domain or marker.
+
+| Level | Setup | Run |
+|---|---|---|
+| Python rules, agents, sessions and FastAPI sockets | Python 3.11+ with `python -m pip install -e ".[dev]"` | `python -m pytest -q -rs` |
+| JavaScript client with jsdom | [Supported Node version](../package.json) such as 22.13+ in the 22.x series and `npm ci` | `npm run check:js` and `npm test` |
+| Browser against Uvicorn | Python with `python -m pip install -e ".[web]"`, the same Node setup, then `npx playwright install chromium` | `npm run test:e2e` |
+
+The Node tests run offline after setup, without Python or a browser. The
+[shared examples](../tests/fixtures/websocket-v1.json) contain stable public
+fields from real messages. Python checks the server against these projections.
+Node exercises them with the client. Keep dynamic IDs and tokens out of fixtures.
+
+Playwright starts the real application on a system-assigned loopback port
+with temporary data, then closes it on worker shutdown. Set `PYTHON` to the
+interpreter path if the active shell resolves `python` to another environment.
+For an existing Edge installation, use `$env:E2E_CHANNEL="msedge"` in PowerShell
+instead of downloading Chromium. Linux CI installs Chromium with its OS dependencies.
+
+Run `npm run test:e2e -- --grep=p0` for all boards, a complete match, undo,
+reconnect and spectator ownership. The full command adds the AI turn,
+composed actions in the other games and a fresh Atlas campaign. Its chart
+libraries are disabled to exercise the offline fallback. Test remote Vega
+rendering and native print separately. The three jobs run independently in CI.
+Failure evidence includes synthetic-board screenshots and selected event
+fields in `artifacts/e2e/`. Traces are disabled to keep credentials private.
+
+For a negative control in a disposable copy, remove the `revision` field
+from `GameSession.full_state_message` and run
+`npm run test:e2e -- --grep=undoes`. The first click should leave the
+display at turn zero and fail the test. Restore the field in that copy and
+rerun. Never remove the field from a live session.
+
+## Tournament and profile checks on 17 December 2026
+
+The Windows Python 3.12 run preserved all 1,548 previous pytest IDs and
+outcomes. The 37 new cases passed, bringing the total to 1,569 passes
+and 16 unchanged chance-node skips. Core coverage reached 92.09%.
+Ruff and mypy passed, along with 64 Node tests, 12 headless Edge scenarios,
+16 CPU Torch course checks and the 10,000-board Checkers codec test.
+All 448 saved settings matched and the five-seed probe returned 560 legal
+first and repeat moves across all 56 game and model pairs. Each pair also
+produced a legal opening move with the browser playing budget and seed 19.
+The installed wheel passed its smoke test and the strict two-worker check.
+
+Random agents produced identical action sequences and rewards in sequential
+and two-worker tournaments for all seven games. This check used seed 1 for
+both Klondike variants and seed 19 elsewhere. The [batch tests](../tests/experiments/test_match_runner.py)
+also exercise factories that change sampling budgets between deals.
+
+For a long-game check, run one random entrant with seed 19 and the default
+four worlds in each Klondike tournament. Both reached 1,000 moves and were
+excluded from scoring. In a separate timed run, rebuilding the sampled
+[repetition history](../games/solitaire/state.py) accounted for about 93%
+of elapsed time in each game. This measurement is specific to these deals.
+
+To reproduce the [worker error check](../tests/experiments/test_tournament_streams.py),
+run `gt-tournament --game four_in_a_row --agents random random --games 1 --max-turns 1 --seed 19 --parallel --workers 2`.
+Expect a prompt nonzero exit with `MaxTurnsExceeded`. Adding `--lenient`
+completes the run without an eligible Elo result. The [Atlas checks](../tests/strategy/test_campaigns.py)
+compare pooled visits with the original profile-specific observations.
+
+## Pre-commit corrections on 16 December 2026
+
+The Windows run with Python 3.12 and CPU Torch retained the 1,517 preceding
+pytest IDs and outcomes, including the same 16 chance-node skips. All 31 new
+cases passed. The full run had 1,532 passes and 92.03% core coverage.
+Ruff passed lint and formatting, and mypy checked 284 files. All 64 Node
+tests, 12 headless Edge scenarios and 16 standalone RL checks passed.
+The installed wheel, both Checkers viewport checks and the 10,000-board
+codec stress test passed.
+
+All 448 settings matched the pre-correction snapshot. The five-seed
+[timing probe](OPTIMIZATIONS.md#repeatable-checks) returned 560 legal
+first and repeat moves across 56 game and model pairs. This checks legality
+under load. Compare latency separately on an idle machine.
+
+The [registry tests](../tests/rl/test_runtime_registry.py) cover callable
+factories, derived games and rule-specific deduplication. Recheck
+[seat rotation and cancellation](../tests/experiments/test_arena.py),
+[worker budgets](../tests/experiments/test_tournament_streams.py),
+[capped profiles](../tests/experiments/test_profile_search_agents.py)
+and [Atlas budget aliases](../tests/strategy/test_atlas_confirmation.py)
+when changing profile resolution.
+
+## Phases 9–12 regression checks
+
+```bash
+python -m pytest -q tests/contracts/test_play_profiles.py tests/experiments/test_arena.py tests/experiments/test_tournament_factories.py tests/experiments/test_tournament_streams.py
+python -m pytest -q tests/rl/test_dataset_publication.py tests/rl/test_runtime_registry.py tests/contracts/test_optimization_baseline.py
+python -m cli.run_arena --game four_in_a_row --agents heuristic random --games 1 --seed 19
+```
+
+The [playing contract](../tests/contracts/test_play_profiles.py) compares
+all 56 game and agent pairs with live session settings. The historical
+[optimization contract](OPTIMIZATIONS.md#repeatable-checks) retains the
+original 392 hashes. Check the current 448 configurations separately.
+Compare the same recording fields and budgets. Timed decisions may vary.
+
+On Windows, all 56 pairs returned a legal first move without changing the
+initial position, ordered legal actions or actor observation. The arena ran
+all seven game keys. Sequential tournaments ran two games per key. On
+Four in a Row each public computer agent played Random through the arena
+and a two-worker tournament, for eight and sixteen games respectively.
+A scripted human also played a complete game against Heuristic through
+each CLI. The tournament smoke checks ran in disposable log directories.
+
+Training one epoch with seed 19 reproduced all ten CNN and eight MLP
+weight tensors on the same small CPU datasets. Prior checkpoints chose
+the same legal moves as the new checkpoints. An isolated wheel with
+local dependencies ran the arena entry point and validated data without
+Torch.
+
+The 16 December 2026 Windows run retained all 1,432 phase 8 test IDs
+and outcomes. The 85 additional tests passed.
+
+| Check | Result |
+|---|---|
+| Python 3.12 with CPU Torch | 1,501 passed and 16 unchanged chance-node skips |
+| Core coverage | 8,693 of 9,452 statements (91.97%) |
+| Static analysis | Ruff lint and formatting passed. mypy checked 284 files. |
+| JavaScript | Syntax checked in 34 files and all 64 Node tests passed |
+| Browser | All 12 Playwright scenarios passed on headless Edge |
+
+Keep turn caps separate from rules-based endings. For example, Random
+versus Random at seed 2 reached the 1,000-turn limit on both Klondike
+variants. The [arena regression](../tests/experiments/test_arena.py)
+exercises that path with a short limit. Repetitions remain valid endings.
+
+## Phases 6–8 regression checks
+
+```bash
+python -m pytest -q tests/games/solitaire tests/contracts/test_solitaire_variants.py tests/contracts/test_state_isolation.py
+python -m pytest -q tests/rl tests/cli/test_checkpoint_scoring.py
+python -m pytest -q tests/algorithms tests/agents tests/contracts/test_optimization_baseline.py
+```
+
+[Runtime tests](../tests/rl/test_runtime_registry.py) exercise a collection-only
+game with a dynamically registered trainer, data validation with Torch imports
+blocked, and checkpoint reloads on CPU. The [wheel smoke test](../tests/wheel_smoke.py)
+also validates a dataset through the installed registry without training.
+
+The Windows run with Python 3.12 and CPU Torch retained all 1,408 phase 5
+test IDs and outcomes. The 24 new cases passed. In total 1,416 passed and
+16 chance tests skipped because their games have no reachable chance node
+in the tested openings. Coverage of engine, games, agents and algorithms
+was 91.79%. Node passed 64 tests and Playwright passed 12 with Edge.
+
+One seeded CPU epoch per learner gave the same weight digests as the phase 5
+implementations on the same small datasets. Old and new checkpoints chose
+the same legal actions on fixed observations. See [performance checks](OPTIMIZATIONS.md#follow-up-checks)
+for the separate deterministic and timing comparisons.
+
+## Phase 3 registry and contract checks
+
+Run the [registry tests](../tests/contracts/test_registries.py) when adding a
+game or model. They exercise every supported player count and check the
+browser, Atlas and supervised training selections against the core game
+specifications. The [profile tests](../tests/contracts/test_profile_requests.py)
+reconstruct the requested settings and independent seed streams in a fresh
+interpreter. The [import checks](../tests/contracts/test_layer_imports.py)
+compare direct imports and literal dynamic imports to the known exceptions.
+
+```bash
+python -m pytest -q tests/contracts tests/algorithms/test_generic_search_baseline.py
+python -m pytest -q tests/strategy/test_row_contracts.py tests/rl/test_schema_compatibility.py tests/rl/test_data_boundaries.py
+```
+
+The Windows run with Python 3.12 and CPU Torch retained the 1,203 phase 2
+IDs and their outcomes. All 200 additional cases passed. Core coverage was
+8,479 of 9,272 statements (91.45%). The 392 configuration records matched
+the reference archive byte for byte. Timed searches can still choose
+different moves under load. See [measurements](OPTIMIZATIONS.md).
+
+## Phase 2 migration checks on Windows
+
+The move from 68 Python test modules to 117 preserved all 1,202 collected
+IDs after mapping module paths, including classes and parameter suffixes.
+The same 1,186 passed and the same 16 chance cases skipped with identical
+reasons. All 45 cases in the previous CPU selection remain in its 104 cases.
+The standalone course command also ran 16 checks. Two stale examples now use
+the initial Four-in-a-Row observation and legal mask.
+
+The first coverage comparison found four lines that depended on the positions
+reached during the run. A [legal 12-move witness](../tests/algorithms/test_mcts_forced_action.py)
+now exercises the single-column MCTS shortcut and the final four rollout
+steps directly. Appending this case to the migration coverage run restored
+the exact set of covered lines in each package.
+
+| Package | Covered before and after | Statements |
+|---|---:|---:|
+| Agents | 1,117 | 1,295 |
+| Algorithms | 1,028 | 1,155 |
+| Engine | 742 | 816 |
+| Games | 5,497 | 5,996 |
+| Total | 8,384 | 9,262 |
+
+## Phase 0 and 1 checks on Windows
+
+The 15 December 2026 reference archive of `11ff0c4` collected 1,191 Python
+cases with Python 3.12.13 and CPU Torch. Of those, 1,175 passed and 16 skipped.
+The updated tree passed 1,186 tests with the same 16 chance-node skips and
+90.52% core coverage. Node 22.14 passed 63 tests before and 64 after.
+Headless Edge passed all 12 Playwright scenarios twice with retries disabled.
+The disposable negative control failed at the first click as expected.
+See the [optimization inventory and timing workload](OPTIMIZATIONS.md).
+
+## Earlier local results
 
 The 12 December 2026 verification ran on Windows with Python 3.12.13.
 The final Python run replaced a seed-dependent Schotten Totten skip with
@@ -41,6 +250,9 @@ For changes to the Checkers action encoding, also run
 `python -m tests.checkers_codec_stress`. For packaging changes, follow the
 [installed-wheel job](../.github/workflows/ci.yml) and run
 [the smoke test](../tests/wheel_smoke.py) outside the source checkout.
+Use `python -P /path/to/checkout/tests/wheel_smoke.py` from the environment
+with the wheel installed. The `-P` flag prevents test directories such as
+`tests/games` from shadowing the installed packages.
 
 ## Manual release checks
 
@@ -49,6 +261,8 @@ For changes to the Checkers action encoding, also run
 Run `python -m tests.checkers_layout_smoke "<path to msedge.exe or chrome>"`
 to measure the rendered board at desktop and narrow widths. The test
 uses a temporary browser profile and loads the local shell and renderer.
+If Edge on Windows returns an empty DOM dump, the command uses the local
+Playwright dependency from `npm ci` to read the same page at both widths.
 
 Start `python -m cli.serve_ui --host 127.0.0.1 --port 8000` and open
 [the game UI](http://127.0.0.1:8000).

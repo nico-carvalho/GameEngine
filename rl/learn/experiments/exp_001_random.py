@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -31,8 +32,7 @@ class BaselineExperimentConfig:
 def run_baselines(config: BaselineExperimentConfig | None = None) -> dict[str, Any]:
     cfg = config or BaselineExperimentConfig()
 
-    def game_factory() -> FourInARowGame:
-        return FourInARowGame(rows=cfg.rows, cols=cfg.cols, connect=cfg.connect, seed=cfg.seed)
+    game_factory = partial(FourInARowGame, rows=cfg.rows, cols=cfg.cols, connect=cfg.connect)
 
     report: dict[str, Any] = {
         "experiment": "exp_001_random",
@@ -41,19 +41,11 @@ def run_baselines(config: BaselineExperimentConfig | None = None) -> dict[str, A
         "metadata": with_learning_ladder_integrity(strict_matches=True),
         "results": {},
     }
-    for idx, key in enumerate(BASELINE_KEYS):
+    for key in BASELINE_KEYS:
         result = evaluate_head_to_head(
             game_factory,
-            lambda key=key, idx=idx: make_baseline_agent(
-                key,
-                game=game_factory(),
-                seed=None if cfg.seed is None else cfg.seed + idx,
-            ),
-            lambda: make_baseline_agent(
-                cfg.opponent_key,
-                game=game_factory(),
-                seed=None if cfg.seed is None else cfg.seed + 10_000,
-            ),
+            partial(make_baseline_agent, key),
+            partial(make_baseline_agent, cfg.opponent_key),
             games=cfg.games_per_pair,
             seed=cfg.seed,
         )
@@ -80,7 +72,7 @@ def main() -> None:
     parser.add_argument("--cols", type=int, default=7)
     parser.add_argument("--connect", type=int, default=4)
     parser.add_argument("--games-per-pair", type=int, default=4)
-    parser.add_argument("--opponent", default="random")
+    parser.add_argument("--opponent", choices=BASELINE_KEYS, default="random")
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--output", default=None)
     args = parser.parse_args()

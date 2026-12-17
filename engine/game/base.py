@@ -66,6 +66,19 @@ def _make_hashable(value: Any) -> Any:
 class Game(ABC, Generic[State, Action]):
     """Abstract base class defining a board game's rules.
 
+    Required properties are name and num_players. Implement initial_state,
+    clone_state, current_player, legal_actions, apply_action, undo_action,
+    is_terminal and rewards. Restore the entire position when undoing.
+
+    Conditional contracts depend on consumers. Hide private data in player
+    observations and information keys. Expose chance probabilities for
+    explicit draws. Supply consistent action codes, masks and observations
+    for learners that use them.
+
+    Optional hooks include move ordering, reuse keys, rollout policies and
+    fast evaluators. The default heuristic is neutral (0.0). Optimizations
+    must preserve the rules and the information available to the actor.
+
     Type parameters:
         State:  the game state type (mutable, owned by the game)
         Action: the action type (can be tuples, dataclasses, ints, etc.)
@@ -79,6 +92,9 @@ class Game(ABC, Generic[State, Action]):
             *tighten* the range (e.g. ``(0.0, 1.0)`` for single-player
             puzzle games) but not widen it without updating Star1.
     """
+
+    # Set by GameSpec.instantiate. Direct constructors remain registry-independent.
+    _registry_key: str | None = None
 
     HEURISTIC_RANGE: tuple[float, float] = (-1.0, 1.0)
 
