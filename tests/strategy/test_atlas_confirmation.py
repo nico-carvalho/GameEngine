@@ -5,6 +5,37 @@ from strategy.statistics import cluster_sign_flip_p
 from strategy.types import StrategyExperimentSpec, artifact_versions
 
 
+@pytest.mark.parametrize(
+    "models, primary, expected",
+    [
+        (("random",), "random", -0.5),
+        (("random", "heuristic"), "heuristic", 0.5),
+    ],
+)
+def test_initiative_interval_uses_the_reported_models(models, primary, expected):
+    spec = StrategyExperimentSpec("four_in_a_row", (2,), models, interventions=False)
+    rows = [
+        {
+            "player_count": 2,
+            "seed": seed,
+            "instruments": {0: f"{model}@{spec.profile}"},
+            "rewards": {0: 0.5, 1: 0.5}
+            if seed == 1
+            else {0: float(model != "random"), 1: float(model == "random")},
+            "holdout": False,
+            "intervention": False,
+            "clean": True,
+        }
+        for model in models
+        for seed in (1, 2)
+    ]
+    claim = _claims({"spec": spec.to_dict()}, rows, [], {}, {"score": 0})[0]
+    assert claim.model_effects == {f"{primary}@{spec.profile}": expected}
+    assert claim.sample_size == 2
+    assert claim.effect == expected
+    assert (claim.ci_low, claim.ci_high) == (expected - 0.5, expected + 0.5)
+
+
 @pytest.mark.slow
 def test_reversal_hidden_by_random_control():
     spec = StrategyExperimentSpec(

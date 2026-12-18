@@ -232,8 +232,13 @@ used a fresh environment. The hosted matrix is tracked separately in
 
 ## Automated checks
 
-Run from the repository root in a virtual environment. Include the `rl`
-extra when checking learning code.
+Run from the repository root in a virtual environment. Reinstall the
+[`dev` extra](../pyproject.toml) after changing validation tools. Local checks
+and GitHub Actions use the same versions of mypy, Ruff, pytest, pytest-cov
+and Hypothesis. The same extra pins the web test client and its dependencies
+so deprecation warnings remain errors during collection. The runtime
+`web` extra keeps its existing version ranges. Include the `rl` extra when
+checking learning code.
 
 ```bash
 python -m pip install -e ".[web,dev,rl]"

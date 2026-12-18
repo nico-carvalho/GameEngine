@@ -159,7 +159,7 @@ def _initiative_claims(
         }
         primary = strong or model_effects
         effect, low, high = stratified_cluster_mean(
-            {m: dict(model_blocks[m]) for m in strong} or dict(model_blocks),
+            {model: model_blocks[model] for model in primary},
             samples=INITIATIVE_BOOTSTRAP_SAMPLES,
         )
         assert effect is not None  # model_blocks is nonempty and every block has outcomes.
